@@ -118,6 +118,7 @@ function publicState() {
         spam: { ...HUB.spamCfg(a.id), state: g.spamState || '' },
         turbo: HUB.refineView(g),
         salvageSet: a.salvage || null,
+        advice: g.advice || [],
         health: (() => { try { return HUB.sysHealth(a.id, g); } catch { return []; } })(),
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
         finder: HUB.finderStatus(g),
@@ -905,6 +906,7 @@ require('./features/refine');
 require('./features/gamedata');
 require('./features/guard');
 require('./features/health');
+require('./features/advisor');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1515,6 +1517,8 @@ function registerIpc() {
     HUB.store.save(); HUB.pushState(); return { ok: true };
   });
   handle('guard-report', async (refresh) => (refresh || !HUB.guardLast ? HUB.guardRun(false) : HUB.guardLast));
+  handle('advice-hide', (id, key) => HUB.adviseHide(id, key));
+  handle('advice-now', async () => { await HUB.adviseTick(); return true; });
   handle('item-sell', () => require('./item-sell')); // NPC base sell prices from the wiki data
   handle('potions', () => HUB.POTIONS.filter((p) => p.shop !== false)); // the ones the shop sells
   handle('item-watch', (name, limit) => {
@@ -1630,6 +1634,7 @@ app.whenReady().then(() => {
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],
     ['health line per account', healthTick, 30 * 60000, 5 * 60000],
     ['guard: what would be locked / salvaged', () => HUB.guardTick(), 30 * 60000, 3 * 60000],
+    ['advice per character', () => HUB.adviseTick(), 5 * 60000, 2 * 60000],
     ['guard: morning summary', () => HUB.guardDigest(), 10 * 60000, 5 * 60000],
     ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
     ['game data from the wiki', () => HUB.gameDataTick(), 6 * 3600000, 60000],

@@ -395,6 +395,14 @@ function dailySummary(c) {
   const ready = c.pass ? [...c.pass.daily, ...c.pass.weekly].filter((x) => x.ready).length : 0;
   return { done, total: daily.length, ready, gifts: c.mail ? c.mail.gifts : 0, bounty: c.hunt ? c.hunt.claimed : null };
 }
+// what this character should do next: facts only (each line says where it comes from), the player can hide a line for 7 days
+function renderAdvice() {
+  const a = state && state.accounts.find((x) => x.id === selected); const list = (a && a.advice) || [];
+  rebuild($('#d-advice'), JSON.stringify([selected, list]), () => (list.length ? [el('details', { open: '' },
+    el('summary', {}, `💡 ควรทำต่อ (${list.length})`),
+    ...list.map((x) => el('div', { class: 'arow p' + x.prio }, el('b', {}, x.title), el('small', {}, ' ' + x.detail), el('span', { class: 'chip', title: 'ที่มาของข้อมูล' }, x.src),
+      el('button', { class: 'tiny', title: 'ไม่แสดงข้อนี้ 7 วัน', onclick: () => dash.invoke('advice-hide', a.id, x.key) }, 'ซ่อน'))))] : []));
+}
 // the health panel of the account on screen: one row per system, worst first
 function renderHealth() {
   const a = state && state.accounts.find((x) => x.id === selected); const rows = (a && a.health) || [];
@@ -853,7 +861,7 @@ function renderNow() {
     renderLogs();
     renderMap();
     renderBag();
-    renderDaily(); renderHealth();
+    renderDaily(); renderAdvice(); renderHealth();
   }
   renderBosses();
   renderHighValue();

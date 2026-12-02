@@ -207,6 +207,7 @@ HUB.townFor = function townFor(map) {
   return t ? t.id : null;
 };
 HUB.isTown = (map) => !!MAPS.find((x) => x.id === map && x.kind === 'town');
+HUB.mapInfo = (map) => MAPS.find((x) => x.id === map) || null; // { id, name, region, kind, min, max } (wiki /maps)
 HUB.isFieldMap = (map) => !!MAPS.find((x) => x.id === map && x.kind === 'field'); // a farm map (not a town, boss room or special map)
 HUB.mapName = function mapName(id) { return MAP_NAMES[id] || String(id || '?').split('_').map((w) => w && w[0].toUpperCase() + w.slice(1)).join(' '); };
 

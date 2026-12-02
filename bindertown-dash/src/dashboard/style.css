@@ -594,3 +594,10 @@ body.sleeping-view .layout, body.sleeping-view .topbar, body.sleeping-view foote
 .syshealth summary { cursor: pointer; font-weight: 600; }
 .syshealth .hrow { padding: 2px 0 2px 8px; }
 .syshealth .h-bad b { color: #ff6b81; } .syshealth .h-warn b { color: #ffb347; } .syshealth .h-ok b { color: #3ccf91; } .syshealth .h-idle b, .syshealth .h-off b { color: var(--muted, #8a93a8); }
+
+/* advice panel */
+.advice { margin-top: 8px; }
+.advice summary { cursor: pointer; font-weight: 600; }
+.advice .arow { padding: 3px 0 3px 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.advice .arow.p1 b { color: #ffb347; }
+.advice .arow small { flex: 1 1 260px; }

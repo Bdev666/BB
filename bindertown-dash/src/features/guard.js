@@ -130,7 +130,8 @@ HUB.guardDigest = function guardDigest(force = false) {
     const ex = (act) => a.items.filter((x) => x.action === act).slice(0, 3).map((x) => `${x.label} (${x.why[0]})`).join(', ');
     const done = (HUB.guardDone || {})[a.id];
     const did = done && (done.locked.length || done.salvaged.length) ? ` · วันนี้ทำแล้ว: ล็อก ${done.locked.length}${done.locked.length ? ' [' + done.locked.slice(0, 3).join(', ') + ']' : ''} ย่อย ${done.salvaged.length}${done.salvaged.length ? ' [' + done.salvaged.slice(0, 3).join(', ') + ']' : ''}` : '';
-    return `${a.name}${did}: ของ ${a.gear} ชิ้น · จะล็อก ${a.lock}${ex('lock') ? ' [' + ex('lock') + ']' : ''} · จะย่อย ${a.salvage}${a.unknownSalvage ? ` (ไม่มีราคา ${a.unknownSalvage})` : ''}${ex('salvage') ? ' [' + ex('salvage') + ']' : ''} · เก็บ ${a.keep}`;
+    const g2 = HUB.games.get(a.id); const adv = g2 && g2.advice && g2.advice.length ? `\n   💡 ${g2.advice.slice(0, 3).map((x) => x.title).join(' · ')}` : '';
+    return `${a.name}${did}: ของ ${a.gear} ชิ้น · จะล็อก ${a.lock}${ex('lock') ? ' [' + ex('lock') + ']' : ''} · จะย่อย ${a.salvage}${a.unknownSalvage ? ` (ไม่มีราคา ${a.unknownSalvage})` : ''}${ex('salvage') ? ' [' + ex('salvage') + ']' : ''} · เก็บ ${a.keep}${adv}`;
   });
   const mode = s.guardMode || 'observe';
   const text = `🛡 สรุปของในกระเป๋า (${mode === 'observe' ? 'โหมดสังเกตการณ์ ยังไม่ได้ล็อก/ย่อยอะไร' : mode === 'lock' ? 'โหมดล็อก: ล็อกของมีค่าให้แล้ว ยังไม่ย่อย' : 'โหมดเต็ม: ล็อกของมีค่า + ย่อยของไร้ค่าเมื่อกระเป๋าหนัก'})\n${lines.join('\n')}`.slice(0, 1800);

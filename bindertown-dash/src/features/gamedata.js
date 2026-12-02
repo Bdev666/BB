@@ -7,6 +7,8 @@ const HUB = require('../core/hub');
 const NAMES = require('../game-names');
 const { MOBS } = require('../mob-table');
 const ITEM_SELL = require('../item-sell');
+const ITEM_EQUIP = require('../item-equip');
+const ITEM_USE = require('../item-use');
 const URL_DATA = 'https://wiki.bindertowngame.com/tools/build-data.json';
 const EVERY_MS = 24 * 3600 * 1000;
 const file = () => HUB.path.join(HUB.userDataDir, 'game-data.json');
@@ -22,7 +24,11 @@ function apply(d) {
   const got = { items: 0, maps: 0, mobs: 0, skills: 0, levels: 0, roles: 0 };
   const names = (key, list) => { for (const x of list) { if (!x || typeof x.id !== 'string' || typeof x.name !== 'string' || !x.name) continue; if (NAMES[key][x.id] !== x.name) { if (!(x.id in NAMES[key]) && key !== 'mobs') got[key === 'jobs' ? 'skills' : key]++; NAMES[key][x.id] = x.name; } } };
   names('jobs', d.jobs); names('skills', d.skills); names('items', d.items); names('maps', d.maps); names('mobs', d.mobs);
-  for (const i of d.items) if (i.sell > 0 && ITEM_SELL[i.id] !== i.sell) ITEM_SELL[i.id] = i.sell;
+  for (const i of d.items) {
+    if (i.sell > 0 && ITEM_SELL[i.id] !== i.sell) ITEM_SELL[i.id] = i.sell;
+    if (i.equip) ITEM_EQUIP[i.id] = [i.equip.slotTh, i.equip.lv || 1, i.equip.atk || 0, i.equip.matk || 0, i.equip.def || 0, (i.equip.jobs || []).join(',')];
+    if (/potion|elixir|ether/.test(i.id) && Array.isArray(i.use) && i.use.length) ITEM_USE[i.id] = String(i.use[0]);
+  }
   const homes = {};
   for (const m of d.mobs) {
     const [lo, hi] = Array.isArray(m.levels) && m.levels.length === 2 ? m.levels : [0, 0];

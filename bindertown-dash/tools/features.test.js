@@ -11,6 +11,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'potions'));
 require(path.join(__dirname, '..', 'src', 'features', 'market-listings')); // before the tests stub parts of it
 require(path.join(__dirname, '..', 'src', 'features', 'guard'));
 require(path.join(__dirname, '..', 'src', 'features', 'health'));
+require(path.join(__dirname, '..', 'src', 'features', 'advisor'));
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -272,6 +273,23 @@ t('guard modes: observe does nothing, lock locks valuables, full also salvages j
   g.win.isFocused = () => false; await HUB.guardRun(false, true);
   assert.deepStrictEqual(salv, ['sword_t3#j', 'bow_t2#k'], 'known low price first, then the unpriced low Tier'); assert.ok(g.adapter.inv.has('robe_t10|epic#v'), 'the valuable stays');
   const rows = HUB.sysHealth ? true : false; assert.ok(rows);
+  Object.assign(HUB, keep);
+});
+// ---- advice: facts only, with the game's own wear levels ----
+t('advice: unspent points, rewards, wear levels as the game computes them (plain T10 at 80, Tidebound at 85, T11+ class 2 only)', () => {
+  const keep = { store: HUB.store, account: HUB.account, baseOf: HUB.baseOf, pretty: HUB.pretty, POTIONS: HUB.POTIONS, mapOf: HUB.mapOf, mapInfo: HUB.mapInfo };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.pretty = (x) => x; HUB.account = () => ({}); HUB.mapOf = () => ''; HUB.mapInfo = () => null;
+  HUB.POTIONS = [{ id: 'potion', name: 'P1', kind: 'hp', lv: 1 }, { id: 'mega_potion', name: 'P3', kind: 'hp', lv: 30 }, { id: 'tide_elixir', name: 'T', kind: 'hp', lv: 105, shop: false }];
+  HUB.store = { data: { settings: { weightFullPct: 90, highValueGold: 5e6 } } };
+  assert.strictEqual(HUB.wearLevel('robe_t10'), 80); assert.strictEqual(HUB.wearLevel('sword_t10_tide'), 85); assert.strictEqual(HUB.wearLevel('robe_t11'), 108); assert.strictEqual(HUB.wearLevel('robe_t9'), 72);
+  const mk = (level, c2) => ({ inGame: true, demo: false, belt: ['potion'], adapter: { loadout: { equip: {} }, inv: new Map(), bound: new Set(), locks: new Set() },
+    adviseMe: { level, job: 'mage', statPoints: 4, skillPoints: 0, c2info: { path: c2, points: c2 ? 3 : 0 }, loadout: { equip: { armor: 'robe_t9|int:1:2#a' } } },
+    data: { stats: { level, weightPct: 50 }, itemPrices: new Map(), premiumUntil: 0, rewardsWaiting: () => ({ pass: 1, mail: 0, total: 1 }) } });
+  const keys = (g) => HUB.adviseFor(1, g).map((x) => x.key);
+  let k = keys(mk(79, '')); assert.ok(k.includes('statPoints') && k.includes('rewards') && k.includes('potion:hp')); assert.ok(!k.some((x) => x.startsWith('gear:')), 'Lv 79: plain T10 not wearable yet');
+  k = keys(mk(80, '')); assert.ok(k.includes('gear:armor:robe_t10'), 'Lv 80: plain T10 wearable');
+  k = keys(mk(115, '')); assert.ok(k.includes('gear:armor:robe_t10'), 'no class 2: T10 is the top');
+  k = keys(mk(115, 'scribe')); assert.ok(k.includes('gear:armor:robe_t12') && k.includes('c2Points'), 'class 2: T12 at 115');
   Object.assign(HUB, keep);
 });
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
