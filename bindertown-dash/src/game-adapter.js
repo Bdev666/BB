@@ -140,15 +140,16 @@ function encodeInput(obj) {
   return Buffer.concat([Buffer.from([ROOM_DATA, 0xa0 | type.length]), type, new Packr().pack(obj)]);
 }
 
-// Market price the way the game's sell window estimates it: cheapest listing if
-// any, else the median of real sales in the last 14 days. Gold per unit.
+// Market price = what the item LAST SOLD for (the sales history), Gold per unit. A cheapest listing is only a hope (listings take about 5
+// minutes to show up, and one odd price drags a "cheapest" down or up); the last real sale is what a buyer actually paid. With no sale
+// in 30 days the cheapest listing is the only number there is, and says so (basis 'listed'). `low` is always the cheapest listing.
 function marketPrice(guide, now = Date.now()) {
   const listed = (guide.listed || []).map(Number).filter((n) => n > 0);
-  if (listed.length) return { price: Math.min(...listed), basis: 'listed', listed: listed.length };
-  const sales = (guide.sales || []).filter((x) => x && x.unit > 0 && now - x.t <= 14 * 864e5).map((x) => x.unit).sort((a, b) => a - b);
-  if (!sales.length) return null;
-  const m = sales.length >> 1;
-  return { price: sales.length % 2 ? sales[m] : (sales[m - 1] + sales[m]) / 2, basis: 'sales', sales: sales.length };
+  const low = listed.length ? Math.min(...listed) : 0;
+  const sales = (guide.sales || []).filter((x) => x && x.unit > 0 && now - x.t <= 30 * 864e5);
+  if (sales.length) { const last = sales.reduce((b, x) => (x.t >= b.t ? x : b)); return { price: last.unit, basis: 'last', last: last.unit, lastAt: last.t, sales: sales.length, low, listed: listed.length }; }
+  if (low) return { price: low, basis: 'listed', listed: listed.length, low };
+  return null;
 }
 
 // The NPC shop's potions (from the client's vendor table, Silver, before the economy index)
@@ -440,12 +441,13 @@ class BinderTownAdapter {
         const v = e.view || {};
         if (!v.itemId) break;
         const gear = String(v.itemId).includes('|') || String(v.itemId).includes('#');
-        const price = v.low > 0 ? v.low : v.vol7 > 0 && v.last > 0 ? v.last : null;
+        // the last sale first (what buyers really paid), the cheapest listing only when nothing has sold
+        const price = v.last > 0 ? v.last : v.low > 0 ? v.low : null;
         out.push({
           type: 'market', id: v.itemId, key: v.key || '', fromBoard: true, t: at,
           item: gear ? `${pretty(v.itemId)} (${RARITY_LABEL[rarityOf(v.itemId)]})` : pretty(v.itemId),
           bagName: pretty(v.itemId),
-          price, basis: v.low > 0 ? 'listed' : price ? 'sales' : null, last: v.last || 0, vol7: v.vol7 || 0, stock: v.stock || 0,
+          price, basis: v.last > 0 ? 'last' : v.low > 0 ? 'listed' : null, low: v.low || 0, last: v.last || 0, vol7: v.vol7 || 0, stock: v.stock || 0,
         });
         break;
       }

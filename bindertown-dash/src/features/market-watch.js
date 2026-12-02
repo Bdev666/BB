@@ -17,15 +17,15 @@ HUB.marketWatchSeen = function marketWatchSeen(ev) {
     if (!w.key && ev.key) w.key = ev.key;
     const k = w.key || w.itemId;
     const prev = HUB.marketLive.get(k);
-    const view = { low: ev.price != null && ev.basis === 'listed' ? ev.price : 0, last: ev.last || 0, stock: ev.stock || 0, vol7: ev.vol7 || 0, at: now, prevLow: prev ? prev.low : null, prevLast: prev ? prev.last : null };
+    const view = { low: ev.low != null ? ev.low : ev.price != null && ev.basis === 'listed' ? ev.price : 0, last: ev.last || 0, stock: ev.stock || 0, vol7: ev.vol7 || 0, at: now, prevLow: prev ? prev.low : null, prevLast: prev ? prev.last : null };
     HUB.marketLive.set(k, view);
     w.at = now;
     const h = HUB.mwHist(); const list = h[k] || (h[k] = []);
     const lastPt = list[list.length - 1];
     if (!lastPt || now - lastPt[0] > 60000 || lastPt[1] !== view.low || lastPt[2] !== view.last) { list.push([now, view.low, view.last, view.stock, view.vol7]); if (list.length > 500) list.splice(0, list.length - 500); }
     // alerts: lowest listing at or under "below", or at or over "above" (once per crossing)
-    const price = view.low || view.last;
-    if (w.below && price && price <= w.below && !w.belowSent) { w.belowSent = true; HUB.notify(null, 'marketWatch', `📉 ${w.name}: ตลาดกลาง${view.low ? 'ถูกสุด' : 'ขายล่าสุด'} ${Math.round(price).toLocaleString('en-US')} G (≤ ${Math.round(w.below).toLocaleString('en-US')})`); }
+    const price = view.last || view.low; // the last real sale first, like every other price in the program
+    if (w.below && price && price <= w.below && !w.belowSent) { w.belowSent = true; HUB.notify(null, 'marketWatch', `📉 ${w.name}: ตลาดกลาง${view.last ? 'ขายล่าสุด' : 'ถูกสุด'} ${Math.round(price).toLocaleString('en-US')} G (≤ ${Math.round(w.below).toLocaleString('en-US')})`); }
     if (w.below && price > w.below) w.belowSent = false;
     if (w.above && price && price >= w.above && !w.aboveSent) { w.aboveSent = true; HUB.notify(null, 'marketWatch', `📈 ${w.name}: ตลาดกลาง ${Math.round(price).toLocaleString('en-US')} G (≥ ${Math.round(w.above).toLocaleString('en-US')})`); }
     if (w.above && price < w.above) w.aboveSent = false;

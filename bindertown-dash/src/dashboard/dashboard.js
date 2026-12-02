@@ -756,7 +756,7 @@ function renderHighValue() {
   rebuild($('#hivalue'), key, () => {
     const out = rich.map((g) => el('div', { class: 'item hv' },
       el('span', { class: 'rar r-' + (g.rarity || 'normal') }, (RARITIES.find((r) => r[0] === g.rarity) || RARITIES[0])[1]),
-      el('div', { class: 'nm' }, gearLabel(g, g.name).title, el('small', {}, gearLabel(g, g.name).sub), el('small', {}, g.p.basis === 'listed' ? `ตลาดถูกสุด ${short(g.p.price)} G${g.p.last ? ` · ขายล่าสุด ${short(g.p.last)}` : ''} · วางขาย ${g.p.stock}` : `ขายจริงล่าสุด ${short(g.p.price)} G · ตอนนี้ไม่มีคนวางขาย`)),
+      el('div', { class: 'nm' }, gearLabel(g, g.name).title, el('small', {}, gearLabel(g, g.name).sub), el('small', {}, g.p.basis === 'listed' ? `ยังไม่เคยขายออก · ตลาดถูกสุด ${short(g.p.price)} G · วางขาย ${g.p.stock}` : `ขายจริงล่าสุด ${short(g.p.price)} G${g.p.low ? ` · ตลาดถูกสุดตอนนี้ ${short(g.p.low)}` : ' · ตอนนี้ไม่มีคนวางขาย'}`)),
       live ? el('button', { class: 'tiny', title: 'ลงขายชิ้นนี้ในตลาดกลาง', onclick: () => openMarketSell({ only: [g.id] }) }, '🏪 ขาย') : null));
     if (rich.length > 1 && live) out.push(el('button', { class: 'ctl small', onclick: () => openMarketSell({ only: rich.map((g) => g.id) }) }, `🏪 ลงขายทั้งหมด ${rich.length} ชิ้น`));
     for (const p of pending) {

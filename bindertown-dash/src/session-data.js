@@ -152,7 +152,7 @@ class AccountData {
       case 'market':
         if (ev.bagName || ev.item) this.prices.set(ev.bagName || ev.item, { price: ev.price, basis: ev.basis, at: t });
         // per piece (gear differs by grade): what the market board shows for its kind + grade
-        if (ev.id) this.itemPrices.set(ev.id, { price: ev.price, basis: ev.basis, last: ev.last || 0, stock: ev.stock || 0, vol7: ev.vol7 || 0, key: ev.key || '', name: ev.item, at: t });
+        if (ev.id) this.itemPrices.set(ev.id, { price: ev.price, basis: ev.basis, low: ev.low || 0, last: ev.last || 0, stock: ev.stock || 0, vol7: ev.vol7 || 0, key: ev.key || '', name: ev.item, at: t });
         break;
       case 'premium': this.premiumUntil = ev.until; break;
       case 'pass': this.checklist.pass = { day: ev.day, daily: ev.daily, weekly: ev.weekly, at: t }; break;

@@ -71,7 +71,7 @@ assert.deepStrictEqual(ev[0].items[0].ids, [{ id: 'potion', qty: 10, gear: false
   // market item view -> price for that kind + grade (cheapest now, like the market board)
   const a6 = new BinderTownAdapter();
   const ev6 = a6.incoming(frame('server', { type: 'marketItem', view: { key: 'robe_t10|epic', itemId: 'robe_t10|p_gust:4:21,bossres:8:8,dex:7:13,magicres:3:5#e316', low: 10000, last: 450000, vol7: 61, stock: 56 } }));
-  assert.deepStrictEqual([ev6[0].item, ev6[0].price, ev6[0].basis, ev6[0].key], ['เสื้อคลุมผู้คุมหุบเขา (Epic)', 10000, 'listed', 'robe_t10|epic']);
+  assert.deepStrictEqual([ev6[0].item, ev6[0].price, ev6[0].basis, ev6[0].low, ev6[0].key], ['เสื้อคลุมผู้คุมหุบเขา (Epic)', 450000, 'last', 10000, 'robe_t10|epic'], 'the last sale, not the cheapest listing');
   // auto-sold gear is 'sold', not 'used': no "runs out" clock for gear
   const a7 = new BinderTownAdapter();
   const d7 = new AccountData(); d7.startedAt = 1;
@@ -213,9 +213,10 @@ const { encodeInput, marketPrice } = require('./game-adapter');
 const real = Buffer.from('0da5696e707574d4724092a474797065a174a470696e67cb40f0b37666666666', 'hex'); // recorded ping
 assert.ok(encodeInput({ type: 'ping', t: decodeFrame(real).message.t }).equals(real));
 // market: cheapest listing wins, else median of recent sales
-assert.deepStrictEqual(marketPrice({ listed: [120, 90], sales: [] }), { price: 90, basis: 'listed', listed: 2 });
-assert.strictEqual(marketPrice({ listed: [], sales: [{ t: Date.now(), unit: 10 }, { t: Date.now(), unit: 30 }, { t: Date.now(), unit: 20 }] }).price, 20);
-assert.strictEqual(marketPrice({ listed: [], sales: [{ t: 0, unit: 10 }] }), null, 'sales older than 14 days ignored');
+assert.deepStrictEqual(marketPrice({ listed: [120, 90], sales: [] }), { price: 90, basis: 'listed', listed: 2, low: 90 }, 'no sale at all: the cheapest listing');
+{ const now = Date.now(); const m = marketPrice({ listed: [90], sales: [{ t: now - 5000, unit: 50 }, { t: now - 1000, unit: 100 }, { t: now - 9000, unit: 70 }] }, now);
+  assert.deepStrictEqual([m.price, m.basis, m.low, m.sales], [100, 'last', 90, 3], 'the most recent sale wins over the listing and the older sales'); }
+assert.strictEqual(marketPrice({ listed: [], sales: [{ t: 0, unit: 10 }] }), null, 'sales older than 30 days ignored');
 ev = ad.incoming(frame('server', [{ type: 'sold', itemId: 'drop_sprout', qty: 5, silver: 20 }, { type: 'marketGuide', itemId: 'mana_potion', listed: [300], sales: [] }, { type: 'pass', premiumUntil: 123 }]));
 assert.deepStrictEqual(ev.map((e) => e.type), ['sold', 'market', 'premium']);
 assert.strictEqual(ev[1].price, 300);

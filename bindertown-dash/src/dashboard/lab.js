@@ -561,8 +561,8 @@ async function openMarketSell(opt = {}) {
       const p = ip[r.g.id];
       if (!p || r.filled) continue;
       r.filled = true;
-      r.info.textContent = p.price ? `ตลาด: ถูกสุด ${G(p.price)}${p.last ? ` · ขายล่าสุด ${G(p.last)}` : ''} · วางขาย ${p.stock} · ขาย 7 วัน ${p.vol7}` : 'ยังไม่มีคนขายชนิด+เกรดนี้ในตลาด ตั้งราคาเอง';
-      if (p.price) r.price.value = String(Math.max(1, (p.basis === 'listed' ? p.price - 1 : p.price))); // just under the cheapest
+      r.info.textContent = p.price ? `ตลาด: ${p.basis === 'last' ? `ขายล่าสุด ${G(p.price)}${p.low ? ` · ถูกสุดตอนนี้ ${G(p.low)}` : ''}` : `ยังไม่เคยขายออก · ถูกสุด ${G(p.price)}`} · วางขาย ${p.stock} · ขาย 7 วัน ${p.vol7}` : 'ยังไม่มีคนขายชนิด+เกรดนี้ในตลาด ตั้งราคาเอง';
+      if (p.price) r.price.value = String(Math.max(1, (p.basis === 'listed' ? p.price - 1 : p.price))); // the last real sale (or just under the cheapest listing when nothing ever sold)
       r.box.checked = !!p.price && p.price >= min;
     }
   };

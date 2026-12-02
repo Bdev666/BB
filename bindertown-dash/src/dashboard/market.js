@@ -22,7 +22,7 @@ function sellCell(w, v, list) {
   if (!list.length) return el('span', { class: 'hint' }, '-');
   const total = list.reduce((t, x) => t + x.qty, 0);
   const pick = list[0];
-  const suggest = v && v.low ? Math.max(1, v.low - 1) : v && v.last ? v.last : 0;
+  const suggest = v && v.last ? v.last : v && v.low ? Math.max(1, v.low - 1) : 0; // the last real sale first
   const price = el('input', { type: 'number', min: '1', value: suggest ? String(suggest) : '', placeholder: 'ราคา/ชิ้น', style: 'width:96px' });
   const qty = el('input', { type: 'number', min: '1', max: String(pick.qty), value: String(pick.qty), style: 'width:56px', title: 'จำนวน (ของซ้อนได้)' });
   const res = el('small', {});
