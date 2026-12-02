@@ -1561,6 +1561,7 @@ app.whenReady().then(() => {
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],
     ['health line per account', healthTick, 30 * 60000, 5 * 60000],
+    ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
     ['Build Lab calibration from history', HUB.calibFromHistory, 60 * 60000, 8000],
     ['Build Lab calibration from boss fights', HUB.calibFromBossFights, 60 * 60000, 90000],
   ];

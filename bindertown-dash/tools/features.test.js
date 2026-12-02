@@ -133,6 +133,23 @@ t('raid room: it is the driver, a world boss does not take the account out', asy
   assert.strictEqual(HUB.driverOf(g), 'raid'); assert.strictEqual(HUB.mayAct(g, 'boss'), false);
   g.data.stats.map = 'valebrook'; assert.strictEqual(HUB.driverOf(g), null);
 });
+// ---- the log bundle stays under the chat's 30 MB upload limit, newest data kept, and comes packed too ----
+t('log bundle: big combat and stats files are trimmed to fit, a .gz is written', () => {
+  const fs = require('fs'); const os = require('os'); const zlib = require('zlib');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-bundle-'));
+  const logDir = path.join(d, 'logs'); fs.mkdirSync(path.join(logDir, 'combat'), { recursive: true }); fs.mkdirSync(path.join(logDir, 'stats'), { recursive: true });
+  const rec = (i) => JSON.stringify({ t: new Date(Date.now() - (60000 - i) * 1000).toISOString(), acc: 1, i, pad: 'x'.repeat(2000) });
+  fs.writeFileSync(path.join(logDir, 'combat', 'combat-2026-12.jsonl'), Array.from({ length: 30000 }, (_, i) => rec(i)).join('\n') + '\n'); // ~60 MB
+  fs.writeFileSync(path.join(logDir, 'stats', 'stats-2026-12.jsonl'), Array.from({ length: 5000 }, (_, i) => rec(i)).join('\n') + '\n'); // ~10 MB
+  const log = { dir: () => logDir, info: () => {}, warn: () => {} };
+  const st = require(path.join(__dirname, '..', 'src', 'selftest.js')).create({ games: new Map(), log, version: () => 'test', store: () => ({ data: { accounts: [], settings: {} } }) });
+  const r = st.bundle(d);
+  const size = fs.statSync(r.file).size;
+  assert.ok(size < 20 * 1024 * 1024, 'txt ' + size); assert.ok(r.trimmed.length >= 2, JSON.stringify(r.trimmed));
+  const txt = zlib.gunzipSync(fs.readFileSync(r.gz)).toString(); assert.ok(txt.length === fs.readFileSync(r.file, 'utf8').length || txt.length > 1e6);
+  assert.ok(txt.includes('"i":29999'), 'newest record kept'); assert.ok(!txt.includes('"i":0,'), 'oldest dropped');
+  fs.rmSync(d, { recursive: true, force: true });
+});
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {
   const fs = require('fs'); const os = require('os');

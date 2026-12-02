@@ -175,7 +175,7 @@ if (dash.platform === 'darwin') {
 { const b = document.getElementById('st-bundle'); const o = document.getElementById('st-bundle-out');
   if (b) b.addEventListener('click', async () => {
     b.disabled = true; o.textContent = 'กำลังรวม log…';
-    try { const r = await dash.invoke('log-bundle'); o.textContent = r && r.ok ? `✓ บันทึกแล้ว (${r.kb} KB): ${r.file}` : `❌ ${(r && r.error) || 'รวม log ไม่ได้'}`; }
+    try { const r = await dash.invoke('log-bundle'); o.textContent = r && r.ok ? `✓ บันทึกแล้ว (${r.kb} KB): ${r.file}${r.gz ? ` · ไฟล์บีบอัดเล็กกว่า (${r.gzKb} KB) ส่งอันนี้ถ้าไฟล์ใหญ่เกินลิมิต: ${r.gz}` : ''}${r.trimmed && r.trimmed.length ? ' · ตัดข้อมูลเก่าสุดออกให้พอดีลิมิต' : ''}` : `❌ ${(r && r.error) || 'รวม log ไม่ได้'}`; }
     catch (err) { o.textContent = '❌ ' + err.message; } finally { b.disabled = false; }
   }); }
 

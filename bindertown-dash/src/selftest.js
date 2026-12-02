@@ -380,25 +380,33 @@ function create(deps) {
     names.sort((a, b) => b[0].length - a[0].length);
     const clean = (t) => { let x = String(t); for (const [n, r] of names) if (n.length >= 2) x = x.split(n).join(r); return x.replace(/(token|chatId|password|secret)("?\s*[:=]\s*"?)[^",\s}]+/gi, '$1$2***'); };
     const part = (title, body) => `\n===== ${title} =====\n${body}\n`;
+    // The file has to stay under the chat's upload limit (30 MB): each part gets a size budget and keeps the NEWEST lines that fit
+    const MB = 1024 * 1024; const trimmed = [];
+    const newest = (what, lines, maxBytes) => { let n = 0; let i = lines.length; while (i > 0 && n + lines[i - 1].length + 1 <= maxBytes) n += lines[--i].length + 1; if (i > 0) trimmed.push(`${what}: oldest ${i} of ${lines.length} lines left out`); return lines.slice(i); };
     let out = `BinderDash log for the developer · ${new Date().toISOString()}\n`;
     const settings = { ...st.settings }; delete settings.telegram; delete settings.gameUrl;
     out += part('app', JSON.stringify({ app: version(), ...extra, accounts: (st.accounts || []).map((a) => { const g = games.get(a.id); const x = g && g.data && g.data.stats; return { acc: a.id, status: g ? g.status : 'closed', job: x && x.job, level: x && x.level, map: x && x.map, belt: g && g.belt }; }), settings }, null, 1));
     const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
     let tests = []; try { tests = fs.readdirSync(dirOf('selftest')).filter((f) => f.endsWith('.json')).sort().slice(-5); } catch { /* none */ }
-    for (const f of tests) out += part('selftest ' + f.replace(/acc\d+/, ''), clean(read(path.join(dirOf('selftest'), f))));
+    { let left = 2 * MB; for (const f of tests.slice().reverse()) { const t = clean(read(path.join(dirOf('selftest'), f))); if (t.length > left) { trimmed.push(`selftest ${f}: left out (size)`); continue; } left -= t.length; out += part('selftest ' + f.replace(/acc\d+/, ''), t); } }
     let statFiles = []; try { statFiles = fs.readdirSync(dirOf('stats')).filter((f) => f.endsWith('.jsonl')).sort().slice(-2); } catch { /* none */ }
     const since = Date.now() - 30 * 24 * 3600 * 1000;
     const statLines = statFiles.flatMap((f) => read(path.join(dirOf('stats'), f)).split('\n').filter((l) => { try { return l && Date.parse(JSON.parse(l).t) >= since; } catch { return false; } }));
-    out += part(`stats (30 days, ${statLines.length} lines)`, clean(statLines.join('\n')));
+    const statKept = newest('stats', statLines, 3 * MB);
+    out += part(`stats (30 days, ${statKept.length} of ${statLines.length} lines)`, clean(statKept.join('\n')));
     let combatFiles = []; try { combatFiles = fs.readdirSync(dirOf('combat')).filter((f) => f.endsWith('.jsonl')).sort().slice(-2); } catch { /* none */ }
     const combatLines = combatFiles.flatMap((f) => read(path.join(dirOf('combat'), f)).split('\n').filter((l) => { try { return l && Date.parse(JSON.parse(l).t) >= since; } catch { return false; } }));
-    out += part(`combat: real damage per skill + build + simulator (30 days, ${combatLines.length} records)`, clean(combatLines.join('\n')));
+    const combatKept = newest('combat', combatLines, 9 * MB);
+    out += part(`combat: real damage per skill + build + simulator (30 days, ${combatKept.length} of ${combatLines.length} records)`, clean(combatKept.join('\n')));
     out += part('binderdash.log', clean(read(path.join(log.dir(), 'binderdash.log.1')) + read(path.join(log.dir(), 'binderdash.log'))).slice(-6 * 1024 * 1024));
     const d = new Date(); const p2 = (x) => String(x).padStart(2, '0');
     const file = path.join(outDir, `BinderDash-log-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.txt`);
+    if (trimmed.length) out = part('trimmed to fit the upload limit', trimmed.join('\n')) + out;
     fs.writeFileSync(file, out);
-    log.info(`log bundle written (${Math.round(out.length / 1024)} KB)`);
-    return { ok: true, file, kb: Math.round(out.length / 1024) };
+    // the same text packed: ~10x smaller, the one to send when even the trimmed .txt is too big
+    let gz = ''; try { gz = file + '.gz'; fs.writeFileSync(gz, require('zlib').gzipSync(out, { level: 9 })); } catch { gz = ''; }
+    log.info(`log bundle written (${Math.round(out.length / 1024)} KB${gz ? `, packed ${Math.round(fs.statSync(gz).size / 1024)} KB` : ''})${trimmed.length ? ' · ' + trimmed.join(' · ') : ''}`);
+    return { ok: true, file, kb: Math.round(out.length / 1024), gz, gzKb: gz ? Math.round(fs.statSync(gz).size / 1024) : 0, trimmed };
   }
 
   // what the stats lines (every 10 min) say each map paid: Silver from kills and kills, step by step on one map
@@ -481,7 +489,12 @@ function create(deps) {
     }
     return out;
   }
-  return { runSelfTest, statsTick, statsSummary, farmHistory, calibHistory, count, counters, logProblems, bundle, combatHit, combatCast, combatFlush };
+  // old files go: self-test reports after 30 days, the monthly combat / stats files after 120 days (the bundle reads the last 2 anyway)
+  function prune() {
+    const rm = (dir, re, days) => { try { for (const f of fs.readdirSync(dirOf(dir))) { if (!re.test(f)) continue; const p = path.join(dirOf(dir), f); if (Date.now() - fs.statSync(p).mtimeMs > days * 864e5) fs.unlinkSync(p); } } catch { /* none */ } };
+    rm('selftest', /\.json$/, 30); rm('combat', /^combat-.*\.jsonl$/, 120); rm('stats', /^stats-.*\.jsonl$/, 120);
+  }
+  return { prune, runSelfTest, statsTick, statsSummary, farmHistory, calibHistory, count, counters, logProblems, bundle, combatHit, combatCast, combatFlush };
 }
 
 module.exports = { create };
