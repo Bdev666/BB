@@ -106,6 +106,10 @@
           <label class="switch"><input type="checkbox" data-set="lowFpsHidden"><i></i></label>
         </div>
         <div class="row">
+          <div><b>🛡 ระบบกันของมีค่า (ฟาร์มข้ามคืน)</b><p>สังเกตการณ์ = แค่สรุปว่าจะทำอะไร · ล็อก = ล็อกของมีค่าให้ (เกมจะไม่ขาย/ลงตลาด/ทิ้ง รวมถึงขายอัตโนมัติของเกม) · เต็ม = ล็อก + ย่อยของที่พิสูจน์แล้วว่าไม่มีค่าเมื่อกระเป๋าหนัก (เริ่มเมื่อ <input type="number" id="guardSalvageAt" min="50" max="100" class="w70">% ย่อยจนเหลือ <input type="number" id="guardSalvageTo" min="30" max="95" class="w70">%) ไม่ทำตอนที่หน้าต่างเกมเปิดอยู่ข้างหน้า</p></div>
+          <select id="guardMode"><option value="observe">สังเกตการณ์</option><option value="lock">ล็อก</option><option value="full">เต็ม</option></select>
+        </div>
+        <div class="row">
           <div><b>สรุปของในกระเป๋าตอนเช้า (ระบบกันของมีค่า โหมดสังเกตการณ์)</b><p>ส่งสรุปทุกวันตอน 8 โมงว่าโปรแกรมจะล็อกของชิ้นไหนและย่อยชิ้นไหน เพราะอะไร ตอนนี้ยังไม่ได้ล็อกหรือย่อยอะไรจริง ใช้ดูว่ากฎถูกใจหรือยัง · ดูแบบทันทีได้ที่ปุ่ม สั่งทุกบัญชี &gt; 🛡</p></div>
           <label class="switch"><input type="checkbox" data-set="guardDigest"><i></i></label>
         </div>

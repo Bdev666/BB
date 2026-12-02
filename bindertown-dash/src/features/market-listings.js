@@ -80,6 +80,7 @@ HUB.priceGear = HUB.priceGear = async function priceGear(id, ids) {
     missing = missing.filter((x) => !g.data.itemPrices.has(x) || g.data.itemPrices.get(x).at < t0 - 1000);
   }
   HUB.selftest.count(id, 'priceAsked', todo.length); HUB.selftest.count(id, 'priceMissed', missing.length);
+  if (todo.length) g.sysPrice = { asked: todo.length, answered: todo.length - missing.length, at: Date.now() }; // for the health panel
   if (missing.length) HUB.log.info(`acc ${id}: market gave no price for ${missing.length} piece(s) after 3 tries`);
   return todo.length;
 };;

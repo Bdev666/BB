@@ -395,6 +395,18 @@ function dailySummary(c) {
   const ready = c.pass ? [...c.pass.daily, ...c.pass.weekly].filter((x) => x.ready).length : 0;
   return { done, total: daily.length, ready, gifts: c.mail ? c.mail.gifts : 0, bounty: c.hunt ? c.hunt.claimed : null };
 }
+// the health panel of the account on screen: one row per system, worst first
+function renderHealth() {
+  const a = state && state.accounts.find((x) => x.id === selected); const rows = (a && a.health) || [];
+  const app = state && state.appHealth;
+  const order = { bad: 0, warn: 1, ok: 2, idle: 3, off: 4 }; const icon = { ok: '✔', warn: '⚠', bad: '✖', idle: '·', off: '○' };
+  const list = rows.slice().sort((x, y) => order[x.state] - order[y.state]);
+  const worst = list.length ? list[0].state : 'idle';
+  rebuild($('#d-health'), JSON.stringify([list, app]), () => (list.length ? [el('details', { open: worst === 'bad' || worst === 'warn' ? '' : null },
+    el('summary', {}, `🩺 สุขภาพระบบ ${worst === 'bad' ? '✖ มีระบบใช้ไม่ได้' : worst === 'warn' ? '⚠ มีเรื่องต้องดู' : '✔ ปกติ'}`),
+    ...list.map((r) => el('div', { class: 'hrow h-' + r.state }, el('b', {}, `${icon[r.state] || ''} ${r.name}`), el('small', {}, ' ' + r.note))),
+    app ? el('div', { class: 'hrow h-' + app.state }, el('b', {}, `${icon[app.state]} ทั้งโปรแกรม`), el('small', {}, ' ' + app.note)) : null)] : []));
+}
 function renderDaily() {
   const c = detail && detail.checklist;
   const sum = dailySummary(c);
@@ -841,7 +853,7 @@ function renderNow() {
     renderLogs();
     renderMap();
     renderBag();
-    renderDaily();
+    renderDaily(); renderHealth();
   }
   renderBosses();
   renderHighValue();

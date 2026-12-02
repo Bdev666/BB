@@ -10,6 +10,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'spam'));
 require(path.join(__dirname, '..', 'src', 'features', 'potions'));
 require(path.join(__dirname, '..', 'src', 'features', 'market-listings')); // before the tests stub parts of it
 require(path.join(__dirname, '..', 'src', 'features', 'guard'));
+require(path.join(__dirname, '..', 'src', 'features', 'health'));
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -250,6 +251,27 @@ t('guard: boss-grade and unknown valuable pieces would be locked, proven junk sa
   assert.strictEqual(A('ring_t6#w'), 'lock', 'on the watch list');
   const scan = HUB.guardScan({ data: { itemPrices: prices }, adapter: { inv: new Map([['sword_t3#cheap', 1], ['sword_t5#rich', 1], ['potion', 50], ['axe_t4#locked', 1]]), locks: new Set(['axe_t4#locked']) } });
   assert.deepStrictEqual([scan.gear, scan.locked, scan.lock, scan.salvage], [3, 1, 1, 1]);
+  Object.assign(HUB, keep);
+});
+// ---- item guard acting: lock mode locks only, full mode salvages proven junk when heavy, nothing with the player at the window ----
+t('guard modes: observe does nothing, lock locks valuables, full also salvages junk when the bag is heavy', async () => {
+  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, openGames: HUB.openGames, sendInput: HUB.sendInput, gameCommand: HUB.gameCommand, sleep: HUB.sleep, driverOf: HUB.driverOf, priceGear: HUB.priceGear, tradableGear: HUB.tradableGear, account: HUB.account, log: HUB.log };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : 'normal');
+  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.driverOf = () => null; HUB.priceGear = async () => 0; HUB.tradableGear = () => []; HUB.account = () => ({}); HUB.log = { info() {}, warn() {} };
+  const sent = []; const salv = [];
+  HUB.sendInput = async (id, m) => { sent.push(m); g.adapter.locks.add(m.itemId); return true; };
+  HUB.gameCommand = async (id, c, a) => { salv.push(...a.itemIds); for (const x of a.itemIds) g.adapter.inv.delete(x); g.data.stats.weightPct = 70; return { ok: true }; };
+  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv: new Map([['robe_t10|epic#v', 1], ['sword_t3#j', 1], ['bow_t2#k', 1]]), locks: new Set() }, data: { stats: { name: 'A', weightPct: 95 }, itemPrices: new Map([['sword_t3#j', { price: 40, vol7: 0, at: Date.now() }]]) } };
+  HUB.openGames = () => [[1, g]];
+  const settings = { guardMode: 'observe', valuableMinGold: 1e6, salvageMaxPrice: 1e6, salvageKeepVol: 3 };
+  HUB.store = { data: { settings } };
+  await HUB.guardRun(false, true); assert.deepStrictEqual([sent.length, salv.length], [0, 0], 'observe: nothing');
+  settings.guardMode = 'lock'; await HUB.guardRun(false, true);
+  assert.deepStrictEqual(sent.map((m) => [m.type, m.itemId, m.locked]), [['lockItem', 'robe_t10|epic#v', true]]); assert.strictEqual(salv.length, 0, 'lock mode does not salvage');
+  settings.guardMode = 'full'; g.win.isFocused = () => true; await HUB.guardRun(false, true); assert.strictEqual(salv.length, 0, 'player at the window: nothing');
+  g.win.isFocused = () => false; await HUB.guardRun(false, true);
+  assert.deepStrictEqual(salv, ['sword_t3#j', 'bow_t2#k'], 'known low price first, then the unpriced low Tier'); assert.ok(g.adapter.inv.has('robe_t10|epic#v'), 'the valuable stays');
+  const rows = HUB.sysHealth ? true : false; assert.ok(rows);
   Object.assign(HUB, keep);
 });
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----

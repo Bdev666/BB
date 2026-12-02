@@ -44,6 +44,7 @@ HUB.autoBuyPotion = async function autoBuyPotion(id, g, p) {
     }
   }
   HUB.log.info(`acc ${id}: auto-buy ${pid} x${qty} -> ${r.ok ? 'got ' + r.bought : r.error}`);
+  g.sysAutoBuy = { ok: !!r.ok, why: r.ok ? `ซื้อ ${p.name} ${r.bought} ขวด` : String(r.error || ''), at: Date.now() }; // for the health panel
   HUB.selftest.count(id, r.ok ? 'autoBuy' : 'autoBuyFail'); if (r.ok) HUB.selftest.count(id, 'autoBuyQty', r.bought);
   if (r.ok) { HUB.setAlert(id, 'potion:' + pid, false); HUB.notify(id, 'potion', `🧪 ซื้อ ${row.name} อัตโนมัติ ${r.bought} ขวด${r.note ? ' · ' + r.note : ''}`); }
   else if (!g.autoBuyFailAt || Date.now() - g.autoBuyFailAt > 60 * 60 * 1000) { g.autoBuyFailAt = Date.now(); HUB.notify(id, 'potion', `🧪 ซื้อ ${row.name} อัตโนมัติไม่สำเร็จ: ${r.error}`); } // at most once an hour

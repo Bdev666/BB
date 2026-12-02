@@ -32,6 +32,7 @@ function render(state) {
     $('#reconnectMinutes').value = s.reconnectMinutes;
     $('#weightFullPct').value = s.weightFullPct;
     $('#weightCriticalPct').value = s.weightCriticalPct;
+    $('#guardMode').value = s.guardMode || 'observe'; $('#guardSalvageAt').value = s.guardSalvageAt ?? 90; $('#guardSalvageTo').value = s.guardSalvageTo ?? 75;
     if (info) $('#gameUrl').value = s.gameUrl || info.defaultGameUrl;
   }
   $('#tg-on').hidden = !s.telegram.connected;
@@ -46,9 +47,13 @@ for (const box of $$('[data-set]')) {
 for (const box of $$('[data-notify]')) {
   box.addEventListener('change', () => dash.invoke('settings', { notify: { [box.dataset.notify]: box.checked } }));
 }
-for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes']) {
+for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'guardSalvageAt', 'guardSalvageTo']) {
   $('#' + id).addEventListener('change', (e) => dash.invoke('settings', { [id]: e.target.value }));
 }
+$('#guardMode').addEventListener('change', (e) => {
+  if (e.target.value === 'full' && !confirm('โหมดเต็มจะย่อยของที่กฎบอกว่าไม่มีค่าเองเมื่อกระเป๋าหนัก (ย่อยแล้วเอาคืนไม่ได้) · ดูสรุปโหมดสังเกตการณ์มาแล้ว 1-2 คืนหรือยัง?')) { e.target.value = 'lock'; }
+  dash.invoke('settings', { guardMode: e.target.value });
+});
 function urlNote(saved) {
   const pending = info && saved !== info.activeGameUrl;
   $('#url-active').textContent = pending ? 'บันทึกแล้ว เปิดโปรแกรมใหม่เพื่อใช้' : `ตอนนี้ใช้ ${info ? info.activeGameUrl : ''}`;

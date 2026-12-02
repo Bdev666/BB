@@ -179,12 +179,12 @@ async function loopBackCheck(id, g) {
       if (L.why === 'boss' && HUB.isTown && HUB.isTown(HUB.mapOf(g))) { const bt = HUB.store.data.bossTowns || (HUB.store.data.bossTowns = {}); if (bt[L.map] !== HUB.mapOf(g)) { bt[L.map] = HUB.mapOf(g); HUB.store.save(); } }
       HUB.log.info(`acc ${id}: ${L.why === 'boss' ? 'world boss done' : L.why === 'town' ? 'was in town' : 'death-loop pause over'}, in ${HUB.mapOf(g)} -> back to ${L.map}`);
       const r = await travelTo(id, g, L.map);
-      if (!r.ok) { L.done = true; HUB.log.info(`acc ${id}: back to farm: ${r.error}`); return; }
+      if (!r.ok) { L.done = true; g.sysReturn = { ok: false, why: `ไปแมพฟาร์มไม่ได้: ${r.error}`, at: Date.now() }; HUB.log.info(`acc ${id}: back to farm: ${r.error}`); return; }
       if (!r.here && !(await arrive(id, g, L.map, 6 * 60000, true))) {
         // a second world boss started on the way (they came back to back in a log): the way back stays, for after that one
         if (g.bossTrip || HUB.WORLD_ARENAS.has(HUB.mapOf(g))) { HUB.log.info(`acc ${id}: back to farm: another world boss came first, the way back to ${L.map} stays`); return; }
         if ((L.fails = (L.fails || 0) + 1) < 3) { HUB.log.info(`acc ${id}: back to farm: did not arrive in 6 min (now on ${HUB.mapOf(g) || '?'}, try ${L.fails}/3) -> trying again`); return; }
-        L.done = true; HUB.log.info(`acc ${id}: back to farm: did not arrive after 3 tries (now on ${HUB.mapOf(g) || '?'})`); HUB.notify(id, 'event', `↩ กลับแมพฟาร์ม ${HUB.mapName(L.map)} ไม่ได้ 3 ครั้ง · ตัวละครอยู่ที่ ${HUB.mapName(HUB.mapOf(g))} ช่วยดูหน่อย`); return;
+        L.done = true; g.sysReturn = { ok: false, why: `ไปไม่ถึง ${HUB.mapName(L.map)} หลังลอง 3 ครั้ง`, at: Date.now() }; HUB.log.info(`acc ${id}: back to farm: did not arrive after 3 tries (now on ${HUB.mapOf(g) || '?'})`); HUB.notify(id, 'event', `↩ กลับแมพฟาร์ม ${HUB.mapName(L.map)} ไม่ได้ 3 ครั้ง · ตัวละครอยู่ที่ ${HUB.mapName(HUB.mapOf(g))} ช่วยดูหน่อย`); return;
       }
     }
     if (L.x != null) {
@@ -208,7 +208,7 @@ async function loopBackCheck(id, g) {
     }
     if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
     g.autoSeenOffAt = Date.now();
-    L.done = true; L.arrived = true;
+    L.done = true; L.arrived = true; g.sysReturn = { ok: true, why: `กลับถึง ${HUB.mapName(L.map)} แล้ว`, at: Date.now() };
     HUB.log.info(`acc ${id}: back at the farming spot on ${L.map}${L.why === 'boss' ? ' after the world boss' : ''}, AUTO on`);
     g.data.log('other', `↩ กลับจุดฟาร์ม${L.why === 'boss' ? 'หลังตีบอสโลก' : L.why === 'town' ? 'หลังถูกส่งเข้าเมือง' : 'หลังพักเกิดที่เดิม 10 นาที'} · ${HUB.mapName(L.map)} · เปิด AUTO`);
   } finally { L.busy = false; }

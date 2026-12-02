@@ -588,3 +588,9 @@ body.sleeping-view .layout, body.sleeping-view .topbar, body.sleeping-view foote
 .lab-adv { margin: 4px 0 10px; } .lab-adv > summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 .lab-realnow b { color: #3ccf91; font-size: 15px; }
 .spam-key{min-width:56px;justify-content:center;white-space:nowrap}
+
+/* health panel */
+.syshealth { margin-top: 8px; }
+.syshealth summary { cursor: pointer; font-weight: 600; }
+.syshealth .hrow { padding: 2px 0 2px 8px; }
+.syshealth .h-bad b { color: #ff6b81; } .syshealth .h-warn b { color: #ffb347; } .syshealth .h-ok b { color: #3ccf91; } .syshealth .h-idle b, .syshealth .h-off b { color: var(--muted, #8a93a8); }

@@ -16,6 +16,7 @@ const { DemoFeed } = require('./demo');
 const APP_ICON = HUB.path.join(__dirname, 'assets', 'icon.png');
 const updater = require('./updater');
 HUB.log = require('./logger');
+if (process.env.BD_DEBUG) globalThis.__HUB = HUB; // tests drive the main process through this (never set for players)
 
 const DEFAULT_GAME_URL = 'https://play.bindertowngame.com/';
 let gameUrl = DEFAULT_GAME_URL; // read from settings once at startup
@@ -99,6 +100,7 @@ function publicState() {
   return {
     settings: { ...HUB.store.data.settings, telegram: { connected: !!(HUB.store.data.settings.telegram.token && HUB.store.data.settings.telegram.chatId) } },
     maxAccounts: MAX_ACCOUNTS,
+    appHealth: HUB.appHealth ? HUB.appHealth() : null,
     update: { ...updater.state(), current: app.getVersion() },
     bosses: HUB.bossView(),
     events: HUB.eventsView(),
@@ -116,6 +118,7 @@ function publicState() {
         spam: { ...HUB.spamCfg(a.id), state: g.spamState || '' },
         turbo: HUB.refineView(g),
         salvageSet: a.salvage || null,
+        health: (() => { try { return HUB.sysHealth(a.id, g); } catch { return []; } })(),
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
         finder: HUB.finderStatus(g),
         driver: (() => { const d = HUB.driverOf(g); return d ? HUB.DRIVE_TH[d] : ''; })(),
@@ -292,7 +295,7 @@ function openGame(id, opts = {}) {
   { const wc = win.webContents; const run = wc.executeJavaScript.bind(wc);
     wc.executeJavaScript = (code, gesture, limitMs = 60000) => new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        const n = (win.__jsTimeouts = (win.__jsTimeouts || 0) + 1);
+        const n = (win.__jsTimeouts = (win.__jsTimeouts || 0) + 1); win.__jsTimeoutAt = Date.now();
         if (n <= 3 || n % 50 === 0) HUB.log.warn(`acc ${id}: a page script got no answer in ${Math.round(limitMs / 1000)} s (${n}x) - the game page is busy or frozen`);
         reject(new Error('page script timed out'));
       }, limitMs);
@@ -791,6 +794,7 @@ function logChanges() {
     if (g.loggedHealth !== key && (h.build || !h.ok)) {
       g.loggedHealth = key;
       if (h.ok) HUB.log.info(`acc ${id}: game build ${h.build || '?'}${h.knownBuild ? '' : ' (not tested yet)'}, data reads fine`);
+      if (h.build && !h.knownBuild) HUB.buildCheck(id, g, h.build); // a build this version was not checked against: test once, say the result
       else if (!g.healthWarnAt || Date.now() - g.healthWarnAt > 30 * 60000) { g.healthWarnAt = Date.now(); HUB.log.warn(`acc ${id}: game build ${h.build || '?'} data problems: ${h.problems.join(' | ')}`); }
     }
   }
@@ -900,6 +904,7 @@ require('./features/spam');
 require('./features/refine');
 require('./features/gamedata');
 require('./features/guard');
+require('./features/health');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1261,6 +1266,8 @@ function registerIpc() {
     if (patch.salvageByPrice !== undefined) s.salvageByPrice = !!patch.salvageByPrice;
     if (patch.salvageMaxPrice !== undefined) s.salvageMaxPrice = Math.max(0, Number(patch.salvageMaxPrice) || 0);
     if (patch.salvageUnknownOk !== undefined) s.salvageUnknownOk = !!patch.salvageUnknownOk;
+    if (patch.guardMode !== undefined && ['observe', 'lock', 'full'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
+    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
     if (patch.salvageKeepTide !== undefined) s.salvageKeepTide = !!patch.salvageKeepTide;
     if (patch.salvageKeepVol !== undefined) s.salvageKeepVol = Math.max(0, Number(patch.salvageKeepVol) || 0);
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
@@ -1636,7 +1643,7 @@ app.whenReady().then(() => {
       if (running && Date.now() - running < 120000) return; // still busy: stacking runs on a slow page was what made things lag
       running = Date.now();
       try { const r = fn(); if (r && typeof r.then === 'function') r.then(() => { running = 0; }, (e) => { running = 0; report(e); }); else running = 0; } catch (e) { running = 0; report(e); }
-      function report(e) { const n = (failed.get(name) || 0) + 1; failed.set(name, n); if (n <= 3 || n % 100 === 0) HUB.log.warn(`timer "${name}" failed (${n}x): ${e && e.message}`); }
+      function report(e) { const n = (failed.get(name) || 0) + 1; failed.set(name, n); (HUB.timerFails || (HUB.timerFails = new Map())).set(name, { n, at: Date.now(), msg: String((e && e.message) || e).slice(0, 80) }); if (n <= 3 || n % 100 === 0) HUB.log.warn(`timer "${name}" failed (${n}x): ${e && e.message}`); }
     };
     if (first) setTimeout(run, first);
     setInterval(run, every);

@@ -17,6 +17,8 @@ const DEFAULTS = {
     gameUrl: '',             // empty = default server; takes effect after restart
     gpuBoost: true,          // use the graphics card fully (GPU switches at start; takes effect after a restart)
     lowFpsHidden: false,     // off: every game runs at full speed even hidden/minimized (the player's choice: 4 fps made a minimized game sluggish)
+    guardMode: 'observe',    // item guard: 'observe' (report only) | 'lock' (also lock valuables) | 'full' (also salvage proven junk when heavy)
+    guardSalvageAt: 90, guardSalvageTo: 75, guardLockCap: 30, guardSalvageCap: 40,
     guardDigest: true,       // the morning summary of what the item guard WOULD lock / salvage (observation phase: it does neither)
     guardDigestHour: 8,
     stopNoPotion: false,     // opt-in: AUTO off when the HP potions are gone, can not be bought and the character keeps dying; back on when potions are there
