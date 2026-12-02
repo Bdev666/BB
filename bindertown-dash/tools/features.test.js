@@ -7,6 +7,7 @@ HUB.log = { info() {}, warn() {}, error() {} };
 HUB.pushState = () => {};
 require(path.join(__dirname, '..', 'src', 'features', 'combat')); // WORLD_ARENAS
 require(path.join(__dirname, '..', 'src', 'features', 'spam'));
+require(path.join(__dirname, '..', 'src', 'features', 'potions'));
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -149,6 +150,18 @@ t('log bundle: big combat and stats files are trimmed to fit, a .gz is written',
   const txt = zlib.gunzipSync(fs.readFileSync(r.gz)).toString(); assert.ok(txt.length === fs.readFileSync(r.file, 'utf8').length || txt.length > 1e6);
   assert.ok(txt.includes('"i":29999'), 'newest record kept'); assert.ok(!txt.includes('"i":0,'), 'oldest dropped');
   fs.rmSync(d, { recursive: true, force: true });
+});
+// ---- auto-buy blocked by a full bag: sell the monster parts, then buy again ----
+t('auto-buy: a bag full of monster parts is emptied to the NPC, then the potions are bought', async () => {
+  const calls = []; const keep = { store: HUB.store, isPremium: HUB.isPremium, notify: HUB.notify, setAlert: HUB.setAlert, sleep: HUB.sleep, selftest: HUB.selftest, runCommand: HUB.runCommand };
+  const g = { inGame: true, demo: false, adapter: { inv: new Map([['drop_bell_wisp', 900], ['sovereign_elixir', 3]]) }, data: { stats: { level: 112 } } };
+  HUB.store = { data: { settings: { autoBuy: { on: true, rounds: 3, keepSilver: 5000 } } } };
+  HUB.isPremium = () => true; HUB.notify = () => {}; HUB.setAlert = () => {}; HUB.sleep = async () => {};
+  HUB.selftest = { count: () => {} }; HUB.log = { info: () => {}, warn: () => {} };
+  HUB.runCommand = async (id, cmd, arg) => { calls.push(cmd); if (cmd === 'buy') return calls.filter((c) => c === 'buy').length === 1 ? { ok: false, error: 'กระเป๋าหนัก 100%' } : { ok: true, bought: 297 }; return { ok: true }; };
+  await HUB.autoBuyPotion(1, g, { id: 'sovereign_elixir', name: 'x', lv: 95 });
+  Object.assign(HUB, keep);
+  assert.deepStrictEqual(calls, ['buy', 'sellEtc', 'buy']);
 });
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {

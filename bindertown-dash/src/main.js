@@ -614,6 +614,7 @@ function handleEvents(id, events) {
         break;
       }
       case 'worldBoss': HUB.onWorldBoss(ev); break;
+      case 'roamSample': HUB.log.info(`acc ${id}: roaming mini-bosses: ${ev.n} in the list, e.g. ${ev.sample}`); break;
       case 'raidFound': // 30 s to press "ready" in the game, or the queue locks: say it once per group
         if (ev.status === 'ready' && !ev.okMe && g.raidSaid !== ev.id) { g.raidSaid = ev.id; const sec = Math.max(0, Math.round((ev.readyBy - Date.now()) / 1000)); HUB.notify(id, 'raid', `🏰 พบกลุ่ม Raid ${ev.boss} (${ev.members} คน) · กด "พร้อม" ในเกมภายใน ${sec || 30} วินาที ไม่งั้นล็อกคิว`); HUB.log.info(`acc ${id}: raid group found: ${ev.boss}, ${ev.members} members, ${sec} s to press ready`); }
         break;
@@ -763,7 +764,7 @@ function healthTick() {
     try {
       const st = g.data.stats; const r = g.data.rates(now);
       const f = HUB.farmSummary(id, st.level || 0, Math.floor(now / 60000) - 60).find((x) => x.map === HUB.mapOf(g));
-      HUB.log.info(`acc ${id}: health ${st.job || '?'} Lv${st.level || '?'} on ${HUB.mapOf(g) || '?'} · driver ${HUB.driverOf(g) || 'farm'} · kills ${Math.round(r.killsPerHour || 0)}/h · net ${f ? f.netHr : '-'} G/h · deaths ${f && f.deathsHr != null ? f.deathsHr : '-'}/h · dps ${Math.round(r.dpsNow || 0)} · page ${g.memoryMB || '-'} MB · ping ${(g.data.net && g.data.net.ping) || '-'} ms · alerts [${[...g.alerts].join(',')}]`);
+      HUB.log.info(`acc ${id}: health ${st.job || '?'} Lv${st.level || '?'} on ${HUB.mapOf(g) || '?'} · driver ${HUB.driverOf(g) || 'farm'} · kills ${Math.round(r.killsPerHour || 0)}/h · net ${f ? f.netHr : '-'} G/h · deaths ${(g.deathLog || []).filter((t) => now - t < 3600000).length} in the last hour · dps ${Math.round(r.dpsNow || 0)} · page ${g.memoryMB || '-'} MB · ping ${(g.data.net && g.data.net.ping) || '-'} ms · alerts [${[...g.alerts].join(',')}]`);
     } catch { /* a number missing: skip this account this time */ }
   }
 }

@@ -529,6 +529,9 @@ class BinderTownAdapter {
       case 'worldBossLast':
         if (e.kind && e.boss) this.worldBossNames[e.kind] = e.boss;
         break;
+      case 'roamMinis': // the Nacreon mini-bosses that change map on every respawn: { now, list }; one sample of the list goes to the log to learn its shape
+        if (!this.roamSeen && Array.isArray(e.list)) { this.roamSeen = true; out.push({ type: 'roamSample', t: at, sample: JSON.stringify(e.list.slice(0, 2)).slice(0, 400), n: e.list.length }); }
+        break;
       case 'raidFinder': { // the game's Raid auto-queue: a group was found (everyone has 30 s to press "ready"), or the queue was locked
         const v = e.view || {}; const f = v.found;
         if (f && f.id) out.push({ type: 'raidFound', t: at, id: String(f.id), boss: pretty(f.boss), status: f.status, readyBy: f.readyBy || 0, okMe: !!f.okMe, members: (f.members || []).length });

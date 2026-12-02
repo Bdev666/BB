@@ -26,6 +26,8 @@ HUB.calibFromBossFights = async () => {
     const xs = fs.map((f) => f.dps).sort((a, b) => a - b); const real = xs[xs.length >> 1];
     const base = all[`${acc}:world`] || {};
     all[`${acc}:mob:${mob}`] = { ...base, v: 4, job: me.job, kind: 'world', d: +(real / pr.withCombos).toFixed(3), k: base.k || 1, mob, n: fs.length, runs: fs.length, fromBossFights: true, realDps: real, at: Date.now() };
+    const lk = `${acc}|${mob}`; const lastD = (HUB.calibLogged = HUB.calibLogged || {})[lk]; const dNow = real / pr.withCombos; HUB.calibLogged[lk] = dNow;
+    if (!lastD || Math.abs(dNow / lastD - 1) > 0.05) // 3 accounts x 5 bosses x every hour was 1,000 identical lines in a week: only when the number moved
     HUB.log.info(`boss calibration acc ${acc} ${mob}: real ${real}/s over ${fs.length} fights vs lab ${pr.withCombos}/s -> x${(real / pr.withCombos).toFixed(2)}`);
   }
   HUB.store.save();
