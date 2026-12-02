@@ -1404,7 +1404,24 @@ function registerIpc() {
   });
   handle('lab-combos', () => HUB.labCall('window.__bdLab.combos()'));
   handle('lab-full', (p) => HUB.labCall(`window.__bdLab.full(${JSON.stringify(withAdj(p))})`));
-  handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify(withAdj(p))})`));
+  // what a kill is worth beyond its Silver: the monster part the NPC buys (wiki chance x quantity x price) and the valuables it can drop at the
+  // market prices this PC has seen (Essence, ore, Spirit Coin ...), per monster, handed to the Lab to rank maps
+  const dropValues = () => {
+    const DROPS = require('./mob-drops'); const PRICE = require('./drop-prices'); const market = {};
+    for (const [, g] of HUB.games) for (const [id, v] of (g.data && g.data.itemPrices) || []) if (v && v.price > 0) market[HUB.baseOf(id)] = Math.max(market[HUB.baseOf(id)] || 0, v.price);
+    const out = {};
+    for (const [mob, m] of Object.entries(DROPS)) {
+      let part = 0; let val = 0;
+      for (const [kind, item, chance, qa, qb] of m.d) {
+        const avg = (qa + qb) / 2;
+        if (kind === 'p') part += chance / 100 * avg * (PRICE[mob] || 0);
+        else if ((kind === 'v' || kind === 'm') && market[item]) val += chance / 100 * avg * market[item];
+      }
+      out[mob] = { part: Math.round(part * 100) / 100, val: Math.round(val * 100) / 100 };
+    }
+    return out;
+  };
+  handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ ...withAdj(p), drops: dropValues() })})`));
   handle('lab-cards', (p) => HUB.labCall(`window.__bdLab.cards(${JSON.stringify(withAdj(p))})`));
   const labMe = async (id) => {
     const g = HUB.games.get(id);

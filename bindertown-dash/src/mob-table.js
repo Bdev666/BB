@@ -1,6 +1,5 @@
-// Monster role, level and species: roles and levels checked against the game wiki's data (wiki.bindertowngame.com/tools/build-data.json,
-// build 20261201); species and names from the Binder Town client. A level of 0 = a wide range, the live level is used instead.
-// Used to value drops the way the game prices them (NPC sell price) and to name them.
+// Monster role, level and species: roles and levels from the game wiki's data (build-data.json); species from the Binder Town client.
+// A level of 0 = a wide range, the live level is used instead. Regenerate: node tools/update-game-data.js --write
 const MOBS = {
   abyss_angler: ["mini-boss", 122, "lurker"],
   abyss_jelly: ["trash", 0, "wisp"],

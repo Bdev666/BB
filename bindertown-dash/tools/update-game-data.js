@@ -2,8 +2,10 @@
 //   src/game-names.js   names of jobs, skills, monsters, items, maps + which monsters live where
 //   src/mob-table.js    monster role and level (species stays as it was; a new monster has none)
 //   src/drop-prices.js  NPC sell price of every monster's drop item (wiki page /items/drop)
+//   src/mob-drops.js    per monster EXP / Job EXP / Gold and drop chances (only with --drops)
 //   src/item-sell.js    NPC sell price of every other item (gear base price, materials, potions ...)
 // Run: node tools/update-game-data.js        (prints what changed; add --write to save)
+//      add --drops to also read the 229 monster pages (EXP, Gold, drop chances -> src/mob-drops.js; takes a few minutes)
 // The running app also pulls the same data once a day (src/features/gamedata.js); this keeps the built-in copy current.
 const fs = require('fs'); const path = require('path');
 const BASE = 'https://wiki.bindertowngame.com';
@@ -47,5 +49,28 @@ const decode = (t) => t.replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").rep
   fs.writeFileSync(src('mob-table.js'), "// Monster role, level and species: roles and levels from the game wiki's data (build-data.json); species from the Binder Town client.\n// A level of 0 = a wide range, the live level is used instead. Regenerate: node tools/update-game-data.js --write\nconst MOBS = {\n" + Object.entries(mobs).map(([k, v]) => `  ${k}: ${JSON.stringify(v).replace(/,/g, ', ')},`).join('\n') + '\n};\n' + t);
   fs.writeFileSync(src('drop-prices.js'), "// NPC sell price (Silver, before the economy index) of each monster's drop item, from the game wiki (/items/drop). The formula in\n// game-adapter.js is only the fallback for a monster that is not in this list. Regenerate: node tools/update-game-data.js --write\nmodule.exports = {\n" + Object.keys(prices).sort().map((k) => `  ${k}: ${prices[k]},`).join('\n') + '\n};\n');
   fs.writeFileSync(src('item-sell.js'), '// NPC sell price (Silver, base: Normal x1, Magic x2.5, Rare x6, Epic x16) of every item the game sells to a shop, from the game wiki data.\n// Regenerate: node tools/update-game-data.js --write (the app also refreshes it from the wiki once a day)\nmodule.exports = ' + JSON.stringify(sell) + ';\n');
+  if (process.argv.includes('--drops')) {
+    const KEEP = { 'การ์ด & วิญญาณ': 'c', 'ของมีค่า': 'v', 'ชิ้นส่วนมอน (ขาย NPC)': 'p', 'วัตถุดิบ / ของใช้': 'm' };
+    const num = (x) => parseFloat(String(x).replace(/,/g, '')); const out = {}; const ids = d.mobs.map((m) => m.id).slice(0, +process.env.DROP_LIMIT || undefined); let next = 0; const bad = [];
+    const one = async (id) => {
+      const h = await (await get('/mob/' + id)).text();
+      const m = /EXP <span class="num">([\d,.]+)<\/span> · .*?Job EXP<\/button> <span class="num">([\d,.]+)<\/span> · Gold <span class="num">([\d,]+)(?:–([\d,]+))?<\/span> <small class="muted">\(ที่ Lv (\d+)/.exec(h);
+      const sec = /<section class="sec" id="s\d+"><h2>ของดรอป<\/h2>(.*?)<\/section>/s.exec(h);
+      if (!m || !sec) { bad.push(id); return; }
+      const rows = []; let lane = '';
+      for (const tr of sec[1].match(/<tr.*?<\/tr>/gs) || []) {
+        const lh = /class="lane-h"><td[^>]*>(.*?)<\/td>/s.exec(tr); if (lh) { lane = decode(lh[1].replace(/<[^>]+>/g, '')).trim(); continue; }
+        const k = KEEP[lane]; const a = /href="\/item\/([A-Za-z0-9_|~#:.+-]+)"/.exec(tr); const c = [...tr.matchAll(/<td class="r">(.*?)<\/td>/gs)].map((x) => x[1]);
+        if (!k || !a || c.length < 3) continue;
+        const ch = /([\d.,]+)%/.exec(c[0]); const q = /(\d+)(?:–(\d+))?/.exec(c[2]); if (!ch || !q) continue;
+        rows.push([k, a[1], num(ch[1]), +q[1], +(q[2] || q[1])]);
+      }
+      out[id] = { x: Math.round(num(m[1])), j: Math.round(num(m[2])), g: [num(m[3]), num(m[4] || m[3])], l: +m[5], d: rows };
+    };
+    await Promise.all(Array.from({ length: 8 }, async () => { while (next < ids.length) await one(ids[next++]).catch(() => bad.push('?')); }));
+    console.log(`monster pages read: ${Object.keys(out).length} of ${ids.length}${bad.length ? ', not read: ' + bad.join(',') : ''}`);
+    if (Object.keys(out).length < ids.length * 0.95) throw new Error('too many monster pages failed: mob-drops.js not written');
+    fs.writeFileSync(src('mob-drops.js'), "// Per monster, from the game wiki (/mob/<id>): x = EXP, j = Job EXP, g = Gold min-max, l = the level those are for,\n// d = drops [kind (c card/spirit, v valuable, p monster part sold to the NPC, m material), item id, chance % per kill, qty min, qty max].\n// Chances are base (before night x1.4, Premium x1.15, PvP channel x1.3). Regenerate: node tools/update-game-data.js --drops --write\nmodule.exports = {\n" + Object.keys(out).sort().map((k) => `  ${k}: ${JSON.stringify(out[k])},`).join('\n') + '\n};\n');
+  }
   console.log('written');
 })().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

@@ -1317,7 +1317,7 @@ L.maps = async (p) => {
     if (!map.mobs || !map.mobs.length || map.danger === 'safe' || /^ll_|training/.test(map.id)) continue;
     const camps = {};
     for (const m of map.mobs) if (m && m.type) camps[m.type] = (camps[m.type] || 0) + (m.count || 1);
-    let silver = 0; let time = 0; let killsCap = 0; let worst = Infinity; let n = 0; const mobs = []; let xp = 0; let jobXp = 0;
+    let silver = 0; let time = 0; let killsCap = 0; let worst = Infinity; let n = 0; const mobs = []; let xp = 0; let jobXp = 0; let partV = 0; let valV = 0;
     for (const [type, count] of Object.entries(camps)) {
       const mi = mobInfo(type);
       if (!mi || mi.role === 'boss' || mi.worldEvent) continue;
@@ -1329,7 +1329,7 @@ L.maps = async (p) => {
       const hp = (r.target && r.target.hp) || mi.hp || 1;
       const ttk = hp / eff;
       const sv = ((mi.silverMin || 0) + (mi.silverMax || 0)) / 2;
-      silver += count * sv; time += count * (ttk + walkS); n += count; xp += count * (mi.xp || 0); jobXp += count * (mi.jobXp || 0); // the game's own EXP / Job EXP per kill (before the server / Premium multipliers)
+      silver += count * sv; time += count * (ttk + walkS); n += count; xp += count * (mi.xp || 0); jobXp += count * (mi.jobXp || 0); { const dr = (p.drops || {})[type] || {}; partV += count * (dr.part || 0); valV += count * (dr.val || 0); } // the game's own EXP / Job EXP per kill (before the server / Premium multipliers)
       killsCap += count * 3600000 / Math.max(3000, mi.respawnMs || 15000);
       worst = Math.min(worst, (r.defense && r.defense.hitsToDie) || Infinity);
       gold = (r.album && r.album.gold) || 0;
@@ -1338,7 +1338,7 @@ L.maps = async (p) => {
     if (!n || !time) continue;
     const killsHr = Math.min(3600 * n / time, killsCap);
     const perKill = silver / n * (1 + gold / 100);
-    rows.push({ id: map.id, name: map.name || map.id, band: map.levelBand, danger: map.danger, killsHr: Math.round(killsHr), perKill: Math.round(perKill), silverHr: Math.round(killsHr * perKill), expKill: Math.round(xp / n), expHr: Math.round(killsHr * xp / n), jobHr: Math.round(killsHr * jobXp / n), hitsToDie: worst === Infinity ? null : Math.round(worst * 10) / 10, mobs });
+    rows.push({ id: map.id, name: map.name || map.id, band: map.levelBand, danger: map.danger, killsHr: Math.round(killsHr), perKill: Math.round(perKill), silverHr: Math.round(killsHr * perKill), expKill: Math.round(xp / n), expHr: Math.round(killsHr * xp / n), jobHr: Math.round(killsHr * jobXp / n), partHr: Math.round(killsHr * partV / n), valHr: Math.round(killsHr * valV / n), totalHr: Math.round(killsHr * perKill + killsHr * (partV + valV) / n), hitsToDie: worst === Infinity ? null : Math.round(worst * 10) / 10, mobs });
     if (rows.length % 10 === 0) await new Promise((r) => setTimeout(r, 0));
   }
   rows.sort((a, b) => b.silverHr - a.silverHr);

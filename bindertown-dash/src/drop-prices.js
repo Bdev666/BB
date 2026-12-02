@@ -1,5 +1,5 @@
-// NPC sell price (Silver, before the economy index) of each monster's drop item, from the game wiki (wiki.bindertowngame.com/items/drop,
-// built from the game code, build 20261201). The formula in game-adapter.js is only the fallback for a monster that is not in this list.
+// NPC sell price (Silver, before the economy index) of each monster's drop item, from the game wiki (/items/drop). The formula in
+// game-adapter.js is only the fallback for a monster that is not in this list. Regenerate: node tools/update-game-data.js --write
 module.exports = {
   abyss_angler: 267,
   abyss_jelly: 29,
