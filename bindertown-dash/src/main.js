@@ -888,6 +888,7 @@ require('./features/worldboss');
 require('./features/calibration');
 require('./features/spam');
 require('./features/refine');
+require('./features/gamedata');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1513,6 +1514,7 @@ app.whenReady().then(() => {
   HUB.log.init(app.getPath('userData'));
   HUB.log.info(`BinderDash ${app.getVersion()} start · Electron ${process.versions.electron} · ${process.platform} ${require('os').release()}`);
   HUB.store = new Store(app.getPath('userData'));
+  HUB.userDataDir = app.getPath('userData'); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
   if (HUB.store.data.calib && Object.keys(HUB.store.data.calib).some((k) => !k.includes(':'))) { HUB.store.data.calib = {}; HUB.store.save(); } // 0.37 compared without crits: start over
   if (HUB.store.loadError) HUB.log.warn(`settings: ${HUB.store.loadError}${HUB.store.loadedFrom ? ' -> loaded the backup ' + HUB.path.basename(HUB.store.loadedFrom) : ' -> started with defaults'}`);
   gameUrl = HUB.store.data.settings.gameUrl || DEFAULT_GAME_URL;
@@ -1563,6 +1565,7 @@ app.whenReady().then(() => {
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],
     ['health line per account', healthTick, 30 * 60000, 5 * 60000],
     ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
+    ['game data from the wiki', () => HUB.gameDataTick(), 6 * 3600000, 60000],
     ['Build Lab calibration from history', HUB.calibFromHistory, 60 * 60000, 8000],
     ['Build Lab calibration from boss fights', HUB.calibFromBossFights, 60 * 60000, 90000],
   ];

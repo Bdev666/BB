@@ -27,6 +27,7 @@ const { unpack, Packr } = require('msgpackr');
 const DROP_NAMES = require('./drop-names');
 const NAMES = require('./game-names');
 const { MOBS: MOB_TABLE, CATEGORY } = require('./mob-table');
+const DROP_PRICE = require('./drop-prices');
 
 // NPC sell price of a monster drop, same formula as the game client:
 // round((3 + level * 0.5) * roleMult * (level >= 65 ? 0.7 : 1)), at least 2
@@ -36,7 +37,8 @@ function dropPrice(mobType, liveLevel, econIndex = 1) {
   const def = MOB_TABLE[mobType];
   const role = def ? def[0] : 'trash';
   const level = (def && def[1]) || liveLevel || 1;
-  const base = Math.max(2, Math.round((3 + level * 0.5) * (ROLE_MULT[role] ?? 1) * (level >= 65 ? 0.7 : 1)));
+  // the wiki's own price for this monster's drop (exact); the formula (off by a few G for elites and bosses) only when it is not listed
+  const base = DROP_PRICE[mobType] || Math.max(2, Math.round((3 + level * 0.5) * (ROLE_MULT[role] ?? 1) * (level >= 65 ? 0.7 : 1)));
   return Math.max(1, Math.round(base / Math.sqrt(econIndex > 0 ? econIndex : 1)));
 }
 

@@ -181,6 +181,25 @@ t('town watch: remembers the farm spot, sends the account back after a death too
   h.townSince = Date.now() - 16 * 60000; HUB.townWatch(2, h); assert.ok(h.loopBack && h.loopBack.why === 'town', 'idle 16 min');
   Object.assign(HUB, keep);
 });
+// ---- game data from the wiki: checked before use, applied in place ----
+t('wiki game data: a wrong-shaped answer is refused, a good one renames / adds in place', () => {
+  const names = require(path.join(__dirname, '..', 'src', 'game-names')); const { MOBS } = require(path.join(__dirname, '..', 'src', 'mob-table'));
+  require(path.join(__dirname, '..', 'src', 'features', 'gamedata'));
+  assert.strictEqual(HUB.gameData.valid({ jobs: [], skills: [] }), false); assert.strictEqual(HUB.gameData.valid(null), false);
+  const d = {
+    jobs: Object.entries(names.jobs).map(([id, name]) => ({ id, name })), skills: Object.entries(names.skills).map(([id, name]) => ({ id, name })),
+    items: Object.entries(names.items).map(([id, name]) => ({ id, name })), maps: Object.entries(names.maps).map(([id, name]) => ({ id, name })),
+    mobs: Object.keys(names.mobs).map((id) => ({ id, name: names.mobs[id], role: (MOBS[id] || ['trash'])[0], levels: [MOBS[id] && MOBS[id][1] || 1, MOBS[id] && MOBS[id][1] || 1], homes: [] })),
+  };
+  assert.ok(HUB.gameData.valid(d));
+  const saved = { item: names.items.potion, role: MOBS.sprout[0], lv: MOBS.brute[1] };
+  d.items.find((i) => i.id === 'potion').name = 'โพชั่นทดสอบ'; d.items.push({ id: 'zz_new_item', name: 'ของใหม่' });
+  d.mobs.find((m) => m.id === 'sprout').role = 'elite'; d.mobs.find((m) => m.id === 'brute').levels = [40, 40]; d.mobs.push({ id: 'zz_new_mob', name: 'New Mob', role: 'boss', levels: [130, 130], homes: [{ map: 'valebrook' }] });
+  const got = HUB.gameData.apply(d);
+  assert.strictEqual(names.items.potion, 'โพชั่นทดสอบ'); assert.strictEqual(names.items.zz_new_item, 'ของใหม่'); assert.strictEqual(MOBS.sprout[0], 'elite');
+  assert.strictEqual(MOBS.brute[1], 40); assert.deepStrictEqual(MOBS.zz_new_mob, ['boss', 130, '']); assert.ok(got.items >= 1 && got.mobs === 1);
+  names.items.potion = saved.item; MOBS.sprout[0] = saved.role; MOBS.brute[1] = saved.lv; delete names.items.zz_new_item; delete MOBS.zz_new_mob; delete names.mobs.zz_new_mob;
+});
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {
   const fs = require('fs'); const os = require('os');
