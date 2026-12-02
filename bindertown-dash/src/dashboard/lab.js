@@ -445,20 +445,24 @@ function orderBox(o) {
 function mapBox(x) {
   const out = el('div', { class: 'lab-cards' });
   const pack = el('input', { type: 'number', min: '1', max: '8', value: '3', style: 'width:52px' }); pack.addEventListener('change', () => { pack.dataset.touched = '1'; });
+  const sortBy = el('select', {}, el('option', { value: 'silverHr' }, 'Silver/ชม.'), el('option', { value: 'expHr' }, 'EXP/ชม. (เลเวลไว)'), el('option', { value: 'jobHr' }, 'Job EXP/ชม.'));
   const go = el('button', { class: 'tiny', onclick: async () => {
     go.disabled = true; out.replaceChildren(el('p', { class: 'hint' }, 'กำลังคำนวณทุกแมพ…'));
     try {
-      const r = await dash.invoke('lab-maps', { ...lastLab, build: x.build, pack: +pack.value, packSet: pack.dataset.touched === '1' });
+      const r = await dash.invoke('lab-maps', { ...lastLab, build: x.build, pack: +pack.value, packSet: pack.dataset.touched === '1', top: 120 });
       const lvl = lastLab.level;
+      const draw = () => { const key = sortBy.value; const rows = r.rows.slice().sort((a, b) => (b[key] || 0) - (a[key] || 0)).slice(0, 15);
       out.replaceChildren(
         el('p', { class: 'hint' }, `คิดจากดาเมจของบิลด์นี้กับมอนแต่ละชนิดในแมพ (เครื่องคิดเลขของเกม) · Silver/ตัว × Gold% · ฆ่า/ชม. จำกัดด้วยเวลาเกิดใหม่ · ${r.total} แมพ ใน ${(r.ms / 1000).toFixed(1)} วิ`),
+        el('p', {}, 'เรียงตาม ', sortBy),
         el('table', { class: 'lab-maps' },
-          el('tr', {}, ...['#', 'แมพ', 'เลเวล', 'Silver/ชม.', 'ฆ่า/ชม.', 'Silver/ตัว', 'โดนตีกี่ทีตาย', 'มอน'].map((h) => el('th', {}, h))),
-          ...r.rows.map((m, i) => el('tr', { class: (m.hitsToDie != null && m.hitsToDie < 6 ? 'risky' : '') + (lvl > m.band[1] + 10 ? ' low' : '') },
-            el('td', {}, String(i + 1)), el('td', {}, m.name), el('td', {}, `${m.band[0]}–${m.band[1]}`), el('td', { class: 'gold' }, num(m.silverHr)),
+          el('tr', {}, ...['#', 'แมพ', 'เลเวล', 'Silver/ชม.', 'EXP/ชม.', 'Job EXP/ชม.', 'ฆ่า/ชม.', 'Silver/ตัว', 'โดนตีกี่ทีตาย', 'มอน'].map((h) => el('th', {}, h))),
+          ...rows.map((m, i) => el('tr', { class: (m.hitsToDie != null && m.hitsToDie < 6 ? 'risky' : '') + (lvl > m.band[1] + 10 ? ' low' : '') },
+            el('td', {}, String(i + 1)), el('td', {}, m.name), el('td', {}, `${m.band[0]}–${m.band[1]}`), el('td', { class: 'gold' }, num(m.silverHr)), el('td', {}, num(m.expHr)), el('td', {}, num(m.jobHr)),
             el('td', {}, num(m.killsHr)), el('td', {}, num(m.perKill)), el('td', {}, m.hitsToDie == null ? '-' : String(m.hitsToDie) + (m.hitsToDie < 6 ? ' ⚠' : '')),
             el('td', { class: 'hint' }, m.mobs.map((o) => `${labPretty(o.type)} ×${o.count} (${o.ttk}s)`).join(', '))))),
-        el('p', { class: 'hint' }, 'ตัวเลขเป็นค่าประมาณเพื่อเทียบแมพ (ไม่รวมของดรอป/การ์ดดรอป, เวลาเดินคิด 1.5 วิ/ตัว) · ⚠ = โดนตีไม่กี่ทีก็ตาย'));
+        el('p', { class: 'hint' }, 'ตัวเลขเป็นค่าประมาณเพื่อเทียบแมพ (ไม่รวมของดรอป/การ์ดดรอป, เวลาเดินคิด 1.5 วิ/ตัว) · EXP จากตารางมอนของเกมเอง ก่อนตัวคูณเซิร์ฟเวอร์/Premium/กลางคืน · ⚠ = โดนตีไม่กี่ทีก็ตาย'));
+      }; sortBy.onchange = draw; draw();
     } catch (e) { out.replaceChildren(el('p', {}, '✖ ' + e.message)); }
     go.disabled = false;
   } }, '🗺 หาแมพทำเงิน');

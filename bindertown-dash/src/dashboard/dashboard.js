@@ -596,6 +596,9 @@ function gearLabel(x, name) {
 async function openNpcSell() {
   const min = (state && state.settings.highValueGold) || 5000000;
   const ip = (detail && detail.itemPrices) || {};
+  // what the NPC pays: the item's base price (the game's data via the wiki) x its colour: Normal 1, Magic 2.5, Rare 6, Epic 16
+  const sellTable = await dash.invoke('item-sell').catch(() => ({})); const MULT = { normal: 1, magic: 2.5, rare: 6, epic: 16 };
+  const npcOf = (g) => { const base = sellTable[String(g.id || '').replace(/^cash:/, '').split(/[|#+^*~@$&!%]/)[0]]; return base ? Math.round(base * (MULT[g.rarity || 'normal'] || 1)) * (g.qty || 1) : 0; };
   const gear = ((detail && detail.bag) || []).flatMap((b) => (b.ids || []).filter((x) => x.gear && !x.locked).map((x) => ({ ...x, name: b.name })));
   const rows = gear.map((g) => {
     const p = ip[g.id]; const rich = p && p.price >= min; const lb = gearLabel(g, g.name);
@@ -603,10 +606,11 @@ async function openNpcSell() {
     return { g, box, row: el('label', { class: 'gearrow' + (rich ? ' rich' : '') }, box,
       el('span', { class: 'rar r-' + (g.rarity || 'normal') }, (RARITIES.find((r) => r[0] === g.rarity) || RARITIES[0])[1]),
       el('span', { class: 'nm' }, (rich ? '💎 ' : '') + lb.title, lb.sub ? el('small', {}, lb.sub) : null),
-      el('small', { class: 'pr' }, p && p.price ? `ตลาด ${short(p.price)} G` : g.bound ? 'ผูกตัว (ขายตลาดไม่ได้)' : 'ยังไม่รู้ราคาตลาด')) };
+      el('small', { class: 'pr' }, `${npcOf(g) ? `NPC ~${num(npcOf(g))} G · ` : ''}${p && p.price ? `ตลาด ${short(p.price)} G` : g.bound ? 'ผูกตัว (ขายตลาดไม่ได้)' : 'ยังไม่รู้ราคาตลาด'}`)) };
   });
   const count = el('b', {}, '');
-  const upd = () => { count.textContent = String(rows.filter((r) => r.box.checked).length); };
+  const total = el('small', { class: 'hint' }, '');
+  const upd = () => { const on = rows.filter((r) => r.box.checked); count.textContent = String(on.length); total.textContent = ` · NPC จ่ายรวม ~${num(on.reduce((t, r) => t + npcOf(r.g), 0))} G (ก่อนดัชนีเศรษฐกิจ)`; };
   for (const r of rows) r.box.addEventListener('change', upd);
   const pick = (rar, on) => { for (const r of rows) if ((r.g.rarity || 'normal') === rar && !(ip[r.g.id] && ip[r.g.id].price >= min)) r.box.checked = on; upd(); };
   upd();
@@ -620,7 +624,7 @@ async function openNpcSell() {
       const rich = items.filter((x) => ip[x.itemId] && ip[x.itemId].price >= min).length;
       if (!confirm(`ขาย ${items.length} ชิ้นให้ NPC?${rich ? `\n⚠ มี ${rich} ชิ้นที่ราคาตลาด ≥ ${short(min)} G` : ''}`)) return;
       closeModal(); await cmd('sellNpc', { items }, `กำลังขาย ${items.length} ชิ้นให้ NPC…`);
-    } }, 'ขายให้ NPC ', count, ' ชิ้น')),
+    } }, 'ขายให้ NPC ', count, ' ชิ้น'), total),
   ]);
 }
 

@@ -1455,6 +1455,7 @@ function registerIpc() {
     await HUB.priceGear(id, all);
     return { opt, items: all.map((x) => ({ id: x, ...HUB.salvageVerdict(g, x, opt) })) };
   });
+  handle('item-sell', () => require('./item-sell')); // NPC base sell prices from the wiki data
   handle('potions', () => HUB.POTIONS.filter((p) => p.shop !== false)); // the ones the shop sells
   handle('item-watch', (name, limit) => {
     const w = HUB.store.data.settings.itemWatch;

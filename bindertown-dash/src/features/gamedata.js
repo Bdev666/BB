@@ -6,6 +6,7 @@ const HUB = require('../core/hub');
 // What ships inside the app is the fallback: no network, a changed shape or a bad answer changes nothing.
 const NAMES = require('../game-names');
 const { MOBS } = require('../mob-table');
+const ITEM_SELL = require('../item-sell');
 const URL_DATA = 'https://wiki.bindertowngame.com/tools/build-data.json';
 const EVERY_MS = 24 * 3600 * 1000;
 const file = () => HUB.path.join(HUB.userDataDir, 'game-data.json');
@@ -21,6 +22,7 @@ function apply(d) {
   const got = { items: 0, maps: 0, mobs: 0, skills: 0, levels: 0, roles: 0 };
   const names = (key, list) => { for (const x of list) { if (!x || typeof x.id !== 'string' || typeof x.name !== 'string' || !x.name) continue; if (NAMES[key][x.id] !== x.name) { if (!(x.id in NAMES[key]) && key !== 'mobs') got[key === 'jobs' ? 'skills' : key]++; NAMES[key][x.id] = x.name; } } };
   names('jobs', d.jobs); names('skills', d.skills); names('items', d.items); names('maps', d.maps); names('mobs', d.mobs);
+  for (const i of d.items) if (i.sell > 0 && ITEM_SELL[i.id] !== i.sell) ITEM_SELL[i.id] = i.sell;
   const homes = {};
   for (const m of d.mobs) {
     const [lo, hi] = Array.isArray(m.levels) && m.levels.length === 2 ? m.levels : [0, 0];
