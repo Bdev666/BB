@@ -510,7 +510,8 @@ async function optimize(p, onStep) {
   let left1 = c1Budget(p.job, p.jobLevel) - Object.values(b.skills).reduce((t, x) => t + x, 0);
   let left2 = p.c2 ? p.c2Points : 0;
   const extIds = c1.filter((sid) => extOf(b, sid));
-  const pool = (cls) => (cls === 1 ? c1 : [...c2list.map((x) => x.sid), ...extIds]);
+  // c2Pure: class 1 points go to passives only (the active class 1 skills stay at what a passive's chain needs); class 2 skills fill the bar
+  const pool = (cls) => (cls === 1 ? (p.c2Pure ? c1.filter((s) => isPassive(s)) : c1) : [...c2list.map((x) => x.sid), ...extIds]);
   setHotbar(b);
   let cur = score(b, p).v;
   // greedy: spend points one step at a time on whatever adds the most; a step may be a chain
@@ -521,11 +522,17 @@ async function optimize(p, onStep) {
       const path = [];
       const tmp = { ...b, skills: { ...b.skills } };
       let guard = 0; let broken = false;
-      while (!canRaise(tmp, sid, p, c2map) && guard++ < 12) {
-        let need = null;
-        if (c2map[sid]) { const pr = c2map[sid].prev; if (pr && (tmp.skills[pr] || 0) < 1) need = pr; }
-        else { const q = c1Req(p.job, sid); if (q.prereq && (tmp.skills[q.prereq] || 0) < (q.prereqLevel || 1)) need = q.prereq; }
-        if (!need || !canRaise(tmp, need, p, c2map)) { broken = true; break; }
+      while (!canRaise(tmp, sid, p, c2map) && guard++ < 40) {
+        // walk back along the chain to the first skill whose own requirement is met, and raise that one (a passive three skills deep in
+        // a line, each needing the one before at Lv 3, can be reached in one step when deepChain / c2Pure is on; plain greedy looks one link back)
+        let need = sid;
+        for (let hop = 0; hop < (p.deepChain || p.c2Pure ? 12 : 1); hop++) {
+          let pr = null;
+          if (c2map[need]) { const q = c2map[need].prev; if (q && (tmp.skills[q] || 0) < 1) pr = q; }
+          else { const q = c1Req(p.job, need); if (q.prereq && (tmp.skills[q.prereq] || 0) < (q.prereqLevel || 1)) pr = q.prereq; }
+          if (!pr) break; need = pr;
+        }
+        if (need === sid || !canRaise(tmp, need, p, c2map)) { broken = true; break; }
         tmp.skills[need] = (tmp.skills[need] || 0) + 1; path.push(need);
       }
       if (broken || !canRaise(tmp, sid, p, c2map)) continue;
@@ -1394,9 +1401,15 @@ L.run = async (p) => {
     base.fightSec = fight.sec;
   }
   const results = [];
+  // a path "builds on class 1" when the game lets it take class 1 skills past their top level (the Ext table)
+  const inherits = (c2) => !!c2 && Object.values(G.ext || {}).some((e) => e.path === c2);
   for (const c2 of paths) {
-    const q = { ...base, c2 };
+    if (p.c2Pure && !c2) continue; // class 1 only has nothing to show in this mode
+    const pure = !!p.c2Pure && !inherits(c2);
+    const q = { ...base, c2, ...(pure ? { c2Pure: true, c2Only: true } : { c2Pure: false }) };
     let b = await optimize(q, yieldNow);
+    // the same search with the chain walk (deepChain), when the plain one may have stopped short: keep whichever scores more
+    if (!pure) { try { const qd = { ...q, deepChain: true }; const bd = await optimize(qd, yieldNow); curP = q; if (score(bd, q).v > score(b, q).v * 1.001) b = bd; } catch { /* the plain build stands */ } }
     // boss fights: the search is greedy and can stop at a weaker build, so also search by the other
     // time scales (long fight, first 60 s), re-order each one's hotbar for this fight, keep the best
     if (q.mode === 'boss') {
@@ -1413,17 +1426,24 @@ L.run = async (p) => {
     }
     let res = describe(b, q);
     // the same path with class 2 skills only on the hotbar: kept when it is stronger, and said either way
-    if (c2) {
+    if (c2 && !pure) {
       try {
-        const qa = { ...q, c2Only: true, annealTrials: 500 };
-        const ba = await optimize(qa, yieldNow);
-        curP = qa; if (qa.mode === 'boss') bestHotbar(ba, qa);
-        const ra = describe(ba, qa);
-        const gain = res.score > 0 ? Math.round((ra.score / res.score - 1) * 1000) / 10 : 0;
-        if (ra.score > res.score * 1.001) { ra.c2Alt = { kept: true, pct: gain, other: Math.round(res.score), hotbarOther: res.hotbar }; res = ra; }
-        else res.c2Alt = { kept: false, pct: gain, other: Math.round(ra.score), hotbarOther: ra.hotbar };
+        // two class-2-only variants: class 1 points free to go anywhere (they only count on passives and chains in the end), and class 1
+        // points strictly on passives (paths that do not build on class 1); the best of them against the mixed hotbar
+        let alt = null;
+        for (const extra of inherits(c2) ? [{ deepChain: true }] : [{ c2Pure: true }]) {
+          const qa = { ...q, c2Only: true, annealTrials: 500, ...extra };
+          const ba = await optimize(qa, yieldNow);
+          curP = qa; if (qa.mode === 'boss') bestHotbar(ba, qa);
+          const ra = describe(ba, qa); if (extra.c2Pure) ra.c2Pure = true;
+          if (!alt || ra.score > alt.score) alt = ra;
+        }
+        const gain = res.score > 0 ? Math.round((alt.score / res.score - 1) * 1000) / 10 : 0;
+        if (alt.score > res.score * 1.001) { alt.c2Alt = { kept: true, pct: gain, other: Math.round(res.score), hotbarOther: res.hotbar }; res = alt; }
+        else res.c2Alt = { kept: false, pct: gain, other: Math.round(alt.score), hotbarOther: alt.hotbar };
       } catch { /* the main build stands */ }
     }
+    if (pure) res.c2Pure = true; else if (p.c2Pure && c2) res.c2PureNo = true; // the second: a path that builds on class 1 cannot be played without its class 1 skills
     results.push(res);
   }
   let current = null;

@@ -63,6 +63,7 @@ async function openLab(opt = {}) {
     el('option', { value: '30' }, '30 วิ'), el('option', { value: '60' }, '1 นาที'), el('option', { value: '180' }, '3 นาที'), el('option', { value: 'sustain' }, 'ยาวมาก (นาทีที่ 2–3)'));
   const party = num_(1, 1, 30);
   const useCombos = el('input', { type: 'checkbox', checked: '' });
+  const c2Pure = el('input', { type: 'checkbox' }); // class 2 skills only on the bar, class 1 points only on passives (paths that do not build on class 1)
   const realOf = () => { const t = boss.value || ''; const f = ft.fights[t]; return f ? f : null; };
   const ftNote = el('small', { class: 'hint' });
   const updFt = () => { const f = realOf(); const wl = ft.world[boss.value]; ftNote.textContent = f ? ` · ตีจริง ${f.n} ครั้ง ค่ากลาง ${f.sec} วิ` : wl ? ` · กิจกรรมยาว ${Math.round(wl / 60)} นาที` : ''; };
@@ -89,6 +90,7 @@ async function openLab(opt = {}) {
     const p = { combos: useCombos.checked, fightMode: win.value, window: win.value === 'sustain' ? 'sustain' : 'sustain', party: +party.value || 1, realSec: rf ? rf.sec : 0, realN: rf ? rf.n : 0, worldSec: ft.world[boss.value] || 0, job: job.value, level: +lv.value, jobLevel: +jlv.value, c2Job: +c2lv.value, c2Points: +c2pts.value, mode: mode.value, pack: +pack.value, packSet: pack.dataset.touched === '1', target: mode.value === 'boss' ? boss.value : '',
       stats: Object.fromEntries(Object.entries(st).map(([k, i]) => [k, +i.value || 0])) };
     if (useGear.checked && hasLo) p.loadout = { ...lo, wRefine: me.wRefine, sRefine: me.sRefine };
+    if (c2Pure.checked) p.c2Pure = true;
     p.realC2 = !c2Full.checked && !!c2Real; // the real class 2 points: the lab adds the levels already put past the top of class 1 skills
     if (useCur.checked && me && me.job === job.value) p.current = { skills: me.skills, evo: me.evo, traits: me.traits, c2: me.c2, c2tr: me.c2tr || {} };
     if (me && me.job === job.value) p.acc = accId; // the character's own learned per-skill factors (from its real hits)
@@ -144,6 +146,7 @@ async function openLab(opt = {}) {
       el('label', {}, 'Job คลาส 2 ', c2lv), el('label', { title: c2Real ? 'เอาติ๊ก "Job เต็ม" ออกเพื่อใช้ค่าของตัวละคร' : 'แต้มคลาส 2 ทั้งหมด (สูงสุด 70)' }, 'แต้มคลาส 2 ', c2pts),
       el('div', { class: 'lab-stats' }, ...Object.entries(st).map(([k, i]) => el('label', {}, k.toUpperCase() + ' ', i))),
       el('label', {}, 'โหมด ', mode), bossRow, packRow,
+      el('label', { title: 'สายคลาส 2 ที่ไม่ต่อยอดคลาส 1: ช่องลัดใช้เฉพาะสกิลคลาส 2 แต้มคลาส 1 ลงเฉพาะ Passive (สกิลคลาส 1 ที่ไม่ใช่ Passive ได้แค่ระดับที่ Passive ต้องใช้ปลดล็อก) · สายที่ต่อยอดคลาส 1 (เช่น Scribe) ใช้โหมดนี้ไม่ได้' }, c2Pure, ' 🚫 ไม่ใช้สกิลคลาส 1 (เฉพาะ Passive)'),
       el('label', { title: 'นับคอมโบตามกลไกเกม: เป้าติดสถานะ (สโลว์/ตรึง/หนาว กับเกียร์-การ์ด-สกิลที่แรงขึ้น), Hunter\'s Mark ของ Scout, Chill → Shatter ของ Mage' }, useCombos, ' นับคอมโบ (สถานะ · Mark · Shatter)'),
       me ? el('label', {}, useCur, ' เทียบกับบิลด์ปัจจุบันของตัวละคร') : null,
       el('label', { title: hasLo ? 'อาวุธ/ชุด/ตีบวก/affix และการ์ดที่ใส่อยู่ จากเกม' : 'เปิดเกมของบัญชีนี้ก่อน (ต้องเข้าเกมแล้ว) จึงจะอ่านเกียร์และการ์ดได้' }, useGear,
@@ -155,6 +158,7 @@ async function openLab(opt = {}) {
       el('label', {}, 'Job คลาส 2 ', c2lv), el('label', { title: c2Real ? 'เอาติ๊ก "Job เต็ม" ออกเพื่อใช้ค่าของตัวละคร' : 'แต้มคลาส 2 ทั้งหมด (สูงสุด 70)' }, 'แต้มคลาส 2 ', c2pts),
       el('div', { class: 'lab-stats' }, ...Object.entries(st).map(([k, i]) => el('label', {}, k.toUpperCase() + ' ', i))),
       el('label', {}, 'โหมด ', mode), bossRow, packRow,
+      el('label', { title: 'สายคลาส 2 ที่ไม่ต่อยอดคลาส 1: ช่องลัดใช้เฉพาะสกิลคลาส 2 แต้มคลาส 1 ลงเฉพาะ Passive (สกิลคลาส 1 ที่ไม่ใช่ Passive ได้แค่ระดับที่ Passive ต้องใช้ปลดล็อก) · สายที่ต่อยอดคลาส 1 (เช่น Scribe) ใช้โหมดนี้ไม่ได้' }, c2Pure, ' 🚫 ไม่ใช้สกิลคลาส 1 (เฉพาะ Passive)'),
       el('label', { title: 'นับคอมโบตามกลไกเกม: เป้าติดสถานะ (สโลว์/ตรึง/หนาว กับเกียร์-การ์ด-สกิลที่แรงขึ้น), Hunter\'s Mark ของ Scout, Chill → Shatter ของ Mage' }, useCombos, ' นับคอมโบ (สถานะ · Mark · Shatter)'),
       me ? el('label', {}, useCur, ' เทียบกับบิลด์ปัจจุบันของตัวละคร') : null,
       el('label', { title: hasLo ? 'อาวุธ/ชุด/ตีบวก/affix และการ์ดที่ใส่อยู่ จากเกม' : 'เปิดเกมของบัญชีนี้ก่อน (ต้องเข้าเกมแล้ว) จึงจะอ่านเกียร์และการ์ดได้' }, useGear,
@@ -485,6 +489,8 @@ function renderLab(box, r) {
       i ? el('small', { class: 'hint' }, ` (${Math.round((x.score / best.score - 1) * 100)}%)`) : null,
       cur ? el('small', { class: x.score >= cur.score ? 'pos' : 'neg' }, ` · ${x.score >= cur.score ? '+' : ''}${Math.round((x.score / Math.max(1, cur.score) - 1) * 100)}% จากบิลด์ปัจจุบัน`) : null),
     el('div', { class: 'lab-row' }, el('small', { class: 'hint' }, `แต้มคลาส 1 ${x.points.c1}/${x.points.c1Max}${x.c2 ? ` · แต้มคลาส 2 ${x.points.c2}/${x.points.c2Max}` : ''}`)),
+    x.c2Pure ? el('div', { class: 'hint okline' }, '🚫 โหมดไม่ใช้สกิลคลาส 1: ช่องลัดเป็นสกิลคลาส 2 ล้วน · แต้มคลาส 1 ลงเฉพาะ Passive (กับสกิลที่ Passive ต้องใช้ปลดล็อก)') : null,
+    x.c2PureNo ? el('div', { class: 'hint warnline' }, 'สายนี้ต่อยอดสกิลคลาส 1 จึงเล่นโดยไม่ใช้สกิลคลาส 1 ไม่ได้ · ผลข้างล่างเป็นแบบปกติ') : null,
     x.c2Alt ? el('div', { class: 'hint ' + (x.c2Alt.kept ? 'okline' : '') }, (() => {
       const c1On = (x.hotbar || []).filter((n) => { const sk = (x.skills || []).find((k) => k.name === n); return sk && !sk.c2 && !(sk.ext); });
       return x.c2Alt.kept
