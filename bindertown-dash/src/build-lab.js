@@ -399,10 +399,13 @@ function score(b, p) {
 }
 // hotbar = damaging skills by damage per second of cast time, best 6 (the game rotates in hotbar order)
 let curP = null; // the run's settings (farm mode orders the hotbar by damage x monsters hit)
+// "class 2 only" variant: the hotbar keeps only class 2 skills (and class 1 skills taken past their top level by class 2), to see
+// whether the game's new skills beat the class 1 ones the greedy keeps on the bar
+const hotbarOk = (b, sid) => !(curP && curP.c2Only && b.c2) || !!(G.skills[sid] && G.skills[sid].c2) || (!!G.ext && !!G.ext[sid] && (b.skills[sid] || 0) > maxLv(sid));
 function setHotbar(b) {
   const r = calc({ ...b, hotbar: Object.keys(b.skills).filter((s) => b.skills[s] > 0 && !isPassive(s)) });
   const w = (s) => s.dpsAlone * sAdj(s.sid) * (curP && curP.mode === 'farm' ? targetsOf(s.sid, s.lv, b.evo[s.sid], curP.pack) : 1);
-  const dmg = (r.skills || []).filter((s) => s.damages && s.lv > 0).sort((x, y) => w(y) - w(x));
+  const dmg = (r.skills || []).filter((s) => s.damages && s.lv > 0 && hotbarOk(b, s.sid)).sort((x, y) => w(y) - w(x));
   const u = ultOf(b);
   b.hotbar = withUlt(b, dmg.filter((s) => s.sid !== u).slice(0, b.c2 ? 8 : 6).map((s) => s.sid));
   return b;
@@ -595,9 +598,53 @@ async function optimize(p, onStep) {
   const used2 = Object.entries(b.skills).reduce((t, [sid, x]) => t + (c2map[sid] ? x : Math.max(0, x - maxLv(sid))), 0);
   left1 = c1Budget(p.job, p.jobLevel) - used1; left2 = p.c2 ? p.c2Points - used2 : 0;
   if (left1 > 0 || left2 > 0) { setHotbar(b); cur = score(b, p).v; for (const cls of [1, 2]) await spend(cls, true); bestEvoAndTraits(b, p); }
+  if (!p.noAnneal) { try { await anneal(b, p, c2map, c2list, extIds, onStep); } catch { /* the greedy build stands */ } }
   if (b.c2) { try { b.extended = tryExtensions(b, p, c2map); } catch { b.extended = []; } if (onStep) await onStep(); }
   bestHotbar(b, p);
   return b;
+}
+// The greedy spends one point at a time on whatever adds the most, so it can sit on a build that a few points elsewhere beat (the
+// next skill of a class 2 line is worth nothing until its chain is open and levelled). A seeded random search from the greedy
+// build: move 1-4 points (or a whole skill) from one skill to another of the same point class, opening the chain in front of the
+// target when it needs one, keep the move when the build scores higher. Never worse than the greedy build.
+async function anneal(b, p, c2map, c2list, extIds, onStep) {
+  const c1 = G.jobs[p.job].skills;
+  const pools = { 1: c1.slice(), 2: [...c2list.map((x) => x.sid), ...extIds] };
+  let seed = 20261202; const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  setHotbar(b); let cur = score(b, p).v; const start = cur;
+  const trials = p.annealTrials || (p.c2 ? 900 : 300);
+  let kept = 0;
+  for (let t = 0; t < trials; t++) {
+    const cls = p.c2 && rnd() < 0.7 ? 2 : 1;
+    const froms = pools[cls].filter((sid) => b.skills[sid] > 0 && pointClass(c2map, sid, b.skills[sid]) === cls);
+    if (!froms.length) continue;
+    const from = pick(froms); const to = pick(pools[cls]);
+    if (to === from) continue;
+    const snap = { skills: { ...b.skills }, evo: { ...b.evo }, hotbar: b.hotbar.slice() };
+    const restore = () => { b.skills = snap.skills; b.evo = snap.evo; b.hotbar = snap.hotbar; };
+    const take = (sid) => { if (!(b.skills[sid] > 0) || pointClass(c2map, sid, b.skills[sid]) !== cls) return false; b.skills[sid]--; if (!b.skills[sid]) delete b.skills[sid]; return true; };
+    const give = (sid) => { if (!canRaise(b, sid, p, c2map) || pointClass(c2map, sid, (b.skills[sid] || 0) + 1) !== cls) return false; b.skills[sid] = (b.skills[sid] || 0) + 1; return true; };
+    let n = rnd() < 0.25 ? b.skills[from] : 1 + Math.floor(rnd() * 4); let moved = 0;
+    for (let i = 0; i < n; i++) {
+      if (!take(from)) break;
+      // the chain in front of the target: its previous skill has to be learnt first (that point comes from the same skill)
+      let guard = 0;
+      while (!canRaise(b, to, p, c2map) && guard++ < 4) {
+        const pr = c2map[to] ? c2map[to].prev : (c1Req(p.job, to).prereq || null);
+        if (!pr || pr === from || !give(pr) || !take(from)) { guard = 99; break; }
+      }
+      if (guard >= 99 || !give(to)) { restore(); moved = 0; break; } // the move does not fit: nothing of it is kept
+      moved++;
+    }
+    if (!moved || !stillValid(b, p, c2map)) { restore(); continue; }
+    setHotbar(b);
+    const sv = score(b, p).v;
+    if (sv > cur * 1.0003) { cur = sv; kept++; } else restore();
+    if (t % 150 === 149 && onStep) await onStep();
+  }
+  if (kept) { bestEvoAndTraits(b, p); setHotbar(b); }
+  b.annealGain = Math.round((cur / start - 1) * 1000) / 10;
 }
 // skills whose points add (almost) no damage: give the points back (the free first skill of a line stays,
 // and so does anything another skill needs). Returns what was taken back.
@@ -693,7 +740,7 @@ const withUlt = (b, hb) => { const u = ultOf(b); return u && (b.skills[u] || 0) 
 // nothing improves (8 slots), and swapping in left-out damaging skills
 function bestHotbar(b, p, noExtra = false) {
   const r = calc({ ...b, hotbar: Object.keys(b.skills).filter((s) => b.skills[s] > 0 && !isPassive(s)) });
-  const dmg = (r.skills || []).filter((s) => s.damages && s.lv > 0).sort((x, y) => y.dpsAlone - x.dpsAlone).map((s) => s.sid);
+  const dmg = (r.skills || []).filter((s) => s.damages && s.lv > 0 && hotbarOk(b, s.sid)).sort((x, y) => y.dpsAlone - x.dpsAlone).map((s) => s.sid);
   const ult = ultOf(b);
   b.hotbar = b.hotbar.filter((x) => x !== ult); b.hotbar = withUlt(b, b.hotbar); // (the Ultimate stays last, outside the order search)
   let best = { v: score(b, p).v, hb: b.hotbar.filter((x) => x !== ult) };
@@ -1364,7 +1411,20 @@ L.run = async (p) => {
         if (v > best) { best = v; b = alt; }
       }
     }
-    results.push(describe(b, q));
+    let res = describe(b, q);
+    // the same path with class 2 skills only on the hotbar: kept when it is stronger, and said either way
+    if (c2) {
+      try {
+        const qa = { ...q, c2Only: true, annealTrials: 500 };
+        const ba = await optimize(qa, yieldNow);
+        curP = qa; if (qa.mode === 'boss') bestHotbar(ba, qa);
+        const ra = describe(ba, qa);
+        const gain = res.score > 0 ? Math.round((ra.score / res.score - 1) * 1000) / 10 : 0;
+        if (ra.score > res.score * 1.001) { ra.c2Alt = { kept: true, pct: gain, other: Math.round(res.score), hotbarOther: res.hotbar }; res = ra; }
+        else res.c2Alt = { kept: false, pct: gain, other: Math.round(ra.score), hotbarOther: ra.hotbar };
+      } catch { /* the main build stands */ }
+    }
+    results.push(res);
   }
   let current = null;
   if (p.current && p.current.skills && Object.keys(p.current.skills).length) {

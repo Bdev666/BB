@@ -481,6 +481,12 @@ function renderLab(box, r) {
       i ? el('small', { class: 'hint' }, ` (${Math.round((x.score / best.score - 1) * 100)}%)`) : null,
       cur ? el('small', { class: x.score >= cur.score ? 'pos' : 'neg' }, ` · ${x.score >= cur.score ? '+' : ''}${Math.round((x.score / Math.max(1, cur.score) - 1) * 100)}% จากบิลด์ปัจจุบัน`) : null),
     el('div', { class: 'lab-row' }, el('small', { class: 'hint' }, `แต้มคลาส 1 ${x.points.c1}/${x.points.c1Max}${x.c2 ? ` · แต้มคลาส 2 ${x.points.c2}/${x.points.c2Max}` : ''}`)),
+    x.c2Alt ? el('div', { class: 'hint ' + (x.c2Alt.kept ? 'okline' : '') }, (() => {
+      const c1On = (x.hotbar || []).filter((n) => { const sk = (x.skills || []).find((k) => k.name === n); return sk && !sk.c2 && !(sk.ext); });
+      return x.c2Alt.kept
+        ? `✔ ช่องลัดใช้สกิลคลาส 2 ล้วน ดีกว่าผสมสกิลคลาส 1 อยู่ ${Math.abs(x.c2Alt.pct)}% (ลองทั้งสองแบบแล้วเลือกแบบนี้)`
+        : `ลองช่องลัดสกิลคลาส 2 ล้วนแล้วได้ ${x.c2Alt.pct}% (ต่ำกว่า) เลยเก็บสกิลคลาส 1 ที่ตีแรงกว่าไว้ในช่องลัด${c1On.length ? ': ' + c1On.join(', ') : ''} · แต้มสกิลคลาส 1 ใช้ได้กับสกิลคลาส 1 เท่านั้น ไม่เอาไปลงคลาส 2 ได้`;
+    })()) : null,
     x.extras && x.extras.length ? el('details', { class: 'lab-ext', open: x.extras.some((e) => e.used > 0) ? '' : null },
       el('summary', {}, `⬆ ต่อยอดคลาส 2 · ใช้ ${x.extras.reduce((t, e) => t + e.used, 0)} แต้มคลาส 2 กับ ${x.extras.filter((e) => e.used > 0).length} สกิล`),
       el('p', { class: 'hint' }, 'ต้องอัปสกิลคลาส 1 ให้เต็มก่อน (เช่น 10/10) แล้วเลเวลที่เกินเต็มใช้แต้มคลาส 2 ทีละ 1 · ตัวเลข "เป้า" คือเลเวลที่ควรอัปในหน้าสกิลของเกม (รวมส่วนคลาส 1)'),
