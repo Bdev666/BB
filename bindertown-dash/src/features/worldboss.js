@@ -15,6 +15,7 @@ HUB.worldBossGo = async function worldBossGo(kind, reason = 'ปุ่ม') {
   const out = [];
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online') continue;
+    if (HUB.inRaid(g)) { HUB.log.info(`acc ${id}: world boss -> not sent: it is in a Raid room`); continue; } // leaving a Raid room costs the whole run
     const name = g.data.stats.name || HUB.account(id).name;
     const before = HUB.mapOf(g);
     const me = (g.data.world && g.data.world.self) || {};

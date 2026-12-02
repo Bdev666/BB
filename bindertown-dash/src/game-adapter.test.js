@@ -245,6 +245,17 @@ assert.strictEqual(ev[1].price, 300);
   assert.deepStrictEqual([e4[1].name, e4[1].state, e4[1].fighters], ['Pearlheart Titan', 'live', 355]);
 }
 
+// Raid auto-queue: a found group (30 s to press ready) and a queue lock become events
+{
+  const a6 = new BinderTownAdapter();
+  const e6 = a6.incoming(frame('server', [
+    { type: 'raidFinder', view: { found: { id: 'g1', boss: 'drowned_magistrate', status: 'ready', readyBy: 31000, okMe: false, members: [{ name: 'a', role: 'tank', ok: true }, { name: 'b', role: 'dps', ok: false }] }, lockUntil: 0 } },
+    { type: 'raidFinder', view: { lockUntil: 150000 } },
+  ]), 1000);
+  assert.deepStrictEqual([e6[0].type, e6[0].id, e6[0].boss, e6[0].status, e6[0].members, e6[0].okMe], ['raidFound', 'g1', 'Drowned Magistrate', 'ready', 2, false]);
+  assert.deepStrictEqual([e6[1].type, e6[1].until], ['raidLock', 150000]);
+}
+
 // daily checklist, world events, new message types
 {
   const a5 = new BinderTownAdapter();

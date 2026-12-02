@@ -117,10 +117,14 @@ HUB.uiCheck = async function uiCheck(id, g) {
 // Every system that walks, travels or presses AUTO asks mayAct() first. Order: world boss (and the way back
 // from it) > bounty > farm finder / a map chosen in the Dashboard / back after a death > crowded-channel move >
 // AUTO-stuck fix / RAM reload. A higher one pauses the lower ones; equal or lower ones wait.
-const DRIVE_PRIO = { boss: 5, bossReturn: 5, bounty: 4, finder: 3, travel: 3, deathReturn: 3, crowd: 1, stuck: 1, ram: 0 };
-HUB.DRIVE_TH = { boss: 'ตีบอสโลก', bossReturn: 'กลับจุดฟาร์มหลังบอส', bounty: 'ทำค่าหัว', finder: 'หาที่ฟาร์ม', travel: 'เดินทางไปแมพที่เลือก', deathReturn: 'กลับจุดฟาร์มหลังตาย', crowd: 'ย้าย CH', stuck: 'แก้ AUTO ค้าง', ram: 'คืนแรม' };
+const DRIVE_PRIO = { raid: 6, boss: 5, bossReturn: 5, bounty: 4, finder: 3, travel: 3, deathReturn: 3, crowd: 1, stuck: 1, ram: 0 };
+HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', boss: 'ตีบอสโลก', bossReturn: 'กลับจุดฟาร์มหลังบอส', bounty: 'ทำค่าหัว', finder: 'หาที่ฟาร์ม', travel: 'เดินทางไปแมพที่เลือก', deathReturn: 'กลับจุดฟาร์มหลังตาย', crowd: 'ย้าย CH', stuck: 'แก้ AUTO ค้าง', ram: 'คืนแรม' };
+// A Raid room (the game's new auto queue takes the account there from wherever it farms): AUTO in it only keeps the buffs up, so
+// nothing is hit and nothing should be "fixed" or sent away until the account is out again
+HUB.inRaid = (g) => /^raid_/.test(HUB.mapOf(g));
 HUB.driverOf = function driverOf(g) {
   const now = Date.now(); const list = [];
+  if (HUB.inRaid(g)) list.push('raid');
   if (g.bossTrip || HUB.WORLD_ARENAS.has(HUB.mapOf(g))) list.push('boss');
   if (g.loopBack && !g.loopBack.done) list.push(g.loopBack.why === 'boss' ? 'bossReturn' : 'deathReturn');
   if (g.bounty && g.bounty.on) list.push('bounty');
@@ -164,6 +168,7 @@ async function loopBackCheck(id, g) {
   if (!L || L.done || L.busy || !g.inGame || g.demo || g.status !== 'online' || !L.map) return;
   if (g.respawnPausedUntil && Date.now() < g.respawnPausedUntil) return;
   if (L.giveUp) { L.done = true; HUB.notify(id, 'death', `☠ ตายวนซ้ำอีกรอบใน 1 ชม. ที่ ${HUB.mapName(L.map)} · ไม่พากลับแล้ว รอคุณดู (ลองแมพที่มอนเบาลง หรือเช็คยา/อุปกรณ์)`); HUB.log.info(`acc ${id}: death loop again at ${L.map} -> not going back`); return; }
+  if (HUB.inRaid(g)) return; // in a Raid room: the way back waits until it is out
   if (HUB.WORLD_ARENAS.has(HUB.mapOf(g)) && !g.bossTrip && Date.now() - L.at < 3 * 60000) return; // still leaving the arena
   if (g.bossTrip || HUB.WORLD_ARENAS.has(HUB.mapOf(g))) return; // a new boss trip: wait for it
   // a bounty or the finder took the character meanwhile: they decide where it goes now

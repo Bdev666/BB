@@ -614,6 +614,10 @@ function handleEvents(id, events) {
         break;
       }
       case 'worldBoss': HUB.onWorldBoss(ev); break;
+      case 'raidFound': // 30 s to press "ready" in the game, or the queue locks: say it once per group
+        if (ev.status === 'ready' && !ev.okMe && g.raidSaid !== ev.id) { g.raidSaid = ev.id; const sec = Math.max(0, Math.round((ev.readyBy - Date.now()) / 1000)); HUB.notify(id, 'raid', `🏰 พบกลุ่ม Raid ${ev.boss} (${ev.members} คน) · กด "พร้อม" ในเกมภายใน ${sec || 30} วินาที ไม่งั้นล็อกคิว`); HUB.log.info(`acc ${id}: raid group found: ${ev.boss}, ${ev.members} members, ${sec} s to press ready`); }
+        break;
+      case 'raidLock': if (g.raidLockAt !== ev.until) { g.raidLockAt = ev.until; HUB.notify(id, 'raid', `🏰 ล็อกคิว Raid อีก ${Math.max(1, Math.round((ev.until - Date.now()) / 1000))} วินาที (ไม่ได้กดพร้อม)`); } break;
       case 'channels': g.channels = { counts: ev.counts, lockMs: ev.lockMs, at: Date.now() }; break;
       case 'hunt': g.hunt = { day: ev.day, prog: ev.progById || {}, claimed: ev.claimedIds || [], at: Date.now() }; break;
       case 'market': {
@@ -999,7 +1003,7 @@ function tick() {
     // Auto Play probably stopped: no hits for N minutes (only while connected and alive).
     // Until hits can be read from the game, fall back to "no data at all".
     const lastActivity = g.lastHitAt || g.lastMsgAt;
-    if (g.status === 'online' && !g.alerts.has('death') && lastActivity && now - lastActivity > s.idleMinutes * 60 * 1000) {
+    if (g.status === 'online' && !g.alerts.has('death') && !HUB.inRaid(g) && lastActivity && now - lastActivity > s.idleMinutes * 60 * 1000) { // not in a Raid room: AUTO there hits nothing
       HUB.setAlert(id, 'idle', true, g.lastHitAt ? `ไม่ได้ตีเลย ${s.idleMinutes} นาที · Auto Play น่าจะหยุด` : `ไม่มีข้อมูลจากเกม ${s.idleMinutes} นาที · AUTO อาจหยุด`);
     }
     // Give back RAM: a game page grows ~600-700 MB an hour and stutters, then stops, near 5 GB (a 10-hour log).
@@ -1329,7 +1333,7 @@ function registerIpc() {
     const role = (HUB.MOB_ROLES[p.target || ''] || [])[0];
     const kind = /^(wraithroot_colossus|pearlheart_titan)$/.test(p.target || '') || role === 'boss' || role === 'mini-boss' || p.mode === 'boss' ? 'world' : 'field';
     const c = all[`${p.acc}:mob:${p.target}`] || all[`${p.acc}:${kind}`];
-    return c && c.job === p.job && c.v === 3 ? { ...c, kind } : null; // older ones were learned without class-2 traits
+    return c && c.job === p.job && c.v === 4 ? { ...c, kind } : null; // v4: learned after the game's 1 Dec 2026 balance + card-formula patch (older ones measured another game)
   };
   // the character's own numbers: per-skill factors, and (farming) how many monsters it really hits at once
   const withAdj = (p) => {
@@ -1449,7 +1453,7 @@ function registerIpc() {
     await HUB.priceGear(id, all);
     return { opt, items: all.map((x) => ({ id: x, ...HUB.salvageVerdict(g, x, opt) })) };
   });
-  handle('potions', () => HUB.POTIONS);
+  handle('potions', () => HUB.POTIONS.filter((p) => p.shop !== false)); // the ones the shop sells
   handle('item-watch', (name, limit) => {
     const w = HUB.store.data.settings.itemWatch;
     const n = Number(limit);

@@ -80,4 +80,7 @@ window.BT_MAPS = [
   {"id": "ll_ch3", "name": "Gauntlet · Stormwall Gate", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
   {"id": "ll_ch4", "name": "Gauntlet · Sanctum Gate", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
   {"id": "ll_ch5", "name": "Gauntlet · The Last Gate", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "raid_hourglass", "name": "The Sunken Hourglass", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "raid_eclipse", "name": "The Eclipse Observatory", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "raid_scriptorium", "name": "The Drowned Scriptorium", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
 ];

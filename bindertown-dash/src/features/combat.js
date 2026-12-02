@@ -2,6 +2,9 @@ const HUB = require('../core/hub');
 
 // ---------- real boss fights: how long they take (Build Lab scores builds over that time) ----------
 const __m2 = require('../mob-table'); HUB.MOB_ROLES = __m2.MOBS;
+// The game's 1 Dec 2026 patch (build 20261201-152524, 22:32 Bangkok) changed class 2 damage and the card formulas: the Build Lab's
+// numbers moved (Scribe ~2x), so what was learned from older fights (real / formula) would be applied on top of the fix.
+HUB.CALIB_SINCE = Date.parse('2026-12-01T15:32:00Z');
 HUB.WORLD_TYPES = { vale: 'wraithroot_colossus', nacreon: 'pearlheart_titan' };
 HUB.WORLD_ARENAS = new Set(['rootfall_barrow', 'nacre_lagoon']); // the world bosses' maps (client table)
 const isBossType = (t) => !!t && (Object.values(HUB.WORLD_TYPES).includes(t) || /^true_/.test(t) || ['boss', 'mini-boss'].includes((HUB.MOB_ROLES[t] || [])[0]));

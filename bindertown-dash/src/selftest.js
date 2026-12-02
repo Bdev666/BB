@@ -113,7 +113,7 @@ function create(deps) {
                   if (fv.length >= 3) { const m = fv[Math.floor(fv.length / 2)]; rel = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +(v / m).toFixed(3)])); rec.dpsCheck = { median: +m.toFixed(3), rel }; }
                 }
               } catch { /* keep the per-hit numbers */ }
-              if (deps.saveCalib) deps.saveCalib(id, { v: 3, k: rec.calib, d: rec.ratio, pack: rec.pack || null, n: xs.length, job: me.job, c2: me.c2, kind: rec.targetKind, rel, mob: rec.mainMob, at: Date.now() });
+              if (deps.saveCalib) deps.saveCalib(id, { v: 4, k: rec.calib, d: rec.ratio, pack: rec.pack || null, n: xs.length, job: me.job, c2: me.c2, kind: rec.targetKind, rel, mob: rec.mainMob, at: Date.now() });
             }
             const simTotal = (p.perSkill || []).reduce((t, x) => t + x.dps, 0) || 1;
             rec.shareDiff = Object.fromEntries((p.perSkill || []).map((x) => [x.sid, +(((rec.skills[x.sid] || {}).share || 0) - x.dps / simTotal).toFixed(3)]));
@@ -430,8 +430,8 @@ function create(deps) {
   // against the game's formula (median over all records: one odd fight does not move it).
   // k = all skills together, rel = each skill against k (what ranks skills and builds in the lab),
   // pack = monsters really hit at once, d = whole real DPS against the lab at that pack, mob = what it farms.
-  function calibHistory(days = 45) {
-    const since = Date.now() - days * 24 * 3600 * 1000;
+  function calibHistory(days = 45, notBefore = 0) {
+    const since = Math.max(Date.now() - days * 24 * 3600 * 1000, notBefore);
     let files = []; try { files = fs.readdirSync(dirOf('combat')).filter((f) => /^combat-.*\.jsonl$/.test(f)).sort().slice(-3); } catch { /* none */ }
     const groups = {};
     for (const f of files) {
@@ -468,7 +468,7 @@ function create(deps) {
       const d = med(newer.map((r) => r.ratio));
       const mobs = {}; for (const r of list.slice(-30)) if (r.mainMob) mobs[r.mainMob] = (mobs[r.mainMob] || 0) + 1;
       const mob = Object.entries(mobs).sort((a, b) => b[1] - a[1])[0];
-      out[key] = { v: 3, job, c2: list[list.length - 1].build.c2 || '', kind: g.kind, k: +k.toFixed(3), d: d ? +d.toFixed(3) : null, pack: pack ? +pack.toFixed(2) : null, rel, mob: mob ? mob[0] : '', n: list.length, runs: list.length, fromHistory: true, at: Date.now() };
+      out[key] = { v: 4, job, c2: list[list.length - 1].build.c2 || '', kind: g.kind, k: +k.toFixed(3), d: d ? +d.toFixed(3) : null, pack: pack ? +pack.toFixed(2) : null, rel, mob: mob ? mob[0] : '', n: list.length, runs: list.length, fromHistory: true, at: Date.now() };
       // per monster (fields): its own numbers once it has 5 records
       if (g.kind === 'field') {
         const byMob = {}; for (const r of list) if (r.mainMob) (byMob[r.mainMob] || (byMob[r.mainMob] = [])).push(r);

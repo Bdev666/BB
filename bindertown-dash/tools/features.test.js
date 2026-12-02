@@ -126,6 +126,13 @@ t('watchdog: an event the game stopped reporting past its end time is over', asy
   HUB.openGames = () => [[2, g2]];
   await HUB.bossWatchdog(); assert.ok(g2.bossTrip);
 });
+// ---- Raid rooms: the game's auto queue moved the account there, nothing may pull it out or "fix" it ----
+t('raid room: it is the driver, a world boss does not take the account out', async () => {
+  const g = { inGame: true, demo: false, status: 'online', data: { stats: { map: 'raid_eclipse' } } };
+  HUB.mapOf = (x) => x.data.stats.map; HUB.openGames = () => [[1, g]]; HUB.games = new Map([[1, g]]);
+  assert.strictEqual(HUB.driverOf(g), 'raid'); assert.strictEqual(HUB.mayAct(g, 'boss'), false);
+  g.data.stats.map = 'valebrook'; assert.strictEqual(HUB.driverOf(g), null);
+});
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {
   const fs = require('fs'); const os = require('os');

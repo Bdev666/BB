@@ -44,10 +44,11 @@ const ROOM_DATA = 13;
 
 // Game builds this adapter was checked against (the build comes with every pong).
 // A new build that still reads cleanly is fine; one that doesn't is reported.
-const KNOWN_BUILDS = ['20261120-084128', '20261120-112144'];
-// Server message types the game client handles (build 20261120). A type outside this
+const KNOWN_BUILDS = ['20261120-084128', '20261120-112144',
+  '20261126-072042', '20261126-085211', '20261126-150512', '20261126-181355', '20261127-035342', '20261201-152524', '20261201-184112']; // 1 Dec: checked against the client's message table and a live session (guest, 60 frames read, no problems)
+// Server message types the game client handles (build 20261201: + beacon, beaconFloor, beaconGave, beaconStatues, petUpgraded, raidFinder, roamMinis). A type outside this
 // list means the game grew something new: it is logged (name + field names only).
-const KNOWN_TYPES = new Set(["friendSearch", "socialState", "socialParty", "raid", "raidUlt", "notice", "humanCheck", "humanResult", "guardInfo", "partyBoard", "guildList", "ranked", "rankedMatch", "rankedBoard", "guildWar", "guildWarFoes", "tradeInvite", "tradeState", "tradeEnd", "joinRequest", "socialNotice", "ranking", "mail", "mailClaimed", "zoneMove", "soulGained", "lantern", "partyRally", "partyGotoCd", "potionCd", "ledger", "sealResult", "forgeResult", "pactResult", "inscribeResult", "infuseResult", "binderStarResult", "rerollResult", "bossMeter", "census", "pong", "cdSync", "gemex", "mapFull", "mapQueue", "channels", "marketGuide", "topupHistory", "intlOrder", "payOrder", "slipResult", "slipClaimToken", "history", "gemexResult", "loginReward", "hw99", "candy", "candyGot", "pets", "petPulled", "hunt", "accountState", "linkRequired", "appearanceResult", "nameRequired", "nameResult", "socialInvite", "debugState", "profile", "myLikes", "ach", "achUnlocked", "promoState", "promoResult", "likeResult", "killGain", "worldBossTop", "worldBossLast", "motherLode", "worldBoss", "hotWeek", "randomEvent", "econ", "gatherResult", "life", "craftTryResult", "lifeLevel", "craftResult", "salvaged", "autoForged", "autoSold", "sold", "bought", "bond", "bindResult", "market", "marketBoard", "marketItem", "commissions", "commissionResult", "crafterNames", "marketResult", "bank", "bankResult", "cardClearPlan", "inv", "repairResult", "refineResult", "pvpKill", "guildFeed", "pvpState", "autoRespawned", "ll", "llBoard", "deathPenalty", "youDied", "cardFound", "spiritGain", "gatherFailed", "pass", "shopResult", "builds", "classes", "gfxNotice", "promo", "welcomeBack", "hit", "castStart", "castCancel", "cast", "mobBolt", "mobBoltEnd", "mobSkill", "bossMech", "classFx", "ccFx", "bossPhase", "mobAttack", "basicAttack", "levelUp", "jobLevelUp", "fieldBosses", "warps", "dialog", "jobChanged", "projectile", "projectileHit", "zone", "died", "respawned", "chat", "chatBacklog", "dashMove", "maintenance", "patchPlan", "drain", "announcement", "chatTyping", "warp", "soulforge"]);
+const KNOWN_TYPES = new Set(["friendSearch", "socialState", "socialParty", "raid", "raidUlt", "notice", "humanCheck", "humanResult", "guardInfo", "partyBoard", "guildList", "ranked", "rankedMatch", "rankedBoard", "guildWar", "guildWarFoes", "tradeInvite", "tradeState", "tradeEnd", "joinRequest", "socialNotice", "ranking", "mail", "mailClaimed", "zoneMove", "soulGained", "lantern", "partyRally", "partyGotoCd", "potionCd", "ledger", "sealResult", "forgeResult", "pactResult", "inscribeResult", "infuseResult", "binderStarResult", "rerollResult", "bossMeter", "census", "pong", "cdSync", "gemex", "mapFull", "mapQueue", "channels", "marketGuide", "topupHistory", "intlOrder", "payOrder", "slipResult", "slipClaimToken", "history", "gemexResult", "loginReward", "hw99", "candy", "candyGot", "pets", "petPulled", "hunt", "accountState", "linkRequired", "appearanceResult", "nameRequired", "nameResult", "socialInvite", "debugState", "profile", "myLikes", "ach", "achUnlocked", "promoState", "promoResult", "likeResult", "killGain", "worldBossTop", "worldBossLast", "motherLode", "worldBoss", "hotWeek", "randomEvent", "econ", "gatherResult", "life", "craftTryResult", "lifeLevel", "craftResult", "salvaged", "autoForged", "autoSold", "sold", "bought", "bond", "bindResult", "market", "marketBoard", "marketItem", "commissions", "commissionResult", "crafterNames", "marketResult", "bank", "bankResult", "cardClearPlan", "inv", "repairResult", "refineResult", "pvpKill", "guildFeed", "pvpState", "autoRespawned", "ll", "llBoard", "deathPenalty", "youDied", "cardFound", "spiritGain", "gatherFailed", "pass", "shopResult", "builds", "classes", "gfxNotice", "promo", "welcomeBack", "hit", "castStart", "castCancel", "cast", "mobBolt", "mobBoltEnd", "mobSkill", "bossMech", "classFx", "ccFx", "bossPhase", "mobAttack", "basicAttack", "levelUp", "jobLevelUp", "fieldBosses", "warps", "dialog", "jobChanged", "projectile", "projectileHit", "zone", "died", "respawned", "chat", "chatBacklog", "dashMove", "maintenance", "patchPlan", "drain", "announcement", "chatTyping", "warp", "soulforge", "beacon", "beaconFloor", "beaconGave", "beaconStatues", "petUpgraded", "raidFinder", "roamMinis"]);
 
 // Battle Pass tasks (client tables): daily and weekly
 const PASS_DAILY = [
@@ -164,6 +165,11 @@ const POTIONS = [
   { id: 'high_ether', name: NAMES_POT('high_ether'), kind: 'mp', price: 100, lv: 55 },
   { id: 'pearl_ether', name: NAMES_POT('pearl_ether'), kind: 'mp', price: 150, lv: 80 },
   { id: 'sovereign_ether', name: NAMES_POT('sovereign_ether'), kind: 'mp', price: 210, lv: 95 },
+  // class 2 potions (Tide / Abyss): cooked by hand, the shop does not sell them (shop: false) - watched on the hotbar, never bought
+  { id: 'tide_elixir', name: NAMES_POT('tide_elixir'), kind: 'hp', price: 0, lv: 105, shop: false },
+  { id: 'tide_ether', name: NAMES_POT('tide_ether'), kind: 'mp', price: 0, lv: 105, shop: false },
+  { id: 'abyss_elixir', name: NAMES_POT('abyss_elixir'), kind: 'hp', price: 0, lv: 120, shop: false },
+  { id: 'abyss_ether', name: NAMES_POT('abyss_ether'), kind: 'mp', price: 0, lv: 120, shop: false },
 ];
 
 // Items that are everyday supplies, not loot worth a market check
@@ -523,6 +529,12 @@ class BinderTownAdapter {
       case 'worldBossLast':
         if (e.kind && e.boss) this.worldBossNames[e.kind] = e.boss;
         break;
+      case 'raidFinder': { // the game's Raid auto-queue: a group was found (everyone has 30 s to press "ready"), or the queue was locked
+        const v = e.view || {}; const f = v.found;
+        if (f && f.id) out.push({ type: 'raidFound', t: at, id: String(f.id), boss: pretty(f.boss), status: f.status, readyBy: f.readyBy || 0, okMe: !!f.okMe, members: (f.members || []).length });
+        if (v.lockUntil && v.lockUntil > at) out.push({ type: 'raidLock', t: at, until: v.lockUntil });
+        break;
+      }
       case 'worldBoss': {
         const v = e.view || {};
         if (!v.kind) break;

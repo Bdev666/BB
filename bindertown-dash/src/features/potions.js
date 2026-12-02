@@ -18,6 +18,7 @@ HUB.autoBuyPotion = async function autoBuyPotion(id, g, p) {
     if (!g.autoBuyNoPrem) { g.autoBuyNoPrem = true; HUB.notify(id, 'potion', `🧪 ไม่มี Premium: ซื้อ${p.name}ผ่าน HUD ไม่ได้ (กฎของเกม) · ไปซื้อที่ร้าน NPC ในเมือง`); }
     return;
   }
+  if (p.shop === false) return; // class 2 potions are made, not sold: the low-stock alert says it, nothing to buy
   if (!pid) return; // a bag row with no shop id (cash scrolls, food, …): only NPC potions can be bought (a log: "auto-buy undefined")
   const row = { name: p.name };
   g.autoBuyAt = g.autoBuyAt || {};
