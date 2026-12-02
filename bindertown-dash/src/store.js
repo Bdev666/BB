@@ -17,6 +17,7 @@ const DEFAULTS = {
     gameUrl: '',             // empty = default server; takes effect after restart
     gpuBoost: true,          // use the graphics card fully (GPU switches at start; takes effect after a restart)
     lowFpsHidden: false,     // off: every game runs at full speed even hidden/minimized (the player's choice: 4 fps made a minimized game sluggish)
+    stopNoPotion: false,     // opt-in: AUTO off when the HP potions are gone, can not be bought and the character keeps dying; back on when potions are there
     autoRam: false,          // restart a game page whose memory passes ramLimitMB: off (it costs farming time); pages are restarted only when frozen or cut off
     ramLimitMB: 2500,
     // notifications
@@ -57,7 +58,11 @@ const DEFAULTS = {
   },
 };
 
+// The Telegram bot token is a password: with a codec (the OS's own store: Windows DPAPI, macOS Keychain; set by main.js before the Store is
+// made) it is written to config.json encrypted (settings.telegram.tokenEnc) and the plain field stays empty. Without one it stays as
+// before. A token saved on another PC / user cannot be read back: it is dropped (tokenLost) and has to be typed again.
 class Store {
+  static secretCodec = null; // { enc(text) -> base64 | null, dec(base64) -> text | null }
   constructor(dir) {
     this.file = path.join(dir, 'config.json');
     this.data = structuredClone(DEFAULTS);
@@ -97,6 +102,9 @@ class Store {
         this.data.settings.valuable1m = true;
       }
     } catch { /* keep defaults */ }
+    { const tg = this.data.settings.telegram; const C = Store.secretCodec;
+      if (tg.tokenEnc) { let t = null; try { t = C ? C.dec(tg.tokenEnc) : null; } catch { t = null; } if (t) tg.token = t; else if (!tg.token) this.tokenLost = true; }
+      delete tg.tokenEnc; } // in memory the token is plain text, as every other module reads it
     if (!Array.isArray(this.data.accounts)) this.data.accounts = structuredClone(DEFAULTS.accounts);
     // what the app learns while it runs (boss fights, Build Lab calibration, farm ledger, market history, event lengths) lives
     // in stats.json: config.json stays small (settings + accounts) and is rewritten only with them; an older config that
@@ -111,6 +119,8 @@ class Store {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const cfg = { ...this.data }; const st = {};
+      { const C = Store.secretCodec; const tg = (cfg.settings || {}).telegram;
+        if (C && tg && tg.token) { let e = null; try { e = C.enc(tg.token); } catch { e = null; } if (e) cfg.settings = { ...cfg.settings, telegram: { ...tg, token: '', tokenEnc: e } }; } }
       for (const k of STATS_KEYS) if (cfg[k] !== undefined) { st[k] = cfg[k]; delete cfg[k]; }
       const write = (file, text) => {
         const tmp = file + '.tmp';

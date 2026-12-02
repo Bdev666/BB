@@ -257,6 +257,14 @@ assert.strictEqual(ev[1].price, 300);
   assert.deepStrictEqual([e6[1].type, e6[1].until], ['raidLock', 150000]);
 }
 
+// roaming mini-bosses: monster + map per row, rows without both are left out
+{
+  const a7 = new BinderTownAdapter();
+  const e7 = a7.incoming(frame('server', { type: 'roamMinis', now: 1, list: [{ type: 'abyss_angler', pin: 'tidepool_terraces', lv: 122, until: 5 }, { foo: 1 }] }), 1000);
+  const r7 = e7.find((x) => x.type === 'roamMinis');
+  assert.deepStrictEqual(r7.list, [{ mob: 'abyss_angler', name: 'Abyss Angler', map: 'tidepool_terraces', lv: 122 }]);
+}
+
 // daily checklist, world events, new message types
 {
   const a5 = new BinderTownAdapter();

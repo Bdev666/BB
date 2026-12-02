@@ -1,0 +1,72 @@
+{
+ "mage:farm": {
+  "Scribe": 32349,
+  "Stormcaller": 31367,
+  "c1": 7835
+ },
+ "mage:boss": {
+  "Scribe": 11514,
+  "Stormcaller": 5840,
+  "c1": 2272
+ },
+ "acolyte:farm": {
+  "Inquisitor": 96439,
+  "Dawn": 63969,
+  "c1": 10344
+ },
+ "acolyte:boss": {
+  "Inquisitor": 23704,
+  "Dawn": 21839,
+  "c1": 4621
+ },
+ "rogue:farm": {
+  "Venomblade": 86144,
+  "Dusk": 72993,
+  "c1": 16514
+ },
+ "rogue:boss": {
+  "Dusk": 8227,
+  "Venomblade": 5849,
+  "c1": 926
+ },
+ "scout:farm": {
+  "Markbow": 101212,
+  "Trapper": 77448,
+  "c1": 8950
+ },
+ "scout:boss": {
+  "Trapper": 7991,
+  "Markbow": 4728,
+  "c1": 1124
+ },
+ "knight:farm": {
+  "Spellbreaker": 46619,
+  "Aegis": 35275,
+  "c1": 7933
+ },
+ "knight:boss": {
+  "Spellbreaker": 3749,
+  "Aegis": 2137,
+  "c1": 963
+ },
+ "warrior:farm": {
+  "Duelist": 55352,
+  "Cleaver": 45808,
+  "c1": 6899
+ },
+ "warrior:boss": {
+  "Cleaver": 3810,
+  "Duelist": 2839,
+  "c1": 1198
+ },
+ "summoner:farm": {
+  "Reaper": 47796,
+  "Herd": 13022,
+  "c1": 3304
+ },
+ "summoner:boss": {
+  "Reaper": 26898,
+  "Herd": 5394,
+  "c1": 1211
+ }
+}

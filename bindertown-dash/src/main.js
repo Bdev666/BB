@@ -615,6 +615,15 @@ function handleEvents(id, events) {
         break;
       }
       case 'worldBoss': HUB.onWorldBoss(ev); break;
+      case 'roamMinis': { // a Nacreon mini-boss that changes map every respawn: say where it stands now (once per monster + map)
+        const seen = HUB.roamSeen || (HUB.roamSeen = new Set());
+        for (const m of ev.list) {
+          const key = `${m.mob}@${m.map}`; if (seen.has(key)) continue;
+          seen.add(key); if (seen.size > 400) seen.clear();
+          if (HUB.store.data.settings.notify.fieldBoss !== false && seen.size > ev.list.length) HUB.notify(null, 'fieldBoss', `♛ Mini-boss ${m.name}${m.lv ? ' Lv ' + m.lv : ''} ย้ายมาอยู่ที่ ${HUB.mapName(m.map)}`); // not for what the first message already holds
+        }
+        break;
+      }
       case 'roamSample': HUB.log.info(`acc ${id}: roaming mini-bosses: ${ev.n} in the list, e.g. ${ev.sample}`); break;
       case 'raidFound': // 30 s to press "ready" in the game, or the queue locks: say it once per group
         if (ev.status === 'ready' && !ev.okMe && g.raidSaid !== ev.id) { g.raidSaid = ev.id; const sec = Math.max(0, Math.round((ev.readyBy - Date.now()) / 1000)); HUB.notify(id, 'raid', `🏰 พบกลุ่ม Raid ${ev.boss} (${ev.members} คน) · กด "พร้อม" ในเกมภายใน ${sec || 30} วินาที ไม่งั้นล็อกคิว`); HUB.log.info(`acc ${id}: raid group found: ${ev.boss}, ${ev.members} members, ${sec} s to press ready`); }
@@ -983,6 +992,23 @@ function tick() {
         HUB.autoBuyPotion(id, g, row);
       } else if (g.alerts.has(key)) HUB.setAlert(id, key, false);
     }
+    // opt-in: no HP potion left on the hotbar and the character dies again and again (a log: a Mage died every 15 s for 5 hours with the
+    // shop blocked by a full bag): AUTO off, so it stops walking into monsters; potions back -> AUTO on again
+    if (s.stopNoPotion && g.inGame && !g.demo) {
+      const hp = belt.filter((pid) => (HUB.POTIONS.find((x) => x.id === pid) || {}).kind === 'hp');
+      let hpQty = 0; if (hp.length && g.adapter.inv) for (const [k, q] of g.adapter.inv) if (hp.includes(HUB.baseOf(k))) hpQty += q || 0;
+      const dead5 = (g.deathLog || []).filter((t) => now - t < 5 * 60000).length;
+      if (hp.length && hpQty === 0 && dead5 >= 6 && !g.potionStopped) {
+        g.potionStopped = true;
+        HUB.liveUi(id).then((ui) => (ui.auto ? HUB.gameCommand(id, 'auto', {}) : null)).catch(() => {});
+        HUB.log.info(`acc ${id}: no HP potion left and ${dead5} deaths in 5 min -> AUTO off until potions are back`);
+        HUB.notify(id, 'potion', '🧪 ยา HP หมดและตายซ้ำ · ปิด AUTO ให้แล้ว จะเปิดใหม่เมื่อมียา');
+      } else if (g.potionStopped && hpQty > 0) {
+        g.potionStopped = false;
+        HUB.liveUi(id).then((ui) => (!ui.auto && !ui.sleeping ? HUB.gameCommand(id, 'auto', {}) : null)).catch(() => {});
+        HUB.log.info(`acc ${id}: HP potions are back (${hpQty}) -> AUTO on`);
+      }
+    }
     // an alert for a supply that is no longer in the bag (or renamed) must not stay forever
     for (const key of [...g.alerts]) if (key.startsWith('potion:') && !low.has(key)) HUB.setAlert(id, key, false);
     // Premium running out
@@ -1225,7 +1251,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.crowdPlayers !== undefined) s.crowdPlayers = Math.max(1, Math.min(30, Number(patch.crowdPlayers) || 3));
     if (patch.crowdMinutes !== undefined) s.crowdMinutes = Math.max(1, Math.min(30, Number(patch.crowdMinutes) || 2));
@@ -1539,7 +1565,11 @@ process.on('unhandledRejection', (err) => HUB.log.error('unhandled rejection', e
 app.whenReady().then(() => {
   HUB.log.init(app.getPath('userData'));
   HUB.log.info(`BinderDash ${app.getVersion()} start · Electron ${process.versions.electron} · ${process.platform} ${require('os').release()}`);
+  // the Telegram token goes into the config file encrypted with the OS's own store (Windows / macOS), where that exists
+  try { const { safeStorage } = require('electron'); if (safeStorage && safeStorage.isEncryptionAvailable()) Store.secretCodec = { enc: (t) => safeStorage.encryptString(t).toString('base64'), dec: (b) => safeStorage.decryptString(Buffer.from(b, 'base64')) }; } catch { /* plain, as before */ }
   HUB.store = new Store(app.getPath('userData'));
+  if (HUB.store.tokenLost) HUB.log.warn('settings: the saved Telegram token could not be decrypted (another PC or user?) - type it again in Settings');
+  else if (Store.secretCodec && HUB.store.data.settings.telegram.token) HUB.store.save(); // an older plain token is written encrypted now
   HUB.userDataDir = app.getPath('userData'); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
   if (HUB.store.data.calib && Object.keys(HUB.store.data.calib).some((k) => !k.includes(':'))) { HUB.store.data.calib = {}; HUB.store.save(); } // 0.37 compared without crits: start over
   if (HUB.store.loadError) HUB.log.warn(`settings: ${HUB.store.loadError}${HUB.store.loadedFrom ? ' -> loaded the backup ' + HUB.path.basename(HUB.store.loadedFrom) : ' -> started with defaults'}`);
@@ -1609,4 +1639,7 @@ app.whenReady().then(() => {
   }
   applyStartWithWindows();
   HUB.syncRemote();
+  // npm run lab-smoke: the Lab against the live game with fixed characters, compared with tools/lab-baseline.json, then quit
+  const smoke = process.argv.find((a) => a.startsWith('--lab-smoke'));
+  if (smoke) setTimeout(async () => { let r; try { r = await require('./lab-smoke').run((expr) => HUB.labCall(expr), smoke === '--lab-smoke=write'); } catch (e) { r = { code: 1, text: 'LAB SMOKE: ' + e.message }; } console.log(r.text); app.exit(r.code); }, 4000);
 });

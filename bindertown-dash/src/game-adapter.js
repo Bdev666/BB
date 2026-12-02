@@ -535,6 +535,14 @@ class BinderTownAdapter {
         break;
       case 'roamMinis': // the Nacreon mini-bosses that change map on every respawn: { now, list }; one sample of the list goes to the log to learn its shape
         if (!this.roamSeen && Array.isArray(e.list)) { this.roamSeen = true; out.push({ type: 'roamSample', t: at, sample: JSON.stringify(e.list.slice(0, 2)).slice(0, 400), n: e.list.length }); }
+        // each roaming mini-boss: which monster, on which map now (the field names are read loosely: only a row with both a monster and a map counts)
+        if (Array.isArray(e.list)) {
+          const list = e.list.filter((x) => x && typeof x === 'object').map((x) => {
+            const mob = x.type || x.mobType || x.mob || x.t; const map = x.pin || x.map || x.m;
+            return typeof mob === 'string' && typeof map === 'string' ? { mob, name: pretty(mob), map, lv: Number(x.lv || x.level) || 0 } : null;
+          }).filter(Boolean);
+          if (list.length) out.push({ type: 'roamMinis', t: at, list });
+        }
         break;
       case 'raidFinder': { // the game's Raid auto-queue: a group was found (everyone has 30 s to press "ready"), or the queue was locked
         const v = e.view || {}; const f = v.found;

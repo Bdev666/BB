@@ -216,6 +216,21 @@ t('salvage: Tidebound pieces are never salvaged unless allowed; an account\'s ow
   assert.deepStrictEqual([own.own, own.rarities, own.opt.maxPrice, own.opt.keepTide], [true, ['rare'], 5, false]);
   Object.assign(HUB, keep);
 });
+// ---- the Telegram token is written encrypted when the OS has a store for it ----
+t('store: the Telegram token is encrypted on disk, plain in memory, migrated from an old plain file', () => {
+  const fs = require('fs'); const os = require('os');
+  const { Store } = require(path.join(__dirname, '..', 'src', 'store'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-tok-'));
+  fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ accounts: [{ id: 1, name: 'a' }], settings: { telegram: { token: '123:SECRET', chatId: '9' } } }));
+  Store.secretCodec = { enc: (x) => Buffer.from([...x].reverse().join('')).toString('base64'), dec: (b) => [...Buffer.from(b, 'base64').toString()].reverse().join('') };
+  try {
+    let st = new Store(d); assert.strictEqual(st.data.settings.telegram.token, '123:SECRET'); st.save();
+    const disk = fs.readFileSync(path.join(d, 'config.json'), 'utf8'); assert.ok(!disk.includes('SECRET'), 'no plain token on disk'); assert.ok(disk.includes('tokenEnc'));
+    st = new Store(d); assert.strictEqual(st.data.settings.telegram.token, '123:SECRET'); assert.strictEqual(st.data.settings.telegram.tokenEnc, undefined); assert.strictEqual(st.data.settings.telegram.chatId, '9');
+    Store.secretCodec = { enc: () => null, dec: () => { throw new Error('other user'); } }; // another PC: cannot be read
+    st = new Store(d); assert.strictEqual(st.data.settings.telegram.token, ''); assert.strictEqual(st.tokenLost, true);
+  } finally { Store.secretCodec = null; fs.rmSync(d, { recursive: true, force: true }); }
+});
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {
   const fs = require('fs'); const os = require('os');

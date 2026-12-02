@@ -1,12 +1,13 @@
 {
   "name": "bindertown-dash",
   "productName": "BinderDash",
-  "version": "1.6.58",
+  "version": "1.6.59",
   "description": "Fan-made multi-account launcher and dashboard for Binder Town (unofficial)",
   "main": "src/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "lab-smoke": "electron . --lab-smoke",
     "update-data": "node tools/update-game-data.js --write",
     "check": "node tools/check-syntax.js && node tools/check-page-scripts.js && node tools/session-data.test.js && node tools/features.test.js && node src/game-adapter.test.js",
     "dist": "electron-builder --win nsis",
