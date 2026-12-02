@@ -434,6 +434,22 @@ async function openAll() {
   const sel = el('select', {}, potionList.map((p) => el('option', { value: p.id }, `${p.kind === 'hp' ? '❤' : '💧'} ${p.name} · ${p.price} Silver`)));
   const qty = el('input', { type: 'number', min: '1', max: '999', value: '50' });
   const salvUi = salvageOptsUi();
+  // a salvage set per account (grades, price limit, Tidebound rule); an account without one follows the common settings above
+  const setRows = state.accounts.map((a) => {
+    const cur = a.salvageSet; const msg = el('small', { class: 'hint' }, cur ? ' · ชุดของบัญชีนี้ใช้อยู่' : ' · ใช้ค่ากลาง');
+    const boxes = RARITIES.map(([r, label]) => el('label', { class: 'rpick' }, el('input', { type: 'checkbox', value: r, ...(cur && (cur.rarities || []).includes(r) ? { checked: '' } : {}) }), ` ${label}`));
+    const max = el('input', { type: 'number', min: '0', step: '100000', placeholder: 'ค่ากลาง', value: cur && cur.maxPrice != null ? String(cur.maxPrice) : '', style: 'width:100px' });
+    const tide = el('select', {}, el('option', { value: '' }, 'Tidebound: ค่ากลาง'), el('option', { value: 'keep' }, '🌊 เก็บ Tidebound'), el('option', { value: 'free' }, 'ย่อย Tidebound ได้'));
+    tide.value = cur && cur.keepTide != null ? (cur.keepTide ? 'keep' : 'free') : '';
+    const save = el('button', { class: 'tiny', onclick: async () => {
+      const rarities = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
+      if (!rarities.length) { msg.textContent = ' · เลือกเกรดอย่างน้อย 1 อย่าง'; return; }
+      await dash.invoke('account-salvage', a.id, { rarities, maxPrice: max.value === '' ? null : +max.value, keepTide: tide.value === '' ? null : tide.value === 'keep' });
+      msg.textContent = ' · ✔ บันทึกชุดของบัญชีนี้แล้ว';
+    } }, 'บันทึกชุดนี้');
+    const clear = el('button', { class: 'tiny', onclick: async () => { await dash.invoke('account-salvage', a.id, null); boxes.forEach((b) => { b.querySelector('input').checked = false; }); max.value = ''; tide.value = ''; msg.textContent = ' · ใช้ค่ากลาง'; } }, 'ใช้ค่ากลาง');
+    return el('div', { class: 'quick' }, el('b', {}, a.summary && a.summary.name ? `${a.name} · ${a.summary.name}` : a.name), ' ', ...boxes, max, tide, save, clear, msg);
+  });
   openModal(`สั่งทุกบัญชี (${inGame.length} บัญชีในเกม)`, [
     el('p', { class: 'hint' }, 'ทำทีละบัญชีตามลำดับ เหมือนกดเองทีละบัญชี · บัญชีที่เป็นอยู่แล้วจะข้าม'),
     el('div', { class: 'quick' },
@@ -447,20 +463,21 @@ async function openAll() {
       el('button', { onclick: async () => { await dash.invoke('bounty-all', false); showBanner('หยุดทำค่าหัวทุกบัญชีแล้ว'); setTimeout(() => { $('#banner').hidden = true; }, 2000); } }, '■ หยุดค่าหัว'),
       el('button', { onclick: async () => {
         const rarities = [...document.querySelectorAll('#salv-r input:checked')].map((x) => x.value);
-        if (!rarities.length) { out.replaceChildren(el('p', {}, 'เลือกเกรดที่จะย่อยก่อน')); return; }
+        if (!rarities.length && !state.accounts.some((a) => a.salvageSet)) { out.replaceChildren(el('p', {}, 'เลือกเกรดที่จะย่อยก่อน (หรือตั้งชุดของบัญชี)')); return; }
         const o = salvUi.get();
         out.replaceChildren(el('p', { class: 'hint' }, o.byPrice ? 'กำลังเช็คราคาตลาดกลางของอุปกรณ์ทุกบัญชี…' : 'กำลังนับ…'));
         const pre = await dash.invoke('salvage-preview', rarities, o);
         out.replaceChildren();
         const total = pre.reduce((t, p) => t + p.count, 0);
         const kept = pre.reduce((t, p) => t + (p.kept || 0), 0);
-        const label = rarities.map((r) => RARITIES.find((x) => x[0] === r)[1]).join(' + ');
+        const label = rarities.length ? rarities.map((r) => RARITIES.find((x) => x[0] === r)[1]).join(' + ') : 'ตามชุดของแต่ละบัญชี';
         if (!total) { out.replaceChildren(el('p', {}, `ไม่มีอุปกรณ์เกรด ${label} ที่ย่อยได้${kept ? ` (เก็บไว้ ${kept} ชิ้นเพราะมีราคา/ขายออกบ่อย/ยังไม่รู้ราคา)` : ''}`)); return; }
-        if (confirm(`ย่อยอุปกรณ์เกรด ${label} รวม ${total} ชิ้น?${o.byPrice ? `\n(เฉพาะไม่มีราคาหรือต่ำกว่า ${num(o.maxPrice)} G · เก็บไว้ ${kept} ชิ้น)` : ''}\n${pre.map((p) => `${p.name}: ย่อย ${p.count}${p.kept ? ` · เก็บ ${p.kept}` : ''}`).join('\n')}\nย่อยแล้วเอาคืนไม่ได้`)) run('salvageAll', { rarities, ...o }, 'ย่อยของ');
+        if (confirm(`ย่อยอุปกรณ์เกรด ${label} รวม ${total} ชิ้น?${o.byPrice ? `\n(เฉพาะไม่มีราคาหรือต่ำกว่า ${num(o.maxPrice)} G · เก็บไว้ ${kept} ชิ้น)` : ''}\n${pre.map((p) => `${p.name}${p.own ? ' (ชุดของบัญชี: ' + (p.rarities || []).join('+') + ')' : ''}: ย่อย ${p.count}${p.kept ? ` · เก็บ ${p.kept}` : ''}`).join('\n')}\nย่อยแล้วเอาคืนไม่ได้`)) run('salvageAll', { rarities, ...o }, 'ย่อยของ');
       } }, '🔨 ย่อยของทุกบัญชี')),
     el('div', { class: 'quick', id: 'salv-r' }, el('span', { class: 'hint' }, 'เกรดที่จะย่อย: '),
       RARITIES.map(([r, label]) => el('label', { class: 'rpick' }, el('input', { type: 'checkbox', value: r, ...(r === 'normal' || r === 'magic' ? { checked: '' } : {}) }), ` ${label}`))),
     salvUi.node,
+    el('details', { class: 'salv-sets' }, el('summary', {}, '📁 ตั้งชุดย่อยแยกรายบัญชี (แต่ละบัญชีมีเกรด/ราคา/ข้อ Tidebound ของตัวเอง)'), ...setRows),
     el('label', {}, '🧪 ซื้อยา ', sel, qty, el('button', { onclick: () => run('buy', { itemId: sel.value, qty: Number(qty.value) }, 'ซื้อยา') }, 'ซื้อทุกบัญชี')),
     el('p', { class: 'hint' }, 'ซื้อ/ขายจากระยะไกลใช้ได้เฉพาะบัญชี Premium (กฎของเกม)'),
     out,
@@ -571,10 +588,12 @@ function salvageOptsUi(onChange) {
   const max = el('input', { type: 'number', min: '0', step: '100000', value: String(st.salvageMaxPrice ?? 1000000), style: 'width:110px' });
   const vol = el('input', { type: 'number', min: '0', max: '999', value: String(st.salvageKeepVol ?? 3), style: 'width:56px' });
   const unk = el('input', { type: 'checkbox', checked: st.salvageUnknownOk ? '' : null });
-  const save = () => { dash.invoke('settings', { salvageByPrice: by.checked, salvageMaxPrice: +max.value || 0, salvageKeepVol: +vol.value || 0, salvageUnknownOk: unk.checked }); if (onChange) onChange(); };
-  for (const x of [by, max, vol, unk]) x.addEventListener('change', save);
-  return { get: () => ({ byPrice: by.checked, maxPrice: +max.value || 0, keepVol: +vol.value || 0, unknownOk: unk.checked }),
+  const tide = el('input', { type: 'checkbox', checked: st.salvageKeepTide !== false ? '' : null });
+  const save = () => { dash.invoke('settings', { salvageByPrice: by.checked, salvageMaxPrice: +max.value || 0, salvageKeepVol: +vol.value || 0, salvageUnknownOk: unk.checked, salvageKeepTide: tide.checked }); if (onChange) onChange(); };
+  for (const x of [by, max, vol, unk, tide]) x.addEventListener('change', save);
+  return { get: () => ({ byPrice: by.checked, maxPrice: +max.value || 0, keepVol: +vol.value || 0, unknownOk: unk.checked, keepTide: tide.checked }),
     node: el('div', { class: 'salv-opts' },
+      el('label', { title: 'ชิ้น Tidebound (ของทวีป Nacreon รหัสลงท้าย _tide) ใช้เพิ่มพลังผนึก และเป็นฐานของ Reforge T11/T12' }, tide, ' 🌊 ไม่ย่อยชิ้น Tidebound (เก็บไว้ผนึก / Reforge)'),
       el('label', {}, by, ' ย่อยเฉพาะของที่ไม่มีราคา หรือราคาตลาดกลางต่ำกว่า ', max, ' G'),
       el('label', {}, 'และไม่ย่อยของที่ขายออกบ่อย: ขายจริงใน 7 วัน ≥ ', vol, ' ชิ้น'),
       el('label', {}, unk, ' ของที่ตลาดไม่ตอบราคา (ถามแล้ว 3 รอบ) ให้ถือว่าไม่มีราคา → ย่อยได้'),
@@ -640,8 +659,10 @@ async function openSalvage() {
   });
   list.replaceChildren(...(rows.length ? rows.map((r) => r.row) : [el('p', {}, 'ไม่มีอุปกรณ์ในกระเป๋าที่ย่อยได้')]));
   // verdict per piece from its market numbers (same rule as the program's own: no price / under the limit, not a steady seller)
+  const isTide = (id) => /_tide$/.test(String(id || '').replace(/^cash:/, '').split(/[|#+^*~@$&!%]/)[0]);
   const judge = (g) => {
     const o = ui.get(); const v = verdicts && verdicts[g.id];
+    if (isTide(g.id) && o.keepTide) return { salvage: false, why: '🌊 Tidebound เก็บไว้ (ใช้ผนึก / Reforge) · ปิดการเก็บได้ด้านบน' };
     if (!o.byPrice) return { salvage: true, why: v && v.price ? `ตลาด ~${short(v.price)} G` : '' };
     if (/ผูกตัว/.test((v && v.why) || '')) return { salvage: true, why: v.why };
     if (!v || (v.price == null && /ไม่ตอบราคา/.test(v.why || ''))) return o.unknownOk ? { salvage: true, why: 'ตลาดไม่ตอบราคา → ถือว่าไม่มีราคา' } : { salvage: false, why: 'ตลาดไม่ตอบราคา (เก็บไว้ก่อน)' };

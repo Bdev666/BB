@@ -37,16 +37,28 @@ HUB.tradableGear = HUB.tradableGear = function tradableGear(g) {
 };;
 
 // gear pieces that may be salvaged: unlocked, of the chosen grades (default Normal + Magic)
+// Tidebound gear (Nacreon's own edition, ids ending in _tide, T10 and up to T12 by Reforge) counts for Soul Seal power and is what the
+// Reforge builds on: never part of a salvage unless the player turns that protection off
+HUB.isTidebound = (id) => /_tide$/.test(HUB.baseOf(id));
 HUB.salvageable = HUB.salvageable = function salvageable(g, rarities, opt) {
-  const want = new Set(Array.isArray(rarities) && rarities.length ? rarities : ['normal', 'magic']);
-  const ids = g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && !g.adapter.locks.has(x) && want.has(HUB.rarityOf(x))) : [];
+  const want = new Set(Array.isArray(rarities) ? rarities : ['normal', 'magic']); // an empty list = no grade chosen = nothing
+  const keepTide = opt && opt.keepTide != null ? !!opt.keepTide : HUB.store.data.settings.salvageKeepTide !== false;
+  const ids = g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && !g.adapter.locks.has(x) && want.has(HUB.rarityOf(x)) && !(keepTide && HUB.isTidebound(x))) : [];
   return opt && opt.byPrice ? ids.filter((x) => HUB.salvageVerdict(g, x, opt).salvage) : ids;
 };;
 // salvage only what the central market says is worth little: no price, or under the limit, and not a steady seller
 HUB.salvageOpts = HUB.salvageOpts = function salvageOpts(o) {
   const s = HUB.store.data.settings;
-  return { byPrice: o && o.byPrice != null ? !!o.byPrice : s.salvageByPrice !== false, maxPrice: Number((o && o.maxPrice) ?? s.salvageMaxPrice ?? 1000000), keepVol: Number((o && o.keepVol) ?? s.salvageKeepVol ?? 3), unknownOk: o && o.unknownOk != null ? !!o.unknownOk : !!s.salvageUnknownOk };
+  return { byPrice: o && o.byPrice != null ? !!o.byPrice : s.salvageByPrice !== false, maxPrice: Number((o && o.maxPrice) ?? s.salvageMaxPrice ?? 1000000), keepVol: Number((o && o.keepVol) ?? s.salvageKeepVol ?? 3), unknownOk: o && o.unknownOk != null ? !!o.unknownOk : !!s.salvageUnknownOk, keepTide: o && o.keepTide != null ? !!o.keepTide : s.salvageKeepTide !== false };
 };;
+// One account's own salvage set (account.salvage: grades, price limit, steady-seller limit, unknown-price rule, Tidebound rule), else the
+// common one given. Returns { rarities, opt }.
+HUB.salvageSet = function salvageSet(id, rarities, o) {
+  const a = (HUB.account(id) || {}).salvage;
+  if (!a) return { rarities, opt: HUB.salvageOpts(o), own: false };
+  const r = Array.isArray(a.rarities) && a.rarities.length ? a.rarities.filter((x) => ['normal', 'magic', 'rare', 'epic'].includes(x)) : rarities;
+  return { rarities: r.length ? r : rarities, opt: HUB.salvageOpts({ ...o, ...['byPrice', 'maxPrice', 'keepVol', 'unknownOk', 'keepTide'].reduce((t, k) => (a[k] != null ? { ...t, [k]: a[k] } : t), {}) }), own: true };
+};
 HUB.salvageVerdict = HUB.salvageVerdict = function salvageVerdict(g, id, opt) {
   if (g.adapter.bound.has(id)) return { salvage: true, why: 'ผูกตัว ขายในตลาดไม่ได้' };
   const p = g.data.itemPrices.get(id);

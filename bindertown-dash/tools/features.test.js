@@ -8,6 +8,7 @@ HUB.pushState = () => {};
 require(path.join(__dirname, '..', 'src', 'features', 'combat')); // WORLD_ARENAS
 require(path.join(__dirname, '..', 'src', 'features', 'spam'));
 require(path.join(__dirname, '..', 'src', 'features', 'potions'));
+require(path.join(__dirname, '..', 'src', 'features', 'market-listings')); // before the tests stub parts of it
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -199,6 +200,21 @@ t('wiki game data: a wrong-shaped answer is refused, a good one renames / adds i
   assert.strictEqual(names.items.potion, 'โพชั่นทดสอบ'); assert.strictEqual(names.items.zz_new_item, 'ของใหม่'); assert.strictEqual(MOBS.sprout[0], 'elite');
   assert.strictEqual(MOBS.brute[1], 40); assert.deepStrictEqual(MOBS.zz_new_mob, ['boss', 130, '']); assert.ok(got.items >= 1 && got.mobs === 1);
   names.items.potion = saved.item; MOBS.sprout[0] = saved.role; MOBS.brute[1] = saved.lv; delete names.items.zz_new_item; delete MOBS.zz_new_mob; delete names.mobs.zz_new_mob;
+});
+// ---- salvage: Tidebound is kept, each account can have its own set ----
+t('salvage: Tidebound pieces are never salvaged unless allowed; an account\'s own set wins', () => {
+  const keep = { store: HUB.store, account: HUB.account, rarityOf: HUB.rarityOf, baseOf: HUB.baseOf };
+  HUB.baseOf = (id) => String(id).split(/[|#+]/)[0]; HUB.rarityOf = (id) => (/\|rare/.test(id) ? 'rare' : 'normal');
+  HUB.store = { data: { settings: {} }, save() {} };
+  const g = { adapter: { inv: new Map([['sword_t10_tide#a', 1], ['sword_t10#b', 1], ['robe_t9|rare#c', 1]]), locks: new Set() } };
+  assert.deepStrictEqual(HUB.salvageable(g, ['normal', 'rare']).sort(), ['robe_t9|rare#c', 'sword_t10#b']);
+  assert.deepStrictEqual(HUB.salvageable(g, ['normal'], { keepTide: false }).sort(), ['sword_t10#b', 'sword_t10_tide#a']);
+  assert.deepStrictEqual(HUB.salvageable(g, []), []);
+  const accounts = { 1: {}, 2: { salvage: { rarities: ['rare'], maxPrice: 5, keepTide: false } } }; HUB.account = (id) => accounts[id];
+  const common = HUB.salvageSet(1, ['normal'], { maxPrice: 100 }); const own = HUB.salvageSet(2, ['normal'], { maxPrice: 100 });
+  assert.deepStrictEqual([common.own, common.rarities, common.opt.maxPrice, common.opt.keepTide], [false, ['normal'], 100, true]);
+  assert.deepStrictEqual([own.own, own.rarities, own.opt.maxPrice, own.opt.keepTide], [true, ['rare'], 5, false]);
+  Object.assign(HUB, keep);
 });
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {
