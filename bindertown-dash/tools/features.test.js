@@ -163,6 +163,24 @@ t('auto-buy: a bag full of monster parts is emptied to the NPC, then the potions
   Object.assign(HUB, keep);
   assert.deepStrictEqual(calls, ['buy', 'sellEtc', 'buy']);
 });
+// ---- sent to town by the game (after a death / reload): back to the farm map ----
+t('town watch: remembers the farm spot, sends the account back after a death took it to town', () => {
+  require(path.join(__dirname, '..', 'src', 'features', 'farm'));
+  const keep = { mapOf: HUB.mapOf, driverOf: HUB.driverOf, isTown: HUB.isTown, isFieldMap: HUB.isFieldMap };
+  HUB.mapOf = (g) => g.data.stats.map; HUB.driverOf = () => null; HUB.isTown = (m) => m === 'crown_of_tides'; HUB.isFieldMap = (m) => m === 'bellglass_cathedral';
+  HUB.mapName = (m) => m; const logs = [];
+  const g = { status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, lastHitAt: Date.now(), data: { stats: { map: 'bellglass_cathedral', auto: true }, world: { self: { x: 40.4, y: 60.6 } }, log: (...a) => logs.push(a) } };
+  HUB.townWatch(1, g); assert.deepStrictEqual([g.farmSpot.map, g.farmSpot.x, g.farmSpot.y], ['bellglass_cathedral', 40, 61]);
+  g.data.stats.map = 'crown_of_tides'; g.lastDeathAt = Date.now() - 30000; g.townSince = Date.now() - 25000; g.lastHitAt = Date.now() - 40000;
+  g.win.isFocused = () => true; HUB.townWatch(1, g); assert.ok(!g.loopBack, 'the player is at the window: not sent');
+  g.win.isFocused = () => false; g.bossTrip = {}; HUB.townWatch(1, g); assert.ok(!g.loopBack, 'a boss trip drives it: not sent'); g.bossTrip = null;
+  HUB.townWatch(1, g); assert.deepStrictEqual([g.loopBack.map, g.loopBack.x, g.loopBack.why, g.loopBack.done], ['bellglass_cathedral', 40, 'town', false]);
+  // standing in town for no known reason, a short time: leave it alone
+  const h = { status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, farmSpot: { map: 'bellglass_cathedral', x: 1, y: 2, at: Date.now() }, townSince: Date.now() - 60000, data: { stats: { map: 'crown_of_tides' }, world: {}, log: () => {} } };
+  HUB.townWatch(2, h); assert.ok(!h.loopBack);
+  h.townSince = Date.now() - 16 * 60000; HUB.townWatch(2, h); assert.ok(h.loopBack && h.loopBack.why === 'town', 'idle 16 min');
+  Object.assign(HUB, keep);
+});
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {
   const fs = require('fs'); const os = require('os');

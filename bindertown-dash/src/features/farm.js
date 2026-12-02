@@ -177,7 +177,7 @@ async function loopBackCheck(id, g) {
   try {
     if (HUB.mapOf(g) !== L.map) {
       if (L.why === 'boss' && HUB.isTown && HUB.isTown(HUB.mapOf(g))) { const bt = HUB.store.data.bossTowns || (HUB.store.data.bossTowns = {}); if (bt[L.map] !== HUB.mapOf(g)) { bt[L.map] = HUB.mapOf(g); HUB.store.save(); } }
-      HUB.log.info(`acc ${id}: ${L.why === 'boss' ? 'world boss done' : 'death-loop pause over'}, in ${HUB.mapOf(g)} -> back to ${L.map}`);
+      HUB.log.info(`acc ${id}: ${L.why === 'boss' ? 'world boss done' : L.why === 'town' ? 'was in town' : 'death-loop pause over'}, in ${HUB.mapOf(g)} -> back to ${L.map}`);
       const r = await travelTo(id, g, L.map);
       if (!r.ok) { L.done = true; HUB.log.info(`acc ${id}: back to farm: ${r.error}`); return; }
       if (!r.here && !(await arrive(id, g, L.map, 6 * 60000, true))) {
@@ -210,7 +210,7 @@ async function loopBackCheck(id, g) {
     g.autoSeenOffAt = Date.now();
     L.done = true; L.arrived = true;
     HUB.log.info(`acc ${id}: back at the farming spot on ${L.map}${L.why === 'boss' ? ' after the world boss' : ''}, AUTO on`);
-    g.data.log('other', `↩ กลับจุดฟาร์ม${L.why === 'boss' ? 'หลังตีบอสโลก' : 'หลังพักเกิดที่เดิม 10 นาที'} · ${HUB.mapName(L.map)} · เปิด AUTO`);
+    g.data.log('other', `↩ กลับจุดฟาร์ม${L.why === 'boss' ? 'หลังตีบอสโลก' : L.why === 'town' ? 'หลังถูกส่งเข้าเมือง' : 'หลังพักเกิดที่เดิม 10 นาที'} · ${HUB.mapName(L.map)} · เปิด AUTO`);
   } finally { L.busy = false; }
 }
 
@@ -386,12 +386,39 @@ function deathRateCheck(id, g) {
   HUB.log.info(`acc ${id}: ${n} deaths in the last hour on ${map} (~${n * 5000} G in respawns)${better ? ` -> suggest ${better.map} (${better.netHr}/h)` : ''}`);
   HUB.notify(id, 'deathRate', `☠ ตาย ${n} ครั้งใน 1 ชม. ที่ ${HUB.mapName(map)} · ค่าเกิด ~${(n * 5000).toLocaleString('en-US')} G/ชม.${here ? ` (เงินจากมอน ~${Math.round(here.killSilverHr / 1000)}k/ชม.)` : ''}${better ? ` · แมพที่คุ้มกว่า: ${better.name} ~${Math.round(better.netHr / 1000)}k/ชม. (กด 📊 แมพที่เคยฟาร์ม → ไปฟาร์ม)` : ''}`);
 }
+// ---------- sent to town by the game: back to the farm map ----------
+// A log: after a death (or the game reloading the character) the account stood in the town for 5-6 hours, AUTO on and nothing to hit,
+// until the player came back. Remember where it farms (a farm map, AUTO on, hitting) and, when it turns up in a town right after a
+// death / reload, or has stood idle in one for 15 minutes with nobody at the game window, send it back with the way-back routine.
+function townWatch(id, g) {
+  const now = Date.now(); const map = HUB.mapOf(g); const self = (g.data.world && g.data.world.self) || {};
+  if (!map || g.status !== 'online' || g.data.stats.dead) return;
+  if (HUB.isFieldMap(map)) { // remember the spot while it really farms
+    if (g.data.stats.auto && g.lastHitAt && now - g.lastHitAt < 60000 && self.x != null && !g.bossTrip) g.farmSpot = { map, x: Math.round(self.x), y: Math.round(self.y), at: now };
+    g.townSince = 0; return;
+  }
+  if (!HUB.isTown(map)) { g.townSince = 0; return; }
+  if (!g.townSince) g.townSince = now;
+  const sp = g.farmSpot;
+  if (!sp || sp.map === map || now - sp.at > 12 * 3600000) return;
+  if (g.loopBack && !g.loopBack.done) return;
+  if (HUB.driverOf(g) || g.bossTrip || g.travelling || (g.turbo && g.turbo.running) || (g.bounty && g.bounty.on) || (g.finder && g.finder.on)) return; // something else sends it around
+  if (g.win && !g.win.isDestroyed() && g.win.isFocused()) return; // the player is at the game: maybe on purpose
+  const inTown = now - g.townSince;
+  const afterDeath = g.lastDeathAt && now - g.lastDeathAt < 180000; const afterReload = g.inGameAt && now - g.inGameAt < 180000;
+  if (!((afterDeath || afterReload) && inTown >= 20000) && inTown < 15 * 60000) return;
+  g.loopBack = { map: sp.map, x: sp.x, y: sp.y, at: now, done: false, why: 'town' };
+  HUB.log.info(`acc ${id}: in town (${map}) ${Math.round(inTown / 1000)} s after ${afterDeath ? 'a death' : afterReload ? 'a reload' : 'standing idle'} -> back to ${sp.map} at ${sp.x},${sp.y}`);
+  g.data.log('other', `↩ อยู่ในเมืองเอง · กลับไปฟาร์มที่ ${HUB.mapName(sp.map)}`);
+}
+HUB.townWatch = townWatch;
 HUB.farmTick = function farmTick() {
   for (const [id, g] of HUB.games) {
     if (!g.inGame || g.demo) continue;
     farmBucket(g); // closes the minute that just ended
     stuckCheck(id, g).catch(() => {});
     deathRateCheck(id, g);
+    try { townWatch(id, g); } catch (e) { HUB.log.warn(`acc ${id}: town watch: ${e.message}`); }
     loopBackCheck(id, g).catch((e) => HUB.log.warn(`acc ${id}: back to farm: ${e.message}`));
     finderStep(id).catch((e) => HUB.log.warn(`acc ${id}: farm finder: ${e.message}`));
   }
