@@ -9,6 +9,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'combat')); // WORLD_ARENA
 require(path.join(__dirname, '..', 'src', 'features', 'spam'));
 require(path.join(__dirname, '..', 'src', 'features', 'potions'));
 require(path.join(__dirname, '..', 'src', 'features', 'market-listings')); // before the tests stub parts of it
+require(path.join(__dirname, '..', 'src', 'features', 'guard'));
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -230,6 +231,26 @@ t('store: the Telegram token is encrypted on disk, plain in memory, migrated fro
     Store.secretCodec = { enc: () => null, dec: () => { throw new Error('other user'); } }; // another PC: cannot be read
     st = new Store(d); assert.strictEqual(st.data.settings.telegram.token, ''); assert.strictEqual(st.tokenLost, true);
   } finally { Store.secretCodec = null; fs.rmSync(d, { recursive: true, force: true }); }
+});
+// ---- item guard (observation): what would be locked / salvaged ----
+t('guard: boss-grade and unknown valuable pieces would be locked, proven junk salvaged, never the other way round', () => {
+  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty };
+  HUB.baseOf = (id) => String(id).replace(/^cash:/, '').split(/[|#+^*~@$&!%]/)[0];
+  HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : /\|rare/.test(id) ? 'rare' : /\|magic|\|a:/.test(id) ? 'magic' : 'normal');
+  HUB.mwList = () => [{ itemId: 'ring_t6#w' }]; HUB.pretty = (x) => x;
+  HUB.store = { data: { settings: { valuableMinGold: 1000000, salvageMaxPrice: 1000000, salvageKeepVol: 3 } } };
+  const prices = new Map([['sword_t3#cheap', { price: 40, vol7: 0 }], ['sword_t5#rich', { price: 3000000, vol7: 0 }], ['bow_t5#steady', { price: 500, vol7: 9 }]]);
+  const g = { data: { itemPrices: prices } };
+  const A = (id) => HUB.guardRules(g, id).action;
+  assert.strictEqual(A('sword_t3#cheap'), 'salvage'); assert.strictEqual(A('sword_t5#rich'), 'lock'); assert.strictEqual(A('bow_t5#steady'), 'lock', 'steady seller');
+  assert.strictEqual(A('chipped_blade#new'), 'salvage', 'Normal, low Tier, no price');
+  assert.strictEqual(A('robe_t10|a:1:1#x'), 'lock', 'Tier 10'); assert.strictEqual(A('sword_t10_tide#a'), 'lock', 'Tidebound');
+  assert.strictEqual(A('staff_t9|a:1:2#m'), 'lock', 'Magic Tier 9 with no price: kept for the player to decide');
+  assert.strictEqual(A('ring_t6|rare:1#r'), 'lock', 'Rare'); assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('robe_t6^ins_x|a:1:1#i'), 'lock', 'inscribed');
+  assert.strictEqual(A('ring_t6#w'), 'lock', 'on the watch list');
+  const scan = HUB.guardScan({ data: { itemPrices: prices }, adapter: { inv: new Map([['sword_t3#cheap', 1], ['sword_t5#rich', 1], ['potion', 50], ['axe_t4#locked', 1]]), locks: new Set(['axe_t4#locked']) } });
+  assert.deepStrictEqual([scan.gear, scan.locked, scan.lock, scan.salvage], [3, 1, 1, 1]);
+  Object.assign(HUB, keep);
 });
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {

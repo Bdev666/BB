@@ -899,6 +899,7 @@ require('./features/calibration');
 require('./features/spam');
 require('./features/refine');
 require('./features/gamedata');
+require('./features/guard');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1251,7 +1252,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.crowdPlayers !== undefined) s.crowdPlayers = Math.max(1, Math.min(30, Number(patch.crowdPlayers) || 3));
     if (patch.crowdMinutes !== undefined) s.crowdMinutes = Math.max(1, Math.min(30, Number(patch.crowdMinutes) || 2));
@@ -1506,6 +1507,7 @@ function registerIpc() {
     else a.salvage = { rarities: (set.rarities || []).filter((x) => ['normal', 'magic', 'rare', 'epic'].includes(x)), ...(set.maxPrice != null ? { maxPrice: Math.max(0, Number(set.maxPrice) || 0) } : {}), ...(set.keepTide != null ? { keepTide: !!set.keepTide } : {}) };
     HUB.store.save(); HUB.pushState(); return { ok: true };
   });
+  handle('guard-report', async (refresh) => (refresh || !HUB.guardLast ? HUB.guardRun(false) : HUB.guardLast));
   handle('item-sell', () => require('./item-sell')); // NPC base sell prices from the wiki data
   handle('potions', () => HUB.POTIONS.filter((p) => p.shop !== false)); // the ones the shop sells
   handle('item-watch', (name, limit) => {
@@ -1620,6 +1622,8 @@ app.whenReady().then(() => {
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],
     ['health line per account', healthTick, 30 * 60000, 5 * 60000],
+    ['guard: what would be locked / salvaged', () => HUB.guardTick(), 30 * 60000, 3 * 60000],
+    ['guard: morning summary', () => HUB.guardDigest(), 10 * 60000, 5 * 60000],
     ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
     ['game data from the wiki', () => HUB.gameDataTick(), 6 * 3600000, 60000],
     ['Build Lab calibration from history', HUB.calibFromHistory, 60 * 60000, 8000],

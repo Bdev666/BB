@@ -492,7 +492,7 @@ function create(deps) {
   // old files go: self-test reports after 30 days, the monthly combat / stats files after 120 days (the bundle reads the last 2 anyway)
   function prune() {
     const rm = (dir, re, days) => { try { for (const f of fs.readdirSync(dirOf(dir))) { if (!re.test(f)) continue; const p = path.join(dirOf(dir), f); if (Date.now() - fs.statSync(p).mtimeMs > days * 864e5) fs.unlinkSync(p); } } catch { /* none */ } };
-    rm('selftest', /\.json$/, 30); rm('combat', /^combat-.*\.jsonl$/, 120); rm('stats', /^stats-.*\.jsonl$/, 120);
+    rm('guard', /\.jsonl$/, 30); rm('selftest', /\.json$/, 30); rm('combat', /^combat-.*\.jsonl$/, 120); rm('stats', /^stats-.*\.jsonl$/, 120);
   }
   return { prune, runSelfTest, statsTick, statsSummary, farmHistory, calibHistory, count, counters, logProblems, bundle, combatHit, combatCast, combatFlush };
 }
