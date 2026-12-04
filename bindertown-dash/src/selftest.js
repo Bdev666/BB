@@ -482,7 +482,7 @@ function create(deps) {
         const byMob = {}; for (const r of list) if (r.mainMob) (byMob[r.mainMob] || (byMob[r.mainMob] = [])).push(r);
         for (const [m, rs] of Object.entries(byMob)) {
           if (rs.length < 5) continue;
-          const km = med(rs.map((r) => r.calib)); const rn = rs.filter((r) => ver(r.app) >= ver('1.2.2'));
+          const km = med(rs.map((r) => r.calib)); if (!km) continue; const rn = rs.filter((r) => ver(r.app) >= ver('1.2.2'));
           out[`${g.acc}:mob:${m}`] = { ...out[key], k: +km.toFixed(3), d: med(rn.map((r) => r.ratio)) || out[key].d, pack: med(rn.map((r) => r.pack)) || out[key].pack, mob: m, n: rs.length, runs: rs.length };
         }
       }

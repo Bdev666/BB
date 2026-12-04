@@ -21,6 +21,7 @@ const DEFAULTS = {
     guardSalvageAt: 90, guardSalvageTo: 75, guardLockCap: 30, guardSalvageCap: 40,
     guardDigest: true,       // the morning summary of what the item guard WOULD lock / salvage (observation phase: it does neither)
     guardDigestHour: 8,
+    autoResume: true,        // AUTO found off on a farm map with nobody at the game window for 10 min: put back on
     stopNoPotion: false,     // opt-in: AUTO off when the HP potions are gone, can not be bought and the character keeps dying; back on when potions are there
     autoRam: false,          // restart a game page whose memory passes ramLimitMB: off (it costs farming time); pages are restarted only when frozen or cut off
     ramLimitMB: 2500,

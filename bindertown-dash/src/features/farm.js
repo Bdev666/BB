@@ -142,24 +142,47 @@ HUB.mayAct = function mayAct(g, who) {
 };
 HUB.waitNote = function waitNote(g) { const d = HUB.driverOf(g); return d ? `รอ: กำลัง${HUB.DRIVE_TH[d]}` : ''; };
 
-// ---------- AUTO on but nothing hit for 3 minutes: switch AUTO off and on again (at most 4 times an hour) ----------
+// ---------- AUTO not acting: no skill cast and no kill for 3 minutes on a farm map ----------
+// A log (4 Dec): a Mage cast nothing for 14 hours while tiny damage-reflect "hits" kept the old clock (any own hit) fresh, so neither this
+// fix nor the idle alert ever fired. Activity is now what the character really does: a skill / basic attack it sends, or a kill.
+HUB.lastAction = (g) => (g.lastCastAt ? Math.max(g.lastCastAt || 0, g.lastKillAt || 0) : Math.max(g.lastKillAt || 0, g.lastHitAt || 0));
 async function stuckCheck(id, g) {
-  if (!HUB.store.data.settings.stuckFix || !g.inGame || g.demo || g.status !== 'online' || g.alerts.has('death') || g.humanCheck) return;
+  const s = HUB.store.data.settings;
+  if (!s.stuckFix || !g.inGame || g.demo || g.status !== 'online' || g.alerts.has('death') || g.humanCheck || g.data.stats.dead) return;
   const d0 = HUB.driverOf(g); if (d0 && d0 !== 'bounty' && d0 !== 'finder') return; // something is moving it (a bounty / finder standing on its map may be helped)
   if (g.bounty && g.bounty.on && g.bounty.phase === 'travel') return;
-  const now = Date.now(); const last = Math.max(g.lastHitAt || 0, g.inGameAt || 0, g.autoSeenOffAt || 0);
+  const map = HUB.mapOf(g); if (!HUB.isFieldMap || !HUB.isFieldMap(map)) return; // towns, boss rooms, Raid: nothing to fight here
+  const now = Date.now(); const last = Math.max(HUB.lastAction(g), g.inGameAt || 0, g.autoSeenOffAt || 0, g.kickAt || 0);
   if (now - last < 3 * 60000) return;
   const ui = await HUB.liveUi(id);
-  if (!ui.auto || ui.sleeping) { g.autoSeenOffAt = now; return; } // the player switched AUTO off: leave it
+  if (ui.sleeping || g.potionStopped) { g.autoSeenOffAt = now; return; } // the game's sleep screen / the no-potion stop: leave AUTO as it is
+  if (!ui.auto) {
+    // AUTO off: the player's choice while someone is at the game; with nobody at the game window for 10 minutes it is put back on
+    const away = !(g.win && !g.win.isDestroyed() && g.win.isFocused()) && (!g.focusAt || now - g.focusAt > 10 * 60000);
+    if (s.autoResume === false || !away) { g.autoSeenOffAt = now; return; }
+    HUB.log.info(`acc ${id}: AUTO was off on ${map} with nobody at the game window -> AUTO on`);
+    g.data.log('other', '▶ AUTO ปิดอยู่และไม่มีคนอยู่หน้าเกม · เปิด AUTO ให้');
+    await HUB.gameCommand(id, 'auto', {}); g.kickAt = now; HUB.selftest.count(id, 'autoResume');
+    return;
+  }
   g.kicks = (g.kicks || []).filter((t) => now - t < 3600000);
-  if (g.kicks.length >= 4 || (g.kicks.length && now - g.kicks[g.kicks.length - 1] < 4 * 60000)) return;
-  g.kicks.push(now);
-  HUB.log.info(`acc ${id}: AUTO on but no hit for ${Math.round((now - last) / 60000)} min on ${HUB.mapOf(g)} -> AUTO off/on (${g.kicks.length} this hour)`);
-  g.data.log('other', '🔧 AUTO เปิดอยู่แต่ไม่ได้ตี 3 นาที · ปิดแล้วเปิด AUTO ใหม่');
+  if (g.kicks.length >= 4) {
+    // four AUTO off/on in an hour did not bring it back: the page is stuck (the player's rule: reload only when stuck or cut off)
+    if (!g.stuckReloadAt || now - g.stuckReloadAt > 30 * 60000) {
+      g.stuckReloadAt = now; g.kicks = [];
+      HUB.log.info(`acc ${id}: AUTO did nothing after 4 off/on in an hour on ${map} -> reloading the game page`);
+      HUB.notify(id, 'idle', '🔧 AUTO ไม่ทำงานแม้ปิด/เปิดใหม่ 4 ครั้ง · โหลดหน้าเกมใหม่ให้');
+      if (!g.loopBack || g.loopBack.done) g.loopBack = g.farmSpot ? { map: g.farmSpot.map, x: g.farmSpot.x, y: g.farmSpot.y, at: now, done: false, why: 'town' } : g.loopBack; // the way back, wherever the reload puts it
+      try { g.win.webContents.reload(); } catch { /* closed */ }
+    }
+    return;
+  }
+  g.kicks.push(now); g.kickAt = now;
+  HUB.log.info(`acc ${id}: AUTO on but no cast or kill for ${Math.round((now - last) / 60000)} min on ${map} -> AUTO off/on (${g.kicks.length} this hour)`);
+  g.data.log('other', '🔧 AUTO เปิดอยู่แต่ไม่ได้ร่ายสกิล/ฆ่ามอน 3 นาที · ปิดแล้วเปิด AUTO ใหม่');
   HUB.selftest.count(id, 'stuckFix');
   await HUB.gameCommand(id, 'auto', {}); await HUB.sleep(1500);
   if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
-  g.autoSeenOffAt = now; // give it 3 more minutes
 }
 
 // ---------- after a death-loop pause: back to the farming spot, AUTO on (once an hour; a second loop = stay, say so) ----------
@@ -394,7 +417,7 @@ function townWatch(id, g) {
   const now = Date.now(); const map = HUB.mapOf(g); const self = (g.data.world && g.data.world.self) || {};
   if (!map || g.status !== 'online' || g.data.stats.dead) return;
   if (HUB.isFieldMap(map)) { // remember the spot while it really farms
-    if (g.data.stats.auto && g.lastHitAt && now - g.lastHitAt < 60000 && self.x != null && !g.bossTrip) g.farmSpot = { map, x: Math.round(self.x), y: Math.round(self.y), at: now };
+    if (g.data.stats.auto && now - HUB.lastAction(g) < 60000 && self.x != null && !g.bossTrip) g.farmSpot = { map, x: Math.round(self.x), y: Math.round(self.y), at: now };
     g.townSince = 0; return;
   }
   if (!HUB.isTown(map)) { g.townSince = 0; return; }

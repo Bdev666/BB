@@ -59,7 +59,13 @@ HUB.adviseFor = function adviseFor(id, g) {
   // 5) Premium about to end
   if (g.data.premiumUntil && g.data.premiumUntil > now && g.data.premiumUntil - now < 24 * 3600000) add('premium', 1, `Premium หมดในอีก ${Math.ceil((g.data.premiumUntil - now) / 3600000)} ชม.`, 'หมดแล้วเสีย: ซื้อยาจาก HUD, วาร์ปฟรี, เกิดที่เดิมอัตโนมัติ, ขายอัตโนมัติ, EXP/เงิน +25%', 'game');
   // 6) the bag
-  if (Number.isFinite(Number(st.weightPct)) && st.weightPct >= (s.weightFullPct || 90)) add('weight', 1, `กระเป๋าหนัก ${Math.round(st.weightPct)}%`, 'ซื้อยาและเก็บของไม่ได้เมื่อเต็ม: ขายชิ้นส่วนมอน / ย่อย / ลงตลาด', 'game');
+  if (Number.isFinite(Number(st.weightPct)) && st.weightPct >= (s.weightFullPct || 90)) {
+    // what fills it: gear pieces (each weighs 30-100 in the game's table) and what they last sold for
+    const gear = g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#')) : [];
+    const sellable = gear.filter((x) => !g.adapter.bound.has(x) && !g.adapter.locks.has(x));
+    const val = sellable.reduce((t, x) => { const p = g.data.itemPrices.get(x); return t + (p && p.basis === 'last' ? p.price : 0); }, 0);
+    add('weight', 1, `กระเป๋าหนัก ${Math.round(st.weightPct)}%`, `อุปกรณ์ในกระเป๋า ${gear.length} ชิ้น (ล็อก ${gear.filter((x) => g.adapter.locks.has(x)).length}, ขายได้ ${sellable.length}${val ? ` ราคาขายออกล่าสุดรวม ~${fmt(val)} G` : ''}) · เต็มแล้วเกมเก็บของเพิ่มไม่ได้และซื้อยาได้ไม่ครบ: ลงตลาด / ฝากคลัง / ย่อยของไร้ค่า`, 'game');
+  }
   const rich = [];
   for (const [itemId, p] of g.data.itemPrices) if (p && p.basis === 'last' && p.price >= (s.highValueGold || 5000000) && g.adapter.inv && g.adapter.inv.has(itemId) && !g.adapter.bound.has(itemId)) rich.push([itemId, p.price]);
   rich.sort((a, b) => b[1] - a[1]);

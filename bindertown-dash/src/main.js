@@ -302,6 +302,8 @@ function openGame(id, opts = {}) {
       }, limitMs);
       run(code, gesture).then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
     }); }
+  win.on('focus', () => { HUB.rt(id).focusAt = Date.now(); });
+  win.on('blur', () => { HUB.rt(id).focusAt = Date.now(); });
   win.on('closed', () => {
     HUB.games.set(id, { ...blankRuntime(), accId: id }); // accId too: without it a boss fight was logged for "acc undefined"
     updateSleepBlocker();
@@ -398,7 +400,7 @@ function attachWatcher(id, wc) {
       onFrame(id, params.response);
     } else if (method === 'Network.webSocketFrameSent') {
       // only used to time the game's own pings (read-only)
-      if (params.response.opcode === 2) { const o = HUB.rt(id).adapter.outgoing(Buffer.from(params.response.payloadData, 'base64')); if (o && o.cast) HUB.selftest.combatCast(id, o.cast); }
+      if (params.response.opcode === 2) { const o = HUB.rt(id).adapter.outgoing(Buffer.from(params.response.payloadData, 'base64')); if (o && o.cast) { HUB.rt(id).lastCastAt = Date.now(); HUB.selftest.combatCast(id, o.cast); } }
     }
   });
   dbg.on('detach', (_e, reason) => {
@@ -517,7 +519,7 @@ function handleEvents(id, events) {
     switch (ev.type) {
       case 'hit':
       case 'kill':
-        g.lastHitAt = Date.now();
+        g.lastHitAt = Date.now(); if (ev.type === 'kill') g.lastKillAt = Date.now();
         // a real-DPS measurement is running: keep this character's own hits
         if (ev.type === 'refineResult') HUB.refineResult(g, ev);
         if (ev.type === 'hit') { HUB.fightHit(g, ev); HUB.selftest.combatHit(id, ev); HUB.abHit(g, ev); }
@@ -794,8 +796,8 @@ function logChanges() {
     const key = JSON.stringify([h.build, h.ok, h.problems]);
     if (g.loggedHealth !== key && (h.build || !h.ok)) {
       g.loggedHealth = key;
-      if (h.ok) HUB.log.info(`acc ${id}: game build ${h.build || '?'}${h.knownBuild ? '' : ' (not tested yet)'}, data reads fine`);
       if (h.build && !h.knownBuild) HUB.buildCheck(id, g, h.build); // a build this version was not checked against: test once, say the result
+      if (h.ok) HUB.log.info(`acc ${id}: game build ${h.build || '?'}${h.knownBuild ? '' : ' (not tested yet)'}, data reads fine`);
       else if (!g.healthWarnAt || Date.now() - g.healthWarnAt > 30 * 60000) { g.healthWarnAt = Date.now(); HUB.log.warn(`acc ${id}: game build ${h.build || '?'} data problems: ${h.problems.join(' | ')}`); }
     }
   }
@@ -1039,9 +1041,9 @@ function tick() {
     }
     // Auto Play probably stopped: no hits for N minutes (only while connected and alive).
     // Until hits can be read from the game, fall back to "no data at all".
-    const lastActivity = g.lastHitAt || g.lastMsgAt;
+    const lastActivity = HUB.lastAction(g) || g.lastMsgAt;
     if (g.status === 'online' && !g.alerts.has('death') && !HUB.inRaid(g) && lastActivity && now - lastActivity > s.idleMinutes * 60 * 1000) { // not in a Raid room: AUTO there hits nothing
-      HUB.setAlert(id, 'idle', true, g.lastHitAt ? `ไม่ได้ตีเลย ${s.idleMinutes} นาที · Auto Play น่าจะหยุด` : `ไม่มีข้อมูลจากเกม ${s.idleMinutes} นาที · AUTO อาจหยุด`);
+      HUB.setAlert(id, 'idle', true, HUB.lastAction(g) ? `ไม่ได้ร่ายสกิลหรือฆ่ามอนเลย ${s.idleMinutes} นาที · Auto Play น่าจะหยุด` : `ไม่มีข้อมูลจากเกม ${s.idleMinutes} นาที · AUTO อาจหยุด`);
     }
     // Give back RAM: a game page grows ~600-700 MB an hour and stutters, then stops, near 5 GB (a 10-hour log).
     // Reload it past the limit (at most every 30 min, one account at a time), not while it travels, is at a boss
@@ -1259,7 +1261,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.crowdPlayers !== undefined) s.crowdPlayers = Math.max(1, Math.min(30, Number(patch.crowdPlayers) || 3));
     if (patch.crowdMinutes !== undefined) s.crowdMinutes = Math.max(1, Math.min(30, Number(patch.crowdMinutes) || 2));

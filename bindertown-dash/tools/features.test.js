@@ -292,6 +292,27 @@ t('advice: unspent points, rewards, wear levels as the game computes them (plain
   k = keys(mk(115, 'scribe')); assert.ok(k.includes('gear:armor:robe_t12') && k.includes('c2Points'), 'class 2: T12 at 115');
   Object.assign(HUB, keep);
 });
+// ---- AUTO not acting: judged on casts and kills, not on tiny own hits; AUTO off with nobody around comes back on; 4 kicks -> reload ----
+t('stuck AUTO: casts/kills are activity (reflect hits are not), resume when nobody is at the game, reload after 4 tries', async () => {
+  require(path.join(__dirname, '..', 'src', 'features', 'farm'));
+  const keep = { store: HUB.store, driverOf: HUB.driverOf, mapOf: HUB.mapOf, isFieldMap: HUB.isFieldMap, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, sleep: HUB.sleep, selftest: HUB.selftest, notify: HUB.notify, games: HUB.games };
+  HUB.store = { data: { settings: { stuckFix: true } } }; HUB.driverOf = () => null; HUB.mapOf = () => 'gullrock_rookery'; HUB.isFieldMap = () => true; HUB.sleep = async () => {};
+  HUB.selftest = { count() {} }; HUB.notify = () => {}; const cmds = []; let auto = true; let reloaded = 0;
+  HUB.gameCommand = async (id, c) => { cmds.push(c); auto = !auto; return { ok: true }; }; HUB.liveUi = async () => ({ auto, sleeping: false });
+  const now = Date.now();
+  const g = { inGame: true, demo: false, status: 'online', alerts: new Set(), data: { stats: {}, log() {}, world: {} }, lastHitAt: now, lastCastAt: now - 10 * 60000, lastKillAt: now - 10 * 60000, inGameAt: now - 3600000,
+    win: { isDestroyed: () => false, isFocused: () => false, webContents: { reload: () => { reloaded++; } } }, focusAt: now - 3600000 };
+  HUB.games = new Map([[1, g]]);
+  await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20));
+  assert.ok(cmds.length >= 1, 'fresh reflect hits do not hide 10 min without a cast'); assert.strictEqual(auto, true, 'AUTO back on after off/on');
+  // AUTO found off, nobody at the window for an hour: put back on
+  cmds.length = 0; auto = false; g.kickAt = 0; g.kicks = []; await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20)); assert.deepStrictEqual(cmds, ['auto']); assert.strictEqual(auto, true);
+  // somebody at the game: AUTO off is their choice
+  cmds.length = 0; auto = false; g.kickAt = 0; g.autoSeenOffAt = 0; g.win.isFocused = () => true; await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20)); assert.strictEqual(cmds.length, 0);
+  // four kicks this hour already: reload the page
+  g.win.isFocused = () => false; auto = true; g.kickAt = 0; g.autoSeenOffAt = 0; g.kicks = [now - 1e6, now - 9e5, now - 8e5, now - 7e5]; await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20)); assert.strictEqual(reloaded, 1);
+  Object.assign(HUB, keep);
+});
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
 t('store: stats move out of config.json and come back on load', () => {
   const fs = require('fs'); const os = require('os');
