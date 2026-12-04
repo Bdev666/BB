@@ -173,9 +173,9 @@ t('town watch: remembers the farm spot, sends the account back after a death too
   const keep = { mapOf: HUB.mapOf, driverOf: HUB.driverOf, isTown: HUB.isTown, isFieldMap: HUB.isFieldMap };
   HUB.mapOf = (g) => g.data.stats.map; HUB.driverOf = () => null; HUB.isTown = (m) => m === 'crown_of_tides'; HUB.isFieldMap = (m) => m === 'bellglass_cathedral';
   HUB.mapName = (m) => m; const logs = [];
-  const g = { status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, lastHitAt: Date.now(), data: { stats: { map: 'bellglass_cathedral', auto: true }, world: { self: { x: 40.4, y: 60.6 } }, log: (...a) => logs.push(a) } };
+  const g = { status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, lastKillAt: Date.now(), data: { stats: { map: 'bellglass_cathedral', auto: true }, world: { self: { x: 40.4, y: 60.6 } }, log: (...a) => logs.push(a) } };
   HUB.townWatch(1, g); assert.deepStrictEqual([g.farmSpot.map, g.farmSpot.x, g.farmSpot.y], ['bellglass_cathedral', 40, 61]);
-  g.data.stats.map = 'crown_of_tides'; g.lastDeathAt = Date.now() - 30000; g.townSince = Date.now() - 25000; g.lastHitAt = Date.now() - 40000;
+  g.data.stats.map = 'crown_of_tides'; g.lastDeathAt = Date.now() - 30000; g.townSince = Date.now() - 25000; g.lastKillAt = Date.now() - 40000;
   g.win.isFocused = () => true; HUB.townWatch(1, g); assert.ok(!g.loopBack, 'the player is at the window: not sent');
   g.win.isFocused = () => false; g.bossTrip = {}; HUB.townWatch(1, g); assert.ok(!g.loopBack, 'a boss trip drives it: not sent'); g.bossTrip = null;
   HUB.townWatch(1, g); assert.deepStrictEqual([g.loopBack.map, g.loopBack.x, g.loopBack.why, g.loopBack.done], ['bellglass_cathedral', 40, 'town', false]);
