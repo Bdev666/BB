@@ -326,4 +326,45 @@ t('store: stats move out of config.json and come back on load', () => {
   assert.deepStrictEqual(st.data.fights, [{ mob: 'x' }]); assert.deepStrictEqual(st.data.calib, { k: 1 });
   fs.rmSync(d, { recursive: true, force: true });
 });
+// ---- bag full -> bank: what goes in (gear worth keeping, never the guard's junk / potions), the trip and the deposits ----
+t('bank: candidates are unworn gear the guard keeps, highest Tier first; junk, potions and bound pieces stay', async () => {
+  require(path.join(__dirname, '..', 'src', 'features', 'bank'));
+  const keep = { guardRules: HUB.guardRules, baseOf: HUB.baseOf, pretty: HUB.pretty };
+  HUB.baseOf = (x) => String(x).split('#')[0]; HUB.pretty = (x) => x;
+  HUB.guardRules = (g, id) => (id.startsWith('junk') ? { action: 'salvage', tier: 3 } : { action: 'lock', tier: id.startsWith('t12') ? 12 : 10, price: 0 });
+  const inv = new Map([['potion', 50], ['junk_t3#1', 1], ['t10_sword#2', 1], ['t12_robe#3', 1], ['t10_bound#4', 1], ['junk_locked#5', 1]]);
+  const g = { adapter: { inv, locks: new Set(['junk_locked#5']), bound: new Set(['t10_bound#4']) } };
+  assert.deepStrictEqual(HUB.bankCandidates(g).map((x) => x.id), ['t12_robe#3', 't10_sword#2', 'junk_locked#5']);
+  Object.assign(HUB, keep);
+});
+t('bank: next to the keeper it deposits piece by piece until the target weight, then sets the way back', async () => {
+  HUB.baseOf = (x) => String(x).split('#')[0]; HUB.pretty = (x) => x;
+  const keep = { guardRules: HUB.guardRules, sendInput: HUB.sendInput, pageRun: HUB.pageRun, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, sleep: HUB.sleep, isFieldMap: HUB.isFieldMap, mapOf: HUB.mapOf, notify: HUB.notify, inRaid: HUB.inRaid, WORLD_ARENAS: HUB.WORLD_ARENAS, games: HUB.games };
+  HUB.guardRules = () => ({ action: 'lock', tier: 10 }); HUB.sleep = () => Promise.resolve(); HUB.notify = () => {}; HUB.inRaid = () => false; HUB.WORLD_ARENAS = new Set();
+  HUB.isFieldMap = () => true; HUB.mapOf = () => 'gullrock_rookery'; HUB.liveUi = async () => ({ auto: false }); HUB.gameCommand = async () => ({ ok: true });
+  HUB.store.data.settings = { bankTo: 70 };
+  const inv = new Map([['a#1', 1], ['b#2', 1], ['c#3', 1]]);
+  const g = { inGame: true, status: 'online', win: { isDestroyed: () => false }, data: { stats: { weightPct: 100 }, world: { self: { x: 10, y: 20 } }, log() {} }, adapter: { inv, locks: new Set(), bound: new Set(), remoteBankUntil: 0 } };
+  HUB.games = new Map([[1, g]]);
+  HUB.pageRun = async () => ({ id: 'spirit_broker', x: 5, y: 5, me: [5, 6] }); // already next to the keeper
+  const sent = [];
+  HUB.sendInput = async (id, m) => { sent.push(m); if (m.type === 'bankQuery') g.adapter.bank = { vaults: [new Array(98).fill({}), []], at: Date.now() };
+    if (m.type === 'bankItem') { inv.delete(m.itemId); g.data.stats.weightPct -= 15; } return true; };
+  const r = await HUB.bankTrip(1, 'test');
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.deposited, 2, 'stops once the bag is at the target weight (100 -> 85 -> 70)');
+  assert.deepStrictEqual(sent.filter((m) => m.type === 'bankItem').map((m) => [m.vault, m.action]), [[0, 'deposit'], [0, 'deposit']]);
+  assert.strictEqual(g.loopBack, undefined, 'no way back when it never left the spot'); assert.strictEqual(g.bankBusy, null);
+  // a full bank: no trip at all
+  g.adapter.bank = null; HUB.sendInput = async (id, m) => { if (m.type === 'bankQuery') g.adapter.bank = { vaults: [new Array(100).fill({})], at: Date.now() }; return true; };
+  const r2 = await HUB.bankTrip(1, 'test'); assert.strictEqual(r2.full, true);
+  Object.assign(HUB, keep);
+});
+t('adapter: the bank list and the remote bank bag are read', () => {
+  const { BinderTownAdapter } = require(path.join(__dirname, '..', 'src', 'game-adapter'));
+  const a = new BinderTownAdapter(); const out = [];
+  a.server({ type: 'bank', vaults: [[{ id: 'potion', qty: 1 }], []], gold: 5 }, Date.now(), out);
+  assert.strictEqual(a.bank.vaults.length, 2); assert.deepStrictEqual(a.bank.vaults[0][0], { id: 'potion', qty: 1 }); assert.strictEqual(a.bank.gold, 5);
+  a.server({ type: 'pass', state: {}, remoteBankUntil: 123, bought: [], firstTopup: [] }, Date.now(), out);
+  assert.strictEqual(a.remoteBankUntil, 123);
+});
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

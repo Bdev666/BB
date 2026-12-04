@@ -117,8 +117,8 @@ HUB.uiCheck = async function uiCheck(id, g) {
 // Every system that walks, travels or presses AUTO asks mayAct() first. Order: world boss (and the way back
 // from it) > bounty > farm finder / a map chosen in the Dashboard / back after a death > crowded-channel move >
 // AUTO-stuck fix / RAM reload. A higher one pauses the lower ones; equal or lower ones wait.
-const DRIVE_PRIO = { raid: 6, boss: 5, bossReturn: 5, bounty: 4, finder: 3, travel: 3, deathReturn: 3, crowd: 1, stuck: 1, ram: 0 };
-HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', boss: 'ตีบอสโลก', bossReturn: 'กลับจุดฟาร์มหลังบอส', bounty: 'ทำค่าหัว', finder: 'หาที่ฟาร์ม', travel: 'เดินทางไปแมพที่เลือก', deathReturn: 'กลับจุดฟาร์มหลังตาย', crowd: 'ย้าย CH', stuck: 'แก้ AUTO ค้าง', ram: 'คืนแรม' };
+const DRIVE_PRIO = { raid: 6, boss: 5, bossReturn: 5, bounty: 4, finder: 3, travel: 3, deathReturn: 3, bankReturn: 3, bank: 2, crowd: 1, stuck: 1, ram: 0 };
+HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', boss: 'ตีบอสโลก', bossReturn: 'กลับจุดฟาร์มหลังบอส', bounty: 'ทำค่าหัว', finder: 'หาที่ฟาร์ม', travel: 'เดินทางไปแมพที่เลือก', deathReturn: 'กลับจุดฟาร์มหลังตาย', bank: 'ฝากของเข้าคลัง', bankReturn: 'กลับจุดฟาร์มหลังฝากของ', crowd: 'ย้าย CH', stuck: 'แก้ AUTO ค้าง', ram: 'คืนแรม' };
 // A Raid room (the game's new auto queue takes the account there from wherever it farms): AUTO in it only keeps the buffs up, so
 // nothing is hit and nothing should be "fixed" or sent away until the account is out again
 HUB.inRaid = (g) => /^raid_/.test(HUB.mapOf(g));
@@ -126,7 +126,8 @@ HUB.driverOf = function driverOf(g) {
   const now = Date.now(); const list = [];
   if (HUB.inRaid(g)) list.push('raid');
   if (g.bossTrip || HUB.WORLD_ARENAS.has(HUB.mapOf(g))) list.push('boss');
-  if (g.loopBack && !g.loopBack.done) list.push(g.loopBack.why === 'boss' ? 'bossReturn' : 'deathReturn');
+  if (g.loopBack && !g.loopBack.done) list.push(g.loopBack.why === 'boss' ? 'bossReturn' : g.loopBack.why === 'bank' ? 'bankReturn' : 'deathReturn');
+  if (g.bankBusy) list.push('bank');
   if (g.bounty && g.bounty.on) list.push('bounty');
   if (g.finder && g.finder.on) list.push('finder');
   if (g.travelling && now - g.travelling.at < 8 * 60000) list.push('travel');
@@ -202,7 +203,7 @@ async function loopBackCheck(id, g) {
   try {
     if (HUB.mapOf(g) !== L.map) {
       if (L.why === 'boss' && HUB.isTown && HUB.isTown(HUB.mapOf(g))) { const bt = HUB.store.data.bossTowns || (HUB.store.data.bossTowns = {}); if (bt[L.map] !== HUB.mapOf(g)) { bt[L.map] = HUB.mapOf(g); HUB.store.save(); } }
-      HUB.log.info(`acc ${id}: ${L.why === 'boss' ? 'world boss done' : L.why === 'town' ? 'was in town' : 'death-loop pause over'}, in ${HUB.mapOf(g)} -> back to ${L.map}`);
+      HUB.log.info(`acc ${id}: ${L.why === 'boss' ? 'world boss done' : L.why === 'town' ? 'was in town' : L.why === 'bank' ? 'bank trip done' : 'death-loop pause over'}, in ${HUB.mapOf(g)} -> back to ${L.map}`);
       const r = await travelTo(id, g, L.map);
       if (!r.ok) { L.done = true; g.sysReturn = { ok: false, why: `ไปแมพฟาร์มไม่ได้: ${r.error}`, at: Date.now() }; HUB.log.info(`acc ${id}: back to farm: ${r.error}`); return; }
       if (!r.here && !(await arrive(id, g, L.map, 6 * 60000, true))) {
@@ -235,7 +236,7 @@ async function loopBackCheck(id, g) {
     g.autoSeenOffAt = Date.now();
     L.done = true; L.arrived = true; g.sysReturn = { ok: true, why: `กลับถึง ${HUB.mapName(L.map)} แล้ว`, at: Date.now() };
     HUB.log.info(`acc ${id}: back at the farming spot on ${L.map}${L.why === 'boss' ? ' after the world boss' : ''}, AUTO on`);
-    g.data.log('other', `↩ กลับจุดฟาร์ม${L.why === 'boss' ? 'หลังตีบอสโลก' : L.why === 'town' ? 'หลังถูกส่งเข้าเมือง' : 'หลังพักเกิดที่เดิม 10 นาที'} · ${HUB.mapName(L.map)} · เปิด AUTO`);
+    g.data.log('other', `↩ กลับจุดฟาร์ม${L.why === 'boss' ? 'หลังตีบอสโลก' : L.why === 'town' ? 'หลังถูกส่งเข้าเมือง' : L.why === 'bank' ? 'หลังฝากของเข้าคลัง' : 'หลังพักเกิดที่เดิม 10 นาที'} · ${HUB.mapName(L.map)} · เปิด AUTO`);
   } finally { L.busy = false; }
 }
 

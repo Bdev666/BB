@@ -16,7 +16,7 @@ const { DemoFeed } = require('./demo');
 const APP_ICON = HUB.path.join(__dirname, 'assets', 'icon.png');
 const updater = require('./updater');
 HUB.log = require('./logger');
-if (process.env.BD_DEBUG) globalThis.__HUB = HUB; // tests drive the main process through this (never set for players)
+if (process.env.BD_DEBUG) { globalThis.__HUB = HUB; globalThis.__ADAPTER = __m1; } // tests drive the main process through this (never set for players)
 
 const DEFAULT_GAME_URL = 'https://play.bindertowngame.com/';
 let gameUrl = DEFAULT_GAME_URL; // read from settings once at startup
@@ -175,7 +175,7 @@ HUB.notify = function notify(id, kind, text) {
   HUB.telegram.send(s.telegram.token, s.telegram.chatId, `${title}: ${text}`).catch(() => {});
 };
 
-HUB.setAlert = function setAlert(id, key, on, text) {
+HUB.setAlert = function setAlert(id, key, on, text, quiet = false) {
   const g = HUB.rt(id);
   g.alertTexts = g.alertTexts || new Map();
   if (on && text) g.alertTexts.set(key, text); else if (!on) g.alertTexts.delete(key);
@@ -184,7 +184,9 @@ HUB.setAlert = function setAlert(id, key, on, text) {
     if (key !== 'death') HUB.log.info(`acc ${id}: alert on ${key.replace(/:.*/, ':…')}`); // deaths: the respawn lines say them
     g.alertSaid = g.alertSaid || new Map();
     const said = g.alertSaid.get(key);
-    if (!(said && Date.now() - said < 15 * 60000 && /^(weight|weightFull|idle|potion|item)/.test(key))) { g.alertSaid.set(key, Date.now()); HUB.notify(id, key, text); }
+    // quiet: shown on the dashboard, no notification (a low potion that auto-buy refills at once: the buy line says it; a log had
+    // two notifications per refill, every ~1.5 h per account)
+    if (!quiet && !(said && Date.now() - said < 15 * 60000 && /^(weight|weightFull|idle|potion|item)/.test(key))) { g.alertSaid.set(key, Date.now()); HUB.notify(id, key, text); }
   } else if (!on && g.alerts.has(key)) {
     g.alerts.delete(key);
     if (key !== 'death') HUB.log.info(`acc ${id}: alert off ${key.replace(/:.*/, ':…')}`);
@@ -553,7 +555,7 @@ function handleEvents(id, events) {
         if (ev.dead === false && g.deadSince && Date.now() - g.deadSince > 15000) g.deadSince = 0; // up (the revive message was missed)
         break;
       case 'death':
-        g.autoAtDeath = !!g.data.stats.auto;
+        g.autoAtDeath = !!g.data.stats.auto || Date.now() - (g.lastCastAt || 0) < 20000; // casting until the death = it was fighting (the page may show AUTO off already)
         { const n0 = Date.now(); g.deathLog = (g.deathLog || []).filter((t) => n0 - t < 3600000); if (!g.deathLog.length || n0 - g.deathLog[g.deathLog.length - 1] > 1500) g.deathLog.push(n0); }
         if (g.lastDeathAt && Date.now() - g.lastDeathAt < 1500) break; // the same death, second message
         g.lastDeathAt = Date.now(); g.deadSince = g.lastDeathAt;
@@ -571,6 +573,16 @@ function handleEvents(id, events) {
         if (g.respawnTries) HUB.selftest.count(id, 'respawnOk');
         g.respawnClicked = false; g.respawnWhy = false;
         setTimeout(() => HUB.backupRespawn(id, 0), 2500); // a death screen that shows up after the revive gets closed
+        // AUTO was on at the death and is off once up again: back on. A log (3 Dec 22:25): after a respawn the Mage stood still for
+        // 14 hours (4 damage/s, reflect only), AUTO was not running any more and nothing put it back
+        if (g.autoAtDeath && !g.bossTrip) setTimeout(async () => {
+          try {
+            if (!g.inGame || g.status !== 'online' || g.data.stats.dead || !HUB.isFieldMap(HUB.mapOf(g)) || HUB.inRaid(g) || g.bankBusy) return;
+            const ui = await HUB.liveUi(id); if (ui.auto || ui.sleeping || g.potionStopped) return;
+            HUB.log.info(`acc ${id}: AUTO was on at the death and is off after the respawn -> AUTO on`); HUB.selftest.count(id, 'autoAfterRespawn');
+            await HUB.gameCommand(id, 'auto', {}); g.autoSeenOffAt = Date.now();
+          } catch { /* the stuck check catches it within minutes */ }
+        }, 3000);
         if (g.bossTrip && HUB.WORLD_ARENAS.has(HUB.mapOf(g)) && !g.bossWalking) { g.bossWalking = true; setTimeout(() => HUB.walkToBossThenAuto(id, g.bossTrip ? g.bossTrip.kind : '', true).catch(() => {}).finally(() => { g.bossWalking = false; }), 1200); }
         if (g.deadSince) { const ms = Date.now() - g.deadSince; HUB.selftest.count(id, 'revives'); HUB.selftest.count(id, 'deadMs', ms); HUB.log.info(`acc ${id}: up again after ${(ms / 1000).toFixed(1)} s${ev.here ? ' (the game\'s own)' : ''}`); g.deadSince = 0; } // how long it lay dead
         clearTimeout(g.deathAlertTimer);
@@ -907,6 +919,7 @@ require('./features/spam');
 require('./features/refine');
 require('./features/gamedata');
 require('./features/guard');
+require('./features/bank');
 require('./features/health');
 require('./features/advisor');
 
@@ -980,7 +993,10 @@ function tick() {
     HUB.readBelt(id, g);
     const potionIds = new Set(HUB.POTIONS.map((p) => p.id));
     const belt = (g.belt || []).filter((b) => potionIds.has(b));
-    const watch = belt.length ? belt : [...new Set([...(g.adapter.inv ? g.adapter.inv.keys() : [])].map(HUB.baseOf).filter((b) => potionIds.has(b)))];
+    // the hotbar not read yet (the first seconds after a start): no potion alert at all. A log (3 Dec) had low alerts for every bag
+    // potion of every account at each start (cash potions the hotbar never uses), taken back 15 s later when the hotbar was read
+    const beltKnown = !!g.belt || g.demo || (g.inGameAt && now - g.inGameAt > 120000); // a hotbar that can not be read: the bag, as before
+    const watch = !beltKnown ? [] : belt.length ? belt : [...new Set([...(g.adapter.inv ? g.adapter.inv.keys() : [])].map(HUB.baseOf).filter((b) => potionIds.has(b)))];
     // a fixed count, not a forecast: steady whatever the pace (every quality grade counted, like the hotbar)
     const below = Math.max(1, Number((s.autoBuy || {}).below) || 50);
     for (const pid of watch) {
@@ -989,7 +1005,8 @@ function tick() {
       const key = 'potion:' + pid;
       if (qty <= below) {
         low.add(key);
-        if (!g.alerts.has(key)) HUB.setAlert(id, key, true, `${p.name}${belt.includes(pid) ? ' (ช่องลัด)' : ''} เหลือ ${qty} ขวด (ตั้งไว้ซื้อเมื่อเหลือ ${below})`);
+        const willBuy = belt.includes(pid) && (s.autoBuy || {}).on && HUB.isPremium(id, g) && p.shop !== false && !(p.lv && Number(g.data.stats.level) < p.lv);
+        if (!g.alerts.has(key)) HUB.setAlert(id, key, true, `${p.name}${belt.includes(pid) ? ' (ช่องลัด)' : ''} เหลือ ${qty} ขวด (ตั้งไว้ซื้อเมื่อเหลือ ${below})`, willBuy);
         if (belt.includes(pid)) HUB.autoBuyPotion(id, g, p); // buy only what the hotbar really uses
       }
     }
@@ -1261,7 +1278,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'bankTrip', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.crowdPlayers !== undefined) s.crowdPlayers = Math.max(1, Math.min(30, Number(patch.crowdPlayers) || 3));
     if (patch.crowdMinutes !== undefined) s.crowdMinutes = Math.max(1, Math.min(30, Number(patch.crowdMinutes) || 2));
@@ -1271,7 +1288,7 @@ function registerIpc() {
     if (patch.salvageMaxPrice !== undefined) s.salvageMaxPrice = Math.max(0, Number(patch.salvageMaxPrice) || 0);
     if (patch.salvageUnknownOk !== undefined) s.salvageUnknownOk = !!patch.salvageUnknownOk;
     if (patch.guardMode !== undefined && ['observe', 'lock', 'full'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
-    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
+    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400], ['bankAt', 60, 100], ['bankTo', 20, 95]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
     if (patch.salvageKeepTide !== undefined) s.salvageKeepTide = !!patch.salvageKeepTide;
     if (patch.salvageKeepVol !== undefined) s.salvageKeepVol = Math.max(0, Number(patch.salvageKeepVol) || 0);
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
@@ -1631,6 +1648,7 @@ app.whenReady().then(() => {
     ['respawn in place', HUB.autoRespawnTick, 15000],
     ['farm: ledger, stuck AUTO, way back, finder', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],
+    ['bag full: bank trip', HUB.bankTick, 60000, 90000],
     ['crowded channel', HUB.crowdTick, 20000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],

@@ -110,6 +110,10 @@
           <select id="guardMode"><option value="observe">สังเกตการณ์</option><option value="lock">ล็อก</option><option value="full">เต็ม</option></select>
         </div>
         <div class="row">
+          <div><b>🏦 กระเป๋าเต็ม: ฝากอุปกรณ์เข้าคลังอัตโนมัติ</b><p>เปิดไว้เป็นค่าเริ่มต้น: ตอนฟาร์มโดยไม่มีคนอยู่หน้าเกมและกระเป๋าหนักถึง <input type="number" id="bankAt" min="60" max="100" class="w70">% จะวาร์ปเข้าเมือง เดินไปผู้ดูแลคลัง ฝากอุปกรณ์ที่ควรเก็บ (Tier สูง/Epic/Rare/ไม่รู้ราคา/ที่ล็อกไว้) จนกระเป๋าเหลือ <input type="number" id="bankTo" min="20" max="95" class="w70">% แล้วกลับจุดฟาร์มเปิด AUTO · ไม่ขาย ไม่ย่อย ไม่ฝากยา/วัตถุดิบ ไม่ซื้อคลังเพิ่ม · ถ้าเช่ากระเป๋าคลังระยะไกลไว้จะฝากตรงนั้นเลย</p></div>
+          <label class="switch"><input type="checkbox" data-set="bankTrip"><i></i></label>
+        </div>
+        <div class="row">
           <div><b>สรุปของในกระเป๋าตอนเช้า (ระบบกันของมีค่า โหมดสังเกตการณ์)</b><p>ส่งสรุปทุกวันตอน 8 โมงว่าโปรแกรมจะล็อกของชิ้นไหนและย่อยชิ้นไหน เพราะอะไร ตอนนี้ยังไม่ได้ล็อกหรือย่อยอะไรจริง ใช้ดูว่ากฎถูกใจหรือยัง · ดูแบบทันทีได้ที่ปุ่ม สั่งทุกบัญชี &gt; 🛡</p></div>
           <label class="switch"><input type="checkbox" data-set="guardDigest"><i></i></label>
         </div>

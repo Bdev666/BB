@@ -33,6 +33,7 @@ function render(state) {
     $('#weightFullPct').value = s.weightFullPct;
     $('#weightCriticalPct').value = s.weightCriticalPct;
     $('#guardMode').value = s.guardMode || 'observe'; $('#guardSalvageAt').value = s.guardSalvageAt ?? 90; $('#guardSalvageTo').value = s.guardSalvageTo ?? 75;
+    $('#bankAt').value = s.bankAt ?? 95; $('#bankTo').value = s.bankTo ?? 70;
     if (info) $('#gameUrl').value = s.gameUrl || info.defaultGameUrl;
   }
   $('#tg-on').hidden = !s.telegram.connected;
@@ -47,7 +48,7 @@ for (const box of $$('[data-set]')) {
 for (const box of $$('[data-notify]')) {
   box.addEventListener('change', () => dash.invoke('settings', { notify: { [box.dataset.notify]: box.checked } }));
 }
-for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'guardSalvageAt', 'guardSalvageTo']) {
+for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'guardSalvageAt', 'guardSalvageTo', 'bankAt', 'bankTo']) {
   $('#' + id).addEventListener('change', (e) => dash.invoke('settings', { [id]: e.target.value }));
 }
 $('#guardMode').addEventListener('change', (e) => {

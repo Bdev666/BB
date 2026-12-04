@@ -426,6 +426,8 @@ class BinderTownAdapter {
       }
       case 'tradeInvite': out.push({ type: 'info', text: `${e.from} ขอเทรด`, t: at }); break;
       case 'inv': this.inventory(e, at, out); break;
+      // the bank (the town's bank keeper): every vault's rows [{id, qty}] and the Gold in it; 100 slots a vault, no weight (game code)
+      case 'bank': this.bank = { vaults: Array.isArray(e.vaults) ? e.vaults.map((v) => (Array.isArray(v) ? v.map((x) => ({ id: String((x && x.id) || ''), qty: Number(x && x.qty) || 0 })) : [])) : [], gold: Number(e.gold) || 0, at }; out.push({ type: 'bank', t: at }); break;
       case 'autoSold':
         // gone from the bag because it was sold, not used up
         out.push({ type: 'sold', id: String(e.itemId || ''), item: pretty(e.itemId), qty: e.qty || 1, auto: true, t: at });
@@ -473,6 +475,7 @@ class BinderTownAdapter {
       }
       case 'pass': {
         const st = e.state || {};
+        this.remoteBankUntil = Number(e.remoteBankUntil) || 0; // the diamond-shop remote bank bag: the bank opens anywhere until then
         const rows = (defs, prog, done) => defs.map((d) => {
           const p = Math.min(d.goal, Number((prog || {})[d.id]) || 0);
           return { ...d, prog: p, claimed: (done || []).includes(d.id), ready: p >= d.goal && !(done || []).includes(d.id) };

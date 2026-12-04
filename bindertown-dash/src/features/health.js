@@ -32,6 +32,12 @@ HUB.sysHealth = function sysHealth(id, g) {
   // the item guard
   const gm = s.guardMode || 'observe';
   add('กันของมีค่า', gm === 'observe' ? 'idle' : 'ok', `${gm === 'observe' ? 'สังเกตการณ์' : gm === 'lock' ? 'ล็อก' : 'เต็ม'}${g.guardNote ? ' · ' + g.guardNote : ''}`);
+  // bag full -> bank
+  const bk = g.sysBank;
+  if (s.bankTrip === false) add('ฝากของเข้าคลัง', 'off', 'ปิดอยู่');
+  else if (g.bankBusy) add('ฝากของเข้าคลัง', 'ok', 'กำลังฝาก');
+  else if (bk) add('ฝากของเข้าคลัง', bk.ok ? 'ok' : 'warn', `${bk.why} (${ago(bk.at)})`);
+  else add('ฝากของเข้าคลัง', 'idle', `รอกระเป๋าถึง ${s.bankAt ?? 95}%`);
   // who drives the character now
   const d = HUB.driverOf(g); if (d) add('ระบบที่คุมตัวละคร', 'ok', HUB.DRIVE_TH[d] || d);
   return rows;
