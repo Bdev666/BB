@@ -100,7 +100,8 @@ function updateText(u) {
     case 'latest': return `เป็นเวอร์ชันล่าสุดแล้ว (v${u.current})${when}`;
     case 'available': return `มีเวอร์ชันใหม่ v${u.version}${when}`;
     case 'downloading': return `กำลังดาวน์โหลด v${u.version} ${u.percent}%`;
-    case 'ready': return 'กำลังติดตั้งและเปิดใหม่...';
+    case 'ready': return `ดาวน์โหลด v${u.version} แล้ว · กดอัปเดตเพื่อติดตั้ง (เช็คเวอร์ชันล่าสุดอีกรอบก่อนติดตั้ง)`;
+    case 'installing': return 'กำลังติดตั้งและเปิดใหม่...';
     case 'dev': return 'โหมดพัฒนา (ยังไม่ได้ติดตั้ง) ไม่ตรวจอัปเดต';
     case 'error': return `ตรวจไม่สำเร็จ: ${u.error}${when}`;
     default: return `v${u.current}`;

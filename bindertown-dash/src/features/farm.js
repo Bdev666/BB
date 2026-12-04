@@ -117,8 +117,8 @@ HUB.uiCheck = async function uiCheck(id, g) {
 // Every system that walks, travels or presses AUTO asks mayAct() first. Order: world boss (and the way back
 // from it) > bounty > farm finder / a map chosen in the Dashboard / back after a death > crowded-channel move >
 // AUTO-stuck fix / RAM reload. A higher one pauses the lower ones; equal or lower ones wait.
-const DRIVE_PRIO = { raid: 6, boss: 5, bossReturn: 5, bounty: 4, finder: 3, travel: 3, deathReturn: 3, bankReturn: 3, bank: 2, crowd: 1, stuck: 1, ram: 0 };
-HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', boss: 'ตีบอสโลก', bossReturn: 'กลับจุดฟาร์มหลังบอส', bounty: 'ทำค่าหัว', finder: 'หาที่ฟาร์ม', travel: 'เดินทางไปแมพที่เลือก', deathReturn: 'กลับจุดฟาร์มหลังตาย', bank: 'ฝากของเข้าคลัง', bankReturn: 'กลับจุดฟาร์มหลังฝากของ', crowd: 'ย้าย CH', stuck: 'แก้ AUTO ค้าง', ram: 'คืนแรม' };
+const DRIVE_PRIO = { raid: 6, boss: 5, bossReturn: 5, bounty: 4, finder: 3, travel: 3, deathReturn: 3, bankReturn: 3, bank: 2, refine: 2, crowd: 1, stuck: 1, ram: 0 };
+HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', boss: 'ตีบอสโลก', bossReturn: 'กลับจุดฟาร์มหลังบอส', bounty: 'ทำค่าหัว', finder: 'หาที่ฟาร์ม', travel: 'เดินทางไปแมพที่เลือก', deathReturn: 'กลับจุดฟาร์มหลังตาย', bank: 'ฝากของเข้าคลัง', refine: 'ตีบวกที่ช่าง', bankReturn: 'กลับจุดฟาร์มหลังฝากของ', crowd: 'ย้าย CH', stuck: 'แก้ AUTO ค้าง', ram: 'คืนแรม' };
 // A Raid room (the game's new auto queue takes the account there from wherever it farms): AUTO in it only keeps the buffs up, so
 // nothing is hit and nothing should be "fixed" or sent away until the account is out again
 HUB.inRaid = (g) => /^raid_/.test(HUB.mapOf(g));
@@ -128,6 +128,7 @@ HUB.driverOf = function driverOf(g) {
   if (g.bossTrip || HUB.WORLD_ARENAS.has(HUB.mapOf(g))) list.push('boss');
   if (g.loopBack && !g.loopBack.done) list.push(g.loopBack.why === 'boss' ? 'bossReturn' : g.loopBack.why === 'bank' ? 'bankReturn' : 'deathReturn');
   if (g.bankBusy) list.push('bank');
+  if (g.turbo && g.turbo.running) list.push('refine');
   if (g.bounty && g.bounty.on) list.push('bounty');
   if (g.finder && g.finder.on) list.push('finder');
   if (g.travelling && now - g.travelling.at < 8 * 60000) list.push('travel');
@@ -185,7 +186,7 @@ async function stuckCheck(id, g) {
   g.data.log('other', '🔧 AUTO เปิดอยู่แต่ไม่ได้ร่ายสกิล/ฆ่ามอน 3 นาที · ปิดแล้วเปิด AUTO ใหม่');
   HUB.selftest.count(id, 'stuckFix');
   await HUB.gameCommand(id, 'auto', {}); await HUB.sleep(1500);
-  if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+  await HUB.setAuto(id, true);
 }
 
 // ---------- after a death-loop pause: back to the farming spot, AUTO on (once an hour; a second loop = stay, say so) ----------
@@ -214,25 +215,14 @@ async function loopBackCheck(id, g) {
       }
     }
     if (L.x != null) {
-      if ((await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
-      // up to ~3 minutes: the spot can be across a big map from where the warp lands
-      let left = null;
-      for (let i = 0; i < 70; i++) { // eslint-disable-line no-await-in-loop
-        const st = (g.data.world && g.data.world.self) || {};
-        if (st.x == null) { await HUB.sleep(1500); continue; } // eslint-disable-line no-await-in-loop
-        // the map name and the position lag a moment behind a warp: with the old map's position the "distance" was 78 tiles
-        // and the loop ended at once (a log: "walked back ... (78 tiles left)" 3 s after the warp, then AUTO on far from the spot)
-        if (HUB.mapOf(g) !== L.map) { await HUB.sleep(1500); continue; } // eslint-disable-line no-await-in-loop
-        left = Math.hypot(st.x - L.x, st.y - L.y);
-        if (left <= 3) break;
-        await HUB.sendInput(id, { type: 'moveTo', x: L.x, y: L.y }); // eslint-disable-line no-await-in-loop
-        await HUB.sleep(2500); // eslint-disable-line no-await-in-loop
-      }
+      await HUB.setAuto(id, false);
+      // up to ~3 minutes: the spot can be across a big map from where the warp lands (waits while the map name still lags)
+      const { left } = await HUB.walkNear(id, g, { target: { x: L.x, y: L.y }, within: 3, rounds: 70, every: 2500, map: L.map });
       HUB.log.info(`acc ${id}: walked back to ${Math.round(L.x)},${Math.round(L.y)} on ${L.map}${left != null ? ` (${Math.round(left)} tiles left)` : ' (position unknown)'}`);
       // far from the spot after ~3 minutes: one more round later (the walk may have been cut by a fight or a door), then AUTO on wherever it is
-      if (left != null && left > 8 && (L.tries = (L.tries || 0) + 1) < 3) { HUB.log.info(`acc ${id}: still ${Math.round(left)} tiles from the farming spot -> walking on (round ${L.tries + 1}), AUTO fights meanwhile`); if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); return; }
+      if (left != null && left > 8 && (L.tries = (L.tries || 0) + 1) < 3) { HUB.log.info(`acc ${id}: still ${Math.round(left)} tiles from the farming spot -> walking on (round ${L.tries + 1}), AUTO fights meanwhile`); await HUB.setAuto(id, true); return; }
     }
-    if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+    await HUB.setAuto(id, true);
     g.autoSeenOffAt = Date.now();
     L.done = true; L.arrived = true; g.sysReturn = { ok: true, why: `กลับถึง ${HUB.mapName(L.map)} แล้ว`, at: Date.now() };
     HUB.log.info(`acc ${id}: back at the farming spot on ${L.map}${L.why === 'boss' ? ' after the world boss' : ''}, AUTO on`);
@@ -264,7 +254,7 @@ const TRAVEL_JS = (map) => `(async () => { const MAP = ${JSON.stringify(map)}; c
 HUB.travelTo = travelTo; // the bounty travels the same way
 async function travelTo(id, g, map) {
   if (HUB.mapOf(g) === map) return { ok: true, here: true };
-  if ((await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); // the game's travel walks; AUTO would fight on the way
+  await HUB.setAuto(id, false); // the game's travel walks; AUTO would fight on the way
   await HUB.warpGap(g); // right after another warp (the arena exit) the game would refuse or walk instead
   let r; try { r = await g.win.webContents.executeJavaScript(TRAVEL_JS(map), true); } catch (e) { r = { ok: false, why: e.message }; }
   if (!r || !r.ok) return { ok: false, error: `เดินทางไม่ได้ (${(r && r.why) || '?'})` };
@@ -284,7 +274,7 @@ async function arrive(id, g, map, maxMs = 6 * 60000, keepRange = false) {
       g.travelling = null;
       if (keepRange) return true; // the caller walks to its spot and starts AUTO there
       await HUB.setFarmRange(g, 0);
-      if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+      await HUB.setAuto(id, true);
       g.autoSeenOffAt = Date.now();
       return true;
     }
@@ -347,7 +337,7 @@ async function finderStep(id) {
       const r = await travelTo(id, g, c.map);
       if (!r.ok) { HUB.log.info(`acc ${id}: farm finder: ${r.error} -> skip ${c.map}`); f.i++; return; }
       if (!r.here && !(await arrive(id, g, c.map))) { HUB.log.info(`acc ${id}: farm finder: did not reach ${c.map} -> skip`); f.i++; return; }
-      if (r.here) { await HUB.setFarmRange(g, 0); if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); }
+      if (r.here) { await HUB.setFarmRange(g, 0); await HUB.setAuto(id, true); }
       f.phase = 'measure';
       if (f.back) { f.back = false; f.at += Date.now() - f.leftAt; return; } // back after dying in town: keep counting
       f.start = Math.floor(Date.now() / 60000) + 1; f.deaths0 = deaths; f.at = Date.now();
@@ -378,7 +368,7 @@ async function finderStep(id) {
       f.note = `ไปฟาร์มที่ดีสุด ${best.name}`;
       const r = await travelTo(id, g, best.map);
       if (r.ok && !r.here) await arrive(id, g, best.map);
-      else if (r.here) { if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); }
+      else if (r.here) { await HUB.setAuto(id, true); }
       f.on = false;
       f.note = `ดีสุด: ${best.name} ~${Math.round(best.netHr).toLocaleString('en-US')} Silver/ชม.`;
       const top = all.slice(0, 4).map((x, k) => `${k + 1}. ${x.name} ${Math.round(x.netHr / 1000)}k/ชม.`).join(' · ');
@@ -393,7 +383,7 @@ HUB.farmGo = async function farmGo(id, map) {
   if (g.finder && g.finder.on) { g.finder.on = false; g.finder.note = 'หยุด: คุณเลือกแมพเอง'; } // the player's choice wins over the finder
   const r = await travelTo(id, g, map);
   if (!r.ok) return r;
-  if (r.here) { if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); return { ok: true }; }
+  if (r.here) { await HUB.setAuto(id, true); return { ok: true }; }
   arrive(id, g, map).then((ok) => HUB.log.info(`acc ${id}: go farm ${map}: ${ok ? 'arrived, AUTO on' : 'did not arrive'}`)).catch(() => {});
   return { ok: true };
 };
@@ -428,7 +418,7 @@ function townWatch(id, g) {
   const sp = g.farmSpot;
   if (!sp || sp.map === map || now - sp.at > 12 * 3600000) return;
   if (g.loopBack && !g.loopBack.done) return;
-  if (HUB.driverOf(g) || g.bossTrip || g.travelling || (g.turbo && g.turbo.running) || (g.bounty && g.bounty.on) || (g.finder && g.finder.on)) return; // something else sends it around
+  if (HUB.driverOf(g) || g.travelling) return; // something else sends it around
   if (g.win && !g.win.isDestroyed() && g.win.isFocused()) return; // the player is at the game: maybe on purpose
   const inTown = now - g.townSince;
   const afterDeath = g.lastDeathAt && now - g.lastDeathAt < 180000; const afterReload = g.inGameAt && now - g.inGameAt < 180000;

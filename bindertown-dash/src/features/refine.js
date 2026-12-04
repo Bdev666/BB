@@ -19,27 +19,9 @@ HUB.refineStart = async function refineStart(id, o) {
   if (!t.itemId) { g.turbo = null; return { ok: false, error: 'ยังไม่ได้เลือกชิ้น' }; }
   if (t.level >= target) { t.running = false; t.why = `ชิ้นนี้ +${t.level} แล้ว`; t.endedAt = Date.now(); return { ok: true }; }
   // the game refines only at the town's blacksmith: get there first (warp to a town with Premium, walk to the smith, talk to him)
-  const SMITH_JS = `(() => { try { const g = window.__game; const n = (g.npcs() || []).find((x) => x.kind === 'smith' || x.act === 'repair'); const me = g.me(); return n ? { id: n.id, x: n.x, y: n.y, me: [me.x, me.y], map: g.mapId() } : null; } catch (e) { return null; } })()`;
-  const smith = async () => HUB.pageRun(g, SMITH_JS, 'SMITH_JS');
   t.why = 'กำลังไปช่างตีเหล็ก…';
-  let sm = await smith();
-  if (!sm) { // not in a town (no blacksmith here)
-    const town = HUB.townFor ? HUB.townFor(HUB.mapOf(g)) : null;
-    if (town && HUB.isPremium(id, g)) {
-      if ((await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
-      await HUB.warpGap(g); await HUB.sendInput(id, { type: 'warpTo', mapId: town });
-      for (let i = 0; i < 25 && !(sm = await smith()); i++) await HUB.sleep(1000);
-    }
-    if (!sm) { t.running = false; t.why = 'ตีบวกได้ที่ช่างตีเหล็กในเมืองเท่านั้น · ตัวละครไม่ได้อยู่ในเมือง'; t.endedAt = Date.now(); return { ok: false, error: t.why }; }
-  }
-  if ((await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); // AUTO would wander off from the smith
-  for (let i = 0; i < 30; i++) { // walk next to him (up to ~45 s)
-    const now = await smith(); if (!now) break;
-    if (Math.hypot(now.me[0] - now.x, now.me[1] - now.y) <= 2.5) break;
-    await HUB.sendInput(id, { type: 'moveTo', x: now.x + 1, y: now.y });
-    await HUB.sleep(1500);
-  }
-  await HUB.pageRun(g, `(() => { try { window.__game.talk(${JSON.stringify(sm.id)}); return true; } catch (e) { return false; } })()`, 'talk smith');
+  const go = await HUB.goToNpc(id, g, { act: 'repair', kind: 'smith' });
+  if (!go.ok) { t.running = false; t.why = `ตีบวกได้ที่ช่างตีเหล็กในเมืองเท่านั้น · ${go.error}`; t.endedAt = Date.now(); return { ok: false, error: t.why }; }
   await HUB.sleep(700);
   t.why = '';
   HUB.log.info(`acc ${id}: turbo refine start ${t.itemId.split('|')[0]} -> +${target}${t.protect ? ' (protect)' : ''}`);

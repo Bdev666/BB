@@ -24,7 +24,6 @@ HUB.bankCandidates = function bankCandidates(g) {
   return out.sort((a, b) => (b.tier - a.tier) || (b.price - a.price));
 };
 const freeSlots = (bank) => (bank && bank.vaults ? bank.vaults.map((v) => Math.max(0, VAULT_SLOTS - v.length)) : []);
-const BANK_NPC_JS = `(() => { try { const g = window.__game; const n = (g.npcs() || []).find((x) => x.act === 'bank'); const me = g.me(); return n ? { id: n.id, x: n.x, y: n.y, me: [me.x, me.y] } : null; } catch (e) { return null; } })()`;
 
 async function waitBank(g, since, ms = 5000) {
   for (let t = 0; t < ms; t += 250) { if (g.adapter.bank && g.adapter.bank.at >= since) return g.adapter.bank; await HUB.sleep(250); } // eslint-disable-line no-await-in-loop
@@ -62,30 +61,14 @@ HUB.bankTrip = async function bankTrip(id, why = 'auto') {
     // 1) the remote bank bag (or already next to the keeper): try one deposit where it stands
     const firstVault = freeSlots(bank).findIndex((n) => n > 0);
     let here = (g.adapter.remoteBankUntil || 0) > Date.now();
-    const npcHere = await HUB.pageRun(g, BANK_NPC_JS, 'BANK_NPC_JS');
+    const npcHere = await HUB.findNpc(g, { act: 'bank' });
     if (!here && npcHere && Math.hypot(npcHere.me[0] - npcHere.x, npcHere.me[1] - npcHere.y) <= 2.5) here = true;
     if (!here) {
       // 2) to the town's bank keeper: AUTO off, warp to the town (Premium) if this map has none, walk, talk
-      g.bankBusy.phase = 'go';
-      if ((await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
-      moved = true;
-      let npc = npcHere;
-      if (!npc) {
-        const town = HUB.townFor ? HUB.townFor(map0) : null;
-        if (!town || !HUB.isPremium(id, g)) { note = 'ไม่ได้อยู่ในเมืองและวาร์ปเข้าเมืองไม่ได้ (ต้อง Premium)'; return { ok: false, error: note }; }
-        await HUB.warpGap(g); await HUB.sendInput(id, { type: 'warpTo', mapId: town }); g.lastWarpAt = Date.now();
-        for (let i = 0; i < 25 && !(npc = await HUB.pageRun(g, BANK_NPC_JS, 'BANK_NPC_JS')); i++) { if (abort()) break; await HUB.sleep(1000); } // eslint-disable-line no-await-in-loop
-        if (!npc) { note = `ไม่เจอผู้ดูแลคลังใน ${HUB.mapName(HUB.mapOf(g))}`; return { ok: false, error: note }; }
-      }
-      for (let i = 0; i < 30; i++) { // walk next to the keeper (up to ~45 s)
-        if (abort()) { note = 'มีงานที่สำคัญกว่าเข้ามา (บอส/Raid) · หยุดไว้ก่อน'; return { ok: false, error: note }; }
-        const now = await HUB.pageRun(g, BANK_NPC_JS, 'BANK_NPC_JS'); if (!now) break; // eslint-disable-line no-await-in-loop
-        if (Math.hypot(now.me[0] - now.x, now.me[1] - now.y) <= 2.5) { npc = now; break; }
-        await HUB.sendInput(id, { type: 'moveTo', x: now.x + 1, y: now.y }); // eslint-disable-line no-await-in-loop
-        await HUB.sleep(1500); // eslint-disable-line no-await-in-loop
-      }
+      g.bankBusy.phase = 'go'; moved = true;
       const sinceT = Date.now();
-      await HUB.pageRun(g, `(() => { try { window.__game.talk(${JSON.stringify(npc.id)}); return true; } catch (e) { return false; } })()`, 'talk bank');
+      const go = await HUB.goToNpc(id, g, { act: 'bank', stop: abort });
+      if (!go.ok) { note = abort() ? 'มีงานที่สำคัญกว่าเข้ามา (บอส/Raid) · หยุดไว้ก่อน' : go.error; return { ok: false, error: note }; }
       bank = (await waitBank(g, sinceT)) || bank;
     }
     // 3) deposit, a piece at a time like the game's own button, into the vaults with room; stop at the target weight
@@ -116,7 +99,7 @@ HUB.bankTrip = async function bankTrip(id, why = 'auto') {
   } finally {
     // back to where it farmed (the way-back walk of farm.js: warp, walk to the spot, AUTO on)
     if (moved && from && from.map && !HUB.inRaid(g)) g.loopBack = { map: from.map, x: from.x, y: from.y, at: Date.now(), done: false, why: 'bank' };
-    else if (moved && !(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+    else if (moved) await HUB.setAuto(id, true);
     g.bankBusy = null; HUB.pushState();
   }
 };
@@ -130,7 +113,7 @@ HUB.bankTick = function bankTick() {
     if (!g.inGame || g.demo || g.status !== 'online' || g.bankBusy || g.data.stats.dead) continue;
     const w = Number(g.data.stats.weightPct); if (!Number.isFinite(w) || w < (s.bankAt ?? 95)) continue;
     if (!HUB.isFieldMap(HUB.mapOf(g))) continue; // farming, not in a town / boss room / raid
-    if (HUB.driverOf(g) || g.travelling || (g.turbo && g.turbo.running)) continue; // something else runs the character
+    if (HUB.driverOf(g)) continue; // something else runs the character
     if (g.win && !g.win.isDestroyed() && g.win.isFocused()) continue; // the player is at the game: maybe on purpose
     if (g.bankNextAt && now < g.bankNextAt) continue;
     g.bankNextAt = now + 20 * 60000;

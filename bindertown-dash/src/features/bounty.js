@@ -114,7 +114,7 @@ async function bountyStep(id) {
     // set aside for 30 min: no progress for 8 min (e.g. a monster that only comes out at night)
     const fresh = doable.filter((b) => !B.later[b.id] || Date.now() - B.later[b.id] > 30 * 60 * 1000);
     const open = fresh.length ? fresh : [];
-    if (!fresh.length && doable.length) { await bountyFilterOff(id, g); B.phase = 'wait'; B.note = `รอมอนเกิด ${doable.length} ใบ (เช่นมอนกลางคืน) · ลองใหม่ทุก 30 นาที · AUTO ต่อ`; if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); return; }
+    if (!fresh.length && doable.length) { await bountyFilterOff(id, g); B.phase = 'wait'; B.note = `รอมอนเกิด ${doable.length} ใบ (เช่นมอนกลางคืน) · ลองใหม่ทุก 30 นาที · AUTO ต่อ`; await HUB.setAuto(id, true); return; }
     if (!open.length) {
       const hard = list.filter((b) => b.map && !b.claimed && b.prog < b.need && b.hi > lv + 2).length;
       B.on = false; B.phase = 'done';
@@ -122,7 +122,7 @@ async function bountyStep(id) {
       HUB.log.info(`acc ${id}: bounties finished (${B.claimedN || 0} claimed${hard ? `, ${hard} too hard` : ''})`);
       await bountyRestore(g, id);
       HUB.notify(id, 'bounty', `📜 ${B.note} · อยู่ที่ ${HUB.mapName(here)} AUTO ต่อ`);
-      if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+      await HUB.setAuto(id, true);
       return;
     }
     // stay on the current one while it is not finished; else the one on this map; else the easiest
@@ -156,7 +156,7 @@ async function bountyStep(id) {
         looking = false;
         if (m === to) { clearInterval(watch); g.travelling = null;
           // AUTO on the moment it lands; the bounty step then keeps it to the bounty monster
-          await HUB.sleep(800); { const prev = await HUB.setFarmRange(g, 0); if (prev != null && prev !== 0 && g.bounty && g.bounty.prevFarm == null) g.bounty.prevFarm = prev; } if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); g.bountyArrivedAt = Date.now(); HUB.log.info(`acc ${id}: bounty arrived at ${to} (${Math.round((Date.now() - t0) / 1000)} s)`); const kick = (n) => { if (g.bounty && g.bounty.busy && n < 40) { setTimeout(() => kick(n + 1), 500); return; } bountyStep(id).catch(() => {}); }; setTimeout(() => kick(0), 300); } // the step may be busy (another tick): try again shortly
+          await HUB.sleep(800); { const prev = await HUB.setFarmRange(g, 0); if (prev != null && prev !== 0 && g.bounty && g.bounty.prevFarm == null) g.bounty.prevFarm = prev; } await HUB.setAuto(id, true); g.bountyArrivedAt = Date.now(); HUB.log.info(`acc ${id}: bounty arrived at ${to} (${Math.round((Date.now() - t0) / 1000)} s)`); const kick = (n) => { if (g.bounty && g.bounty.busy && n < 40) { setTimeout(() => kick(n + 1), 500); return; } bountyStep(id).catch(() => {}); }; setTimeout(() => kick(0), 300); } // the step may be busy (another tick): try again shortly
       }, 1000);
       return;
     }
@@ -166,10 +166,10 @@ async function bountyStep(id) {
       // AUTO on at once over the whole map (it walks to the monsters itself), then keep it to the bounty monster.
       // (it used to walk to the monster with AUTO off first: up to 20 s more of standing around)
       { const prev = await HUB.setFarmRange(g, 0); if (prev != null && prev !== 0 && B.prevFarm == null) B.prevFarm = prev; } // whole map while on a bounty
-      if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+      await HUB.setAuto(id, true);
       if (HUB.store.data.settings.bountyOnlyTarget !== false) await bountyFilterOn(id, g, cur.map, cur.name); // AUTO hits only the bounty monster
       let spot = await HUB.pageRun(g, MOB_SPOT_JS(type), 'MOB_SPOT_JS');
-      if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); // the settings window can pause it: make sure
+      await HUB.setAuto(id, true); // the settings window can pause it: make sure
       B.phase = 'hunt';
       HUB.log.info(`acc ${id}: bounty hunting ${cur.name} at ${cur.map}${spot && spot.n ? '' : ' (none in sight: AUTO here)'}${g.bountyArrivedAt ? ` · AUTO ${((Date.now() - g.bountyArrivedAt) / 1000).toFixed(1)} s after arriving` : ''}`); g.bountyArrivedAt = 0;
     }

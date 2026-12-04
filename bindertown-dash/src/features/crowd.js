@@ -54,14 +54,9 @@ async function crowdCheck(id, g) {
       HUB.log.info(`acc ${id}: channel did not change (still CH ${now && now.ch})`); return;
     }
     g.crowdFails = 0;
-    if ((await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); // off while walking back (it would fight on the way)
-    for (let i = 0; i < 15; i++) { // eslint-disable-line no-await-in-loop
-      let p = await HUB.pageRun(g, CROWD_JS, 'CROWD_JS'); // eslint-disable-line no-await-in-loop
-      if (!p || Math.hypot(p.x - c.x, p.y - c.y) <= 3) break;
-      await HUB.sendInput(id, { type: 'moveTo', x: c.x, y: c.y }); // eslint-disable-line no-await-in-loop
-      await HUB.sleep(2000); // eslint-disable-line no-await-in-loop
-    }
-    if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+    await HUB.setAuto(id, false); // off while walking back (it would fight on the way)
+    await HUB.walkNear(id, g, { target: { x: c.x, y: c.y }, within: 3, rounds: 15, every: 2000, pos: async () => { const p = await HUB.pageRun(g, CROWD_JS, 'CROWD_JS'); return p ? { x: p.x, y: p.y } : null; } });
+    await HUB.setAuto(id, true);
     HUB.selftest.count(id, 'crowdMoves');
     HUB.notify(id, 'crowd', `👥 คนเยอะ (${c.near} คนในวง) · ย้าย CH ${c.ch} → CH ${best} (${counts[best - 1]} คน) กลับจุดเดิมแล้วเปิด AUTO`);
   } catch (err) { HUB.log.warn(`acc ${id}: crowd move: ${err.message}`); } finally { g.crowdBusy = false; }

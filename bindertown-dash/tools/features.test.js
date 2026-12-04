@@ -13,6 +13,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'guard'));
 require(path.join(__dirname, '..', 'src', 'features', 'health'));
 require(path.join(__dirname, '..', 'src', 'features', 'advisor'));
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
+require(path.join(__dirname, '..', 'src', 'features', 'motion'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
 
@@ -171,7 +172,7 @@ t('auto-buy: a bag full of monster parts is emptied to the NPC, then the potions
 t('town watch: remembers the farm spot, sends the account back after a death took it to town', () => {
   require(path.join(__dirname, '..', 'src', 'features', 'farm'));
   const keep = { mapOf: HUB.mapOf, driverOf: HUB.driverOf, isTown: HUB.isTown, isFieldMap: HUB.isFieldMap };
-  HUB.mapOf = (g) => g.data.stats.map; HUB.driverOf = () => null; HUB.isTown = (m) => m === 'crown_of_tides'; HUB.isFieldMap = (m) => m === 'bellglass_cathedral';
+  HUB.mapOf = (g) => g.data.stats.map; HUB.driverOf = (x) => (x.bossTrip ? 'boss' : null); // the real one: a boss trip drives it HUB.isTown = (m) => m === 'crown_of_tides'; HUB.isFieldMap = (m) => m === 'bellglass_cathedral';
   HUB.mapName = (m) => m; const logs = [];
   const g = { status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, lastKillAt: Date.now(), data: { stats: { map: 'bellglass_cathedral', auto: true }, world: { self: { x: 40.4, y: 60.6 } }, log: (...a) => logs.push(a) } };
   HUB.townWatch(1, g); assert.deepStrictEqual([g.farmSpot.map, g.farmSpot.x, g.farmSpot.y], ['bellglass_cathedral', 40, 61]);

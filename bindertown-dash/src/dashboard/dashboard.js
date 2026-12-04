@@ -846,8 +846,8 @@ function renderNow() {
   renderUpdate(u);
   if (u.current) $('#app-ver').textContent = 'v' + u.current;
   const ub = $('#update-btn');
-  ub.hidden = !['available', 'downloading', 'ready'].includes(u.status);
-  ub.textContent = u.status === 'downloading' ? `กำลังโหลด ${u.percent}%` : u.status === 'ready' ? 'กำลังติดตั้ง…' : `อัปเดต v${u.version}`;
+  ub.hidden = !['available', 'downloading', 'ready', 'installing'].includes(u.status);
+  ub.textContent = u.status === 'downloading' ? `กำลังโหลด ${u.percent}%` : u.status === 'installing' ? 'กำลังติดตั้ง…' : `อัปเดต v${u.version}`;
   $('#k-income').textContent = live.length ? short(sum('incomePerHour')) : '-';
   const online = Math.max(0, ...state.accounts.map((x) => (x.summary && x.summary.online) || 0));
   $('#k-server').textContent = online ? num(online) : '-';
@@ -889,19 +889,20 @@ $('#update-btn').addEventListener('click', () => { updSkip = ''; renderUpdate((s
 let updSkip = (() => { try { return localStorage.getItem('upd-skip') || ''; } catch { return ''; } })();
 function renderUpdate(u) {
   const box = $('#upd');
-  const show = (u.status === 'available' || u.status === 'downloading' || u.status === 'ready') && updSkip !== u.version; // 'later' hides it for that version (it still installs when the app closes)
+  const show = (u.status === 'available' || u.status === 'downloading' || u.status === 'ready' || u.status === 'installing') && updSkip !== u.version; // 'later' hides it for that version (it still installs when the app closes)
   box.hidden = !show;
   if (!show) return;
   $('#upd-cur').textContent = 'v' + (u.current || '');
   $('#upd-new').textContent = 'v' + (u.version || '');
   const notes = (u.notes || '').split(/\n+/).map((x) => x.replace(/^[-*•]\s*/, '').trim()).filter((x) => x && !/^(Co-Authored-By|Claude-Session)/i.test(x) && !/^BinderDash \d/.test(x)).slice(0, 12);
   $('#upd-notes').replaceChildren(...(notes.length ? [el('div', { class: 'upd-sub' }, 'มีอะไรใหม่'), el('ul', {}, ...notes.map((n) => el('li', {}, n)))] : [el('div', { class: 'hint' }, 'ปรับปรุงและแก้ไขข้อผิดพลาด · ดูรายละเอียดบน GitHub')]));
-  const busy = u.status === 'downloading' || u.status === 'ready';
+  const busy = u.status === 'downloading' || u.status === 'installing';
   $('#upd-bar').hidden = !busy;
-  $('#upd-fill').style.width = (u.status === 'ready' ? 100 : u.percent || 0) + '%';
-  $('#upd-status').textContent = u.status === 'downloading' ? `กำลังดาวน์โหลด ${u.percent || 0}%…` : u.status === 'ready' ? 'ดาวน์โหลดเสร็จแล้ว · กดติดตั้ง (โปรแกรมเปิดใหม่ เกมทุกตัวเปิดกลับเองในราว 1 นาที) หรือปล่อยไว้ จะติดตั้งตอนปิดโปรแกรม' : 'อัปเดตแล้วโปรแกรมจะติดตั้งและเปิดใหม่เองในราว 1 นาที · บัญชีที่เปิดอยู่จะเปิดกลับให้';
-  $('#upd-go').disabled = u.status === 'downloading'; $('#upd-later').disabled = u.status === 'downloading';
-  $('#upd-go').textContent = u.status === 'ready' ? '🔄 ติดตั้งเลย' : u.status === 'downloading' ? 'กำลังดาวน์โหลด…' : 'อัปเดตตอนนี้';
+  $('#upd-fill').style.width = (u.status === 'ready' || u.status === 'installing' ? 100 : u.percent || 0) + '%';
+  $('#upd-status').textContent = u.status === 'downloading' ? `กำลังดาวน์โหลด ${u.percent || 0}%…` : u.status === 'ready' ? 'ดาวน์โหลดเสร็จแล้ว · กดติดตั้ง: เช็คอีกครั้งว่ามีเวอร์ชันใหม่กว่าไหม ถ้ามีจะโหลดตัวล่าสุดแทนแล้วติดตั้งทีเดียว (โปรแกรมเปิดใหม่ เกมทุกตัวเปิดกลับเองในราว 1 นาที) · ปล่อยไว้ก็ติดตั้งตอนปิดโปรแกรม' : 'อัปเดตแล้วโปรแกรมจะติดตั้งและเปิดใหม่เองในราว 1 นาที · บัญชีที่เปิดอยู่จะเปิดกลับให้';
+  // clickable while downloading too: the click means "install as soon as the newest one is in" (the program looks once more first)
+  $('#upd-go').disabled = u.status === 'installing'; $('#upd-later').disabled = u.status === 'installing';
+  $('#upd-go').textContent = u.status === 'ready' ? '🔄 ติดตั้งเวอร์ชันล่าสุดเลย' : u.status === 'downloading' ? '⏩ ติดตั้งทันทีที่โหลดเสร็จ' : u.status === 'installing' ? 'กำลังติดตั้ง…' : 'อัปเดตเป็นเวอร์ชันล่าสุด';
   if (u.manualOnly) { $('#upd-status').textContent = 'macOS: กดแล้วจะเปิดหน้าดาวน์โหลด · โหลดไฟล์ .dmg ใหม่ ปิดโปรแกรม แล้วลาก BinderDash ทับของเดิมในโฟลเดอร์ Applications'; $('#upd-go').textContent = 'ดาวน์โหลด .dmg ใหม่'; }
 }
 $('#upd-go').addEventListener('click', () => dash.invoke('update-now'));

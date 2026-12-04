@@ -700,6 +700,7 @@ function handleEvents(id, events) {
 }
 
 require('./features/commands');
+require('./features/motion');
 
 // ---------- auto reconnect ----------
 // The game reconnects ordinary drops by itself. On top of that BinderDash reloads the game
@@ -1027,12 +1028,12 @@ function tick() {
       const dead5 = (g.deathLog || []).filter((t) => now - t < 5 * 60000).length;
       if (hp.length && hpQty === 0 && dead5 >= 6 && !g.potionStopped) {
         g.potionStopped = true;
-        HUB.liveUi(id).then((ui) => (ui.auto ? HUB.gameCommand(id, 'auto', {}) : null)).catch(() => {});
+        HUB.setAuto(id, false).catch(() => {});
         HUB.log.info(`acc ${id}: no HP potion left and ${dead5} deaths in 5 min -> AUTO off until potions are back`);
         HUB.notify(id, 'potion', '🧪 ยา HP หมดและตายซ้ำ · ปิด AUTO ให้แล้ว จะเปิดใหม่เมื่อมียา');
       } else if (g.potionStopped && hpQty > 0) {
         g.potionStopped = false;
-        HUB.liveUi(id).then((ui) => (!ui.auto && !ui.sleeping ? HUB.gameCommand(id, 'auto', {}) : null)).catch(() => {});
+        HUB.setAuto(id, true, { unlessSleeping: true }).catch(() => {});
         HUB.log.info(`acc ${id}: HP potions are back (${hpQty}) -> AUTO on`);
       }
     }
@@ -1550,7 +1551,7 @@ function registerIpc() {
   });
   handle('open-settings', (tab) => openSettings(tab));
   handle('update-check', () => updater.check(true));
-  handle('update-now', () => { const u = updater.state(); if (u.status === 'ready') updater.install(); else if (u.status === 'available') updater.download(); else updater.check(true); });
+  handle('update-now', () => updater.updateNow());
   handle('open-release', () => shell.openExternal('https://github.com/Bdev666/BB/releases/latest'));
   handle('open-hidden', (id) => openGame(id, { hidden: true }));
   handle('app-info', () => ({

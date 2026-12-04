@@ -8,6 +8,11 @@ try { ({ autoUpdater } = require('electron-updater')); } catch { /* dev without 
 
 const state = { manualOnly: process.platform === 'darwin', status: 'idle', version: null, notes: '', percent: 0, error: '', checkedAt: null };
 let onChange = () => {};
+// One click = the newest release, installed. Releases come close together: a version downloaded an hour ago may be old by the time
+// the player clicks, and the old flow installed it anyway (then the next one, and the next). Now every install looks once more first:
+// a newer one is downloaded in its place and installed when it is in. wantInstall = the player clicked "update".
+let readyVersion = null; let wantInstall = false;
+const newer = (a, b) => { const x = String(a || '0').split('.').map(Number); const y = String(b || '0').split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 let beforeInstall = () => {};
 
 const log = require('./logger');
@@ -37,13 +42,16 @@ function askToDownload() { onAvailable({ ...state }); }
 const manualOnly = process.platform === 'darwin';
 function download() {
   if (manualOnly) { require('electron').shell.openExternal('https://github.com/Bdev666/BB/releases/latest'); set({ status: 'manual' }); return; }
-  if (!autoUpdater || state.status === 'downloading' || state.status === 'ready') return;
+  if (!autoUpdater || state.status === 'downloading') return;
+  if (state.status === 'ready' && !newer(state.version, readyVersion)) return; // that one is in already
   set({ status: 'downloading', percent: 0 });
   autoUpdater.downloadUpdate().catch((err) => set({ status: 'error', error: String(err.message || err) }));
 }
 
 function install() {
   if (!autoUpdater || state.status !== 'ready') return;
+  wantInstall = false;
+  set({ status: 'installing' });
   beforeInstall();
   setTimeout(() => autoUpdater.quitAndInstall(true, true), 800); // silent install, run after
 }
@@ -51,11 +59,11 @@ function install() {
 function check(manual = false) {
   if (!autoUpdater) { set({ status: 'error', error: 'ตัวอัปเดตใช้ได้เฉพาะโปรแกรมที่ติดตั้งแล้ว' }); return; }
   if (!app.isPackaged) { set({ status: 'dev', checkedAt: Date.now() }); return; }
-  if (state.status === 'downloading' || state.status === 'ready') return;
-  set({ status: 'checking', error: '' });
+  if (state.status === 'downloading' || state.status === 'installing') return;
+  if (state.status !== 'ready') set({ status: 'checking', error: '' }); // a downloaded one stays shown while it looks for a newer
   autoUpdater.checkForUpdates()
-    .then((r) => { if (!r || !r.updateInfo) set({ status: 'latest', checkedAt: Date.now() }); })
-    .catch((err) => set({ status: 'error', error: String(err.message || err), checkedAt: Date.now() }));
+    .then((r) => { if ((!r || !r.updateInfo) && state.status !== 'ready') set({ status: 'latest', checkedAt: Date.now() }); })
+    .catch((err) => { if (state.status === 'ready') { if (wantInstall) install(); return; } set({ status: 'error', error: String(err.message || err), checkedAt: Date.now() }); });
   state.manual = manual;
 }
 
@@ -67,6 +75,8 @@ function init(opts) {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('update-available', (info) => {
+    // the one already downloaded is still the newest: install it if the player asked, else keep waiting
+    if (readyVersion && state.status === 'ready' && !newer(info.version, readyVersion)) { set({ checkedAt: Date.now() }); if (wantInstall) install(); return; }
     const fresh = info.version !== state.shownVersion;
     set({ status: 'available', version: info.version, notes: notesText(info), checkedAt: Date.now() });
     // the card once per version (it used to open the Dashboard on top of the game every 30 minutes for the same version)
@@ -74,13 +84,25 @@ function init(opts) {
     // fetch it in the background (no restart): the card then only asks "install now?"
     if (!manualOnly) download();
   });
-  autoUpdater.on('update-not-available', () => set({ status: 'latest', checkedAt: Date.now() }));
+  autoUpdater.on('update-not-available', () => { if (state.status === 'ready') { if (wantInstall) install(); return; } set({ status: 'latest', checkedAt: Date.now() }); });
   autoUpdater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));
   // downloaded: wait for the player (a restart takes the games away for about a minute); closing the app installs it too
-  autoUpdater.on('update-downloaded', () => set({ status: 'ready', percent: 100 }));
+  autoUpdater.on('update-downloaded', (info) => {
+    readyVersion = (info && info.version) || state.version;
+    set({ status: 'ready', percent: 100, version: readyVersion });
+    check(false); // a newer release may have come out while this one downloaded: look once more (installs after, if asked)
+  });
   autoUpdater.on('error', (err) => set({ status: 'error', error: String((err && err.message) || err), checkedAt: Date.now() }));
   setTimeout(() => check(false), 10 * 1000);
   setInterval(() => check(false), 30 * 60 * 1000);
 }
 
-module.exports = { init, check, download, install, ask: askToDownload, state: () => ({ ...state }) };
+// the update button: whatever the state, end on the newest version installed
+function updateNow() {
+  if (manualOnly) { download(); return; }
+  wantInstall = true;
+  if (state.status === 'available') download(); // -> downloaded -> one more look -> install
+  else if (state.status !== 'downloading') check(true); // ready: look for a newer first; idle: find it, download, install
+}
+
+module.exports = { init, check, download, install, updateNow, newer, ask: askToDownload, state: () => ({ ...state }) };

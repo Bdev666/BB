@@ -52,7 +52,7 @@ HUB.backupRespawn = function backupRespawn(id, delay = 150) {
     if (g.respawnPausedUntil && Date.now() < g.respawnPausedUntil) return; // death loop pause: let it go to town
     let r = await HUB.pageRun(g, RESPAWN_HERE_JS, 'RESPAWN_HERE_JS');
     if (!r) { g.respawnTries = (g.respawnTries || 0) + 1; if (g.respawnTries < 40) HUB.backupRespawn(id, 300); return; } // page busy: look again, do not give up
-    if (r.stale) { HUB.log.info(`acc ${id}: death screen left over while alive -> closed it`); HUB.selftest.count(id, 'staleDeathScreen'); if (g.autoAtDeath || g.bossTrip) setTimeout(async () => { if (!(await HUB.liveUi(id)).auto) HUB.gameCommand(id, 'auto', {}); }, 800); }
+    if (r.stale) { HUB.log.info(`acc ${id}: death screen left over while alive -> closed it`); HUB.selftest.count(id, 'staleDeathScreen'); if (g.autoAtDeath || g.bossTrip) setTimeout(async () => { await HUB.setAuto(id, true); }, 800); }
     // the server said "died" and no "respawned" yet, but the page does not show it (its death screen comes ~2 s after the death): keep
     // looking. A log (3 Dec) said "up again after 0.3 s" here, then "dead … pressed the respawn-here button after 2.8 s" for the same death
     if (!r.dead && g.deadSince && Date.now() - g.deadSince < 6000) { g.respawnTries = (g.respawnTries || 0) + 1; HUB.backupRespawn(id, 300); return; }

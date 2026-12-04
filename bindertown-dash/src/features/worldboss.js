@@ -42,10 +42,8 @@ HUB.worldBossGo = async function worldBossGo(kind, reason = 'ปุ่ม') {
       // account asks for the arena from where it stands (no Gold spent by itself)
       const town = HUB.townFor(HUB.mapOf(g));
       if (town && HUB.mapOf(g) !== town && HUB.isPremium(o.id, g)) {
-        if ((await HUB.liveUi(o.id)).auto) await HUB.gameCommand(o.id, 'auto', {}); // AUTO off: it would walk off in town
-        await HUB.sendInput(o.id, { type: 'warpTo', mapId: town });
-        for (let i = 0; i < 25 && HUB.mapOf(g) !== town; i++) await HUB.sleep(1000); // eslint-disable-line no-await-in-loop
-        HUB.log.info(`acc ${o.id}: world boss -> ${HUB.mapOf(g) === town ? `warped to ${town} first` : `town warp to ${town} did not show in 25 s, asking for the arena anyway`}`);
+        const w = await HUB.warpToTown(o.id, g); // AUTO off first: it would walk off in town
+        HUB.log.info(`acc ${o.id}: world boss -> ${w.ok ? `warped to ${town} first` : `town warp to ${town} did not show in 25 s, asking for the arena anyway`}`);
       }
     }
     // One ask, then wait for the game's answer (it either moves the account within ~10 s or says why not in a notice). Ask again
@@ -101,10 +99,10 @@ HUB.walkToBossThenAuto = async function walkToBossThenAuto(id, kind, again = fal
   let spot = null;
   if (again) { // got up again: only walk when it woke up out of AUTO's reach (16 tiles) of the boss
     spot = await HUB.pageRun(g, BOSS_SPOT_JS(type), 'BOSS_SPOT_JS');
-    if (!spot || spot.how !== 'boss' || spot.d <= 12) { if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); return; }
+    if (!spot || spot.how !== 'boss' || spot.d <= 12) { await HUB.setAuto(id, true); return; }
     HUB.log.info(`acc ${id}: world boss -> up again ${Math.round(spot.d)} tiles from the boss, walking back`);
   }
-  if ((await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {}); // AUTO off while walking (it would stop to fight on the way)
+  await HUB.setAuto(id, false); // AUTO off while walking (it would stop to fight on the way)
   // in early (before it spawns): wait for the boss to show up, up to ~3 minutes
   for (let i = 0; i < (again ? 3 : 60); i++) {
     spot = await HUB.pageRun(g, BOSS_SPOT_JS(type), 'BOSS_SPOT_JS'); // eslint-disable-line no-await-in-loop
@@ -112,15 +110,13 @@ HUB.walkToBossThenAuto = async function walkToBossThenAuto(id, kind, again = fal
     if (i === 0) HUB.log.info(`acc ${id}: world boss not in sight yet -> waiting for it`);
     await HUB.sleep(3000); // eslint-disable-line no-await-in-loop
   }
-  for (let i = 0; i < 15; i++) { // up to ~30 s
-    spot = await HUB.pageRun(g, BOSS_SPOT_JS(type), 'BOSS_SPOT_JS'); // eslint-disable-line no-await-in-loop
-    if (!spot || spot.none) { await HUB.sleep(2000); continue; } // eslint-disable-line no-await-in-loop
-    if (spot.d <= 5) break;
-    await HUB.sendInput(id, { type: 'moveTo', x: spot.x + (spot.how === 'boss' ? 2 : 0), y: spot.y }); // eslint-disable-line no-await-in-loop
-    await HUB.sleep(2000); // eslint-disable-line no-await-in-loop
-  }
+  // up to ~30 s: the boss moves, so where to go is looked up every step (next to it, not into it)
+  await HUB.walkNear(id, g, { within: 5, rounds: 15, every: 2000, wait: 2000, target: async () => {
+    const s = await HUB.pageRun(g, BOSS_SPOT_JS(type), 'BOSS_SPOT_JS'); if (s && !s.none) spot = s;
+    return !s || s.none ? { none: true } : { x: s.x + (s.how === 'boss' ? 2 : 0), y: s.y, d: s.d };
+  } });
   HUB.log.info(`acc ${id}: world boss -> walked to the ${spot && spot.how ? spot.how : 'arena'}${spot && spot.d != null ? ` (${Math.round(spot.d)} tiles left)` : ''}, AUTO on`);
-  if (!(await HUB.liveUi(id)).auto) await HUB.gameCommand(id, 'auto', {});
+  await HUB.setAuto(id, true);
 };
 // one account's way out of a world boss: leave the arena (when still in it), remember the farm spot, AUTO on again
 async function leaveBoss(id, g, kind, why) {
@@ -129,7 +125,7 @@ async function leaveBoss(id, g, kind, why) {
   HUB.log.info(`acc ${id}: world boss over (${why}) -> ${inArena ? 'left the arena' : 'already out'} (back toward ${g.bossTrip ? g.bossTrip.from : 'town'})`);
   if (g.bossTrip && g.bossTrip.from && !HUB.WORLD_ARENAS.has(g.bossTrip.from)) g.loopBack = { map: g.bossTrip.from, x: g.bossTrip.x, y: g.bossTrip.y, at: Date.now(), done: false, why: 'boss' };
   g.bossTrip = null;
-  setTimeout(async () => { if (!(await HUB.liveUi(id)).auto) HUB.gameCommand(id, 'auto', {}); }, 8000);
+  setTimeout(async () => { await HUB.setAuto(id, true); }, 8000);
 }
 async function worldBossLeave(kind) {
   for (const [id, g] of HUB.openGames()) {
