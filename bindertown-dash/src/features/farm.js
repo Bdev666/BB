@@ -145,7 +145,9 @@ HUB.waitNote = function waitNote(g) { const d = HUB.driverOf(g); return d ? `ร
 // ---------- AUTO not acting: no skill cast and no kill for 3 minutes on a farm map ----------
 // A log (4 Dec): a Mage cast nothing for 14 hours while tiny damage-reflect "hits" kept the old clock (any own hit) fresh, so neither this
 // fix nor the idle alert ever fired. Activity is now what the character really does: a skill / basic attack it sends, or a kill.
-HUB.lastAction = (g) => (g.lastCastAt ? Math.max(g.lastCastAt || 0, g.lastKillAt || 0) : Math.max(g.lastKillAt || 0, g.lastHitAt || 0));
+// own hits are never activity (the reflect damage that hid the 14 hours is an own hit); kills always come from the server, casts while the
+// frame watcher is attached
+HUB.lastAction = (g) => Math.max(g.lastCastAt || 0, g.lastKillAt || 0);
 async function stuckCheck(id, g) {
   const s = HUB.store.data.settings;
   if (!s.stuckFix || !g.inGame || g.demo || g.status !== 'online' || g.alerts.has('death') || g.humanCheck || g.data.stats.dead) return;
