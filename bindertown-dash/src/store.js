@@ -17,9 +17,9 @@ const DEFAULTS = {
     gameUrl: '',             // empty = default server; takes effect after restart
     gpuBoost: true,          // use the graphics card fully (GPU switches at start; takes effect after a restart)
     lowFpsHidden: false,     // off: every game runs at full speed even hidden/minimized (the player's choice: 4 fps made a minimized game sluggish)
-    guardMode: 'observe',    // item guard: 'observe' (report only) | 'lock' (also lock valuables) | 'full' (also salvage proven junk when heavy)
+    guardMode: 'lock',    // item guard: 'observe' (report only) | 'lock' (also lock valuables) | 'full' (also salvage proven junk when heavy)
     guardSalvageAt: 90, guardSalvageTo: 75, guardLockCap: 30, guardSalvageCap: 40,
-    guardDigest: true,       // the morning summary of what the item guard WOULD lock / salvage (observation phase: it does neither)
+    guardDigest: true,       // the morning summary: where each account's gear goes (lock / market / shop / bank / salvage)
     guardDigestHour: 8,
     bankTrip: true,          // bag at bankAt % while farming unattended: put the valuable gear into the bank (town keeper), back to the spot
     bankAt: 95, bankTo: 70,
@@ -109,6 +109,8 @@ class Store {
         if (this.data.settings.highValueGold === 10000000) this.data.settings.highValueGold = 5000000;
         this.data.settings.hv5m = true;
       }
+      // the player's choice (5 Dec): the guard acts now (its new verdicts lock only the special pieces), once for everyone still observing
+      if (!this.data.settings.guardReal1) { if ((this.data.settings.guardMode || 'observe') === 'observe') this.data.settings.guardMode = 'lock'; this.data.settings.guardReal1 = true; }
       // the player's choice (5 Dec): 7 days unattended -> the program comes back after a Windows restart by itself (once, for everyone)
       if (!this.data.settings.unattended7d) { this.data.settings.startWithWindows = true; this.data.settings.unattended7d = true; }
       if (!this.data.settings.valuable1m) {

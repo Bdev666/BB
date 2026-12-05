@@ -497,17 +497,17 @@ async function openAll() {
     el('div', { class: 'quick', id: 'salv-r' }, el('span', { class: 'hint' }, 'เกรดที่จะย่อย: '),
       RARITIES.map(([r, label]) => el('label', { class: 'rpick' }, el('input', { type: 'checkbox', value: r, ...(r === 'normal' || r === 'magic' ? { checked: '' } : {}) }), ` ${label}`))),
     salvUi.node,
-    el('div', { class: 'quick' }, el('button', { title: 'ดูว่าถ้าเปิดระบบกันของมีค่า โปรแกรมจะล็อกอะไรและย่อยอะไร เพราะอะไร (ตอนนี้เป็นโหมดสังเกตการณ์ ไม่ได้ล็อก/ย่อยจริง)', onclick: () => openGuard() }, '🛡 ดูสรุปที่โปรแกรมจะล็อก/ย่อย (สังเกตการณ์)')),
+    el('div', { class: 'quick' }, el('button', { title: 'ของแต่ละชิ้นในกระเป๋าจะไปไหน (ล็อก / ลงตลาด / ขาย NPC / ฝากคลัง / ย่อย) และเพราะอะไร', onclick: () => openGuard() }, '🛡 ของในกระเป๋าจะไปไหน')),
     el('details', { class: 'salv-sets' }, el('summary', {}, '📁 ตั้งชุดย่อยแยกรายบัญชี (แต่ละบัญชีมีเกรด/ราคา/ข้อ Tidebound ของตัวเอง)'), ...setRows),
     el('label', {}, '🧪 ซื้อยา ', sel, qty, el('button', { onclick: () => run('buy', { itemId: sel.value, qty: Number(qty.value) }, 'ซื้อยา') }, 'ซื้อทุกบัญชี')),
     el('p', { class: 'hint' }, 'ซื้อ/ขายจากระยะไกลใช้ได้เฉพาะบัญชี Premium (กฎของเกม)'),
     out,
   ]);
 }
-// the item guard, observation phase: what it WOULD lock and salvage in each account's bag, with the rule behind every piece
+// the item guard: where each gear piece goes (lock / market / NPC shop / bank / salvage), with the rule behind every piece
 async function openGuard() {
   const body = el('div', {}, el('p', { class: 'hint' }, 'กำลังอ่านกระเป๋าและถามราคา…'));
-  openModal('🛡 สรุปที่โปรแกรมจะล็อก / ย่อย (โหมดสังเกตการณ์)', [body]);
+  openModal('🛡 ของในกระเป๋าจะไปไหน', [body]);
   const rep = await dash.invoke('guard-report', true);
   if (!rep || !rep.accounts.length) { body.replaceChildren(el('p', {}, 'ยังไม่มีบัญชีที่เข้าเกมอยู่')); return; }
   const sect = (a, act, title, cls) => {
@@ -516,9 +516,11 @@ async function openGuard() {
       ...list.slice(0, 60).map((x) => el('div', { class: 'gearrow ' + cls }, el('span', { class: 'rar r-' + x.rarity }, x.rarity), el('span', { class: 'nm' }, x.label, el('small', {}, x.why.join(' · '))), el('small', { class: 'pr' }, x.price ? `${short(x.price)} G` : 'ไม่รู้ราคา'))),
       list.length > 60 ? el('small', { class: 'hint' }, `…และอีก ${list.length - 60} ชิ้น`) : null);
   };
-  body.replaceChildren(el('p', { class: 'hint' }, `อ่านเมื่อ ${hhmmss(rep.at)} · ยังไม่ได้ล็อกหรือย่อยอะไรจริง · ส่งสรุปนี้ทาง Telegram ทุกเช้าด้วย (ปิดได้ในตั้งค่า)`),
-    ...rep.accounts.map((a) => el('div', { class: 'acc-guard' }, el('b', {}, a.name), el('small', { class: 'hint' }, ` · ของ ${a.gear} ชิ้น (ล็อกอยู่แล้ว ${a.locked}) · จะล็อก ${a.lock} · จะย่อย ${a.salvage}${a.unknownSalvage ? ` (ไม่มีราคา ${a.unknownSalvage})` : ''} · เก็บ ${a.keep}`),
-      sect(a, 'lock', '🔒 จะล็อก (ของมีค่า/ไม่แน่ใจ)', 'keep'), sect(a, 'salvage', '🔨 จะย่อย (พิสูจน์แล้วว่าไม่มีค่า)', ''), sect(a, 'keep', '📦 เก็บไว้เฉยๆ', 'keep'))));
+  const mode = rep.mode || 'lock';
+  body.replaceChildren(el('p', { class: 'hint' }, `อ่านเมื่อ ${hhmmss(rep.at)} · ${mode === 'observe' ? 'โหมดสังเกตการณ์: ยังไม่ล็อก/ย่อย' : mode === 'lock' ? 'ล็อกของพิเศษให้แล้ว' : 'ล็อกของพิเศษ + ย่อยของไร้ค่าเมื่อกระเป๋าหนัก'} · ขาย/ลงตลาด/ฝาก ทำตอนกระเป๋าเต็ม (ปิดแต่ละอย่างได้ในตั้งค่า)`),
+    ...rep.accounts.map((a) => el('div', { class: 'acc-guard' }, el('b', {}, a.name), el('small', { class: 'hint' }, ` · ของ ${a.gear} ชิ้น (ล็อกอยู่แล้ว ${a.locked}) · 🔒 ${a.lock} · 🏷 ${a.list} · 💸 ${a.sell} · 🏦 ${a.bank} · 🔨 ${a.salvage}`),
+      sect(a, 'lock', '🔒 ล็อกไว้ (ของพิเศษ: Tidebound/ผนึก/ตีบวก/เฝ้าตลาด/Epic ไม่รู้ราคา)', 'keep'), sect(a, 'list', '🏷 ลงตลาด (ราคาตั้งแต่ที่ตั้งไว้)', 'keep'), sect(a, 'sell', '💸 ขายร้าน NPC (ขายจริงต่ำกว่าที่ตั้งไว้)', ''),
+      sect(a, 'bank', '🏦 ฝากคลัง (ราคากลางๆ / ยังไม่มีราคา)', 'keep'), sect(a, 'salvage', '🔨 ย่อย (Normal/Magic Tier ต่ำ ไม่มีราคา)', ''))));
 }
 $('#all-btn').addEventListener('click', openAll);
 

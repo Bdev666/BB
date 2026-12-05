@@ -18,50 +18,29 @@ HUB.bankCandidates = function bankCandidates(g) {
     if (!(qty > 0) || !String(id).includes('#')) continue; // gear pieces only (one slot each)
     if (g.adapter.bound && g.adapter.bound.has && g.adapter.bound.has(id)) continue; // bound to the character: keep at hand
     const v = HUB.guardRules(g, id);
-    if (v.action === 'salvage' && !g.adapter.locks.has(id)) continue; // the guard's junk stays in the bag (its own rules decide)
+    if ((v.action === 'salvage' || v.action === 'sell') && !g.adapter.locks.has(id)) continue; // the shop's / the salvage's, not the bank's
     out.push({ id, qty, label: HUB.pretty(HUB.baseOf(id)), price: v.price || 0, tier: v.tier || 0 });
   }
-  // heaviest kinds first is not known per piece: highest Tier first (the heavy late-game gear), then price
+  // highest Tier first (the heavy late-game gear), then price
   return out.sort((a, b) => (b.tier - a.tier) || (b.price - a.price));
 };
 const freeSlots = (bank) => (bank && bank.vaults ? bank.vaults.map((v) => Math.max(0, VAULT_SLOTS - v.length)) : []);
 
 // ---------- the rest of the bag pipeline (the player's choice for 7 days unattended: sell the cheap, list the dear, bank the rest) ----------
-// Gear the market pays little for (a known price under sellBelow, default 100k) goes to the NPC shop. Checked against the live game
-// (5 Dec): { type: 'sell', itemId, qty } answered by 'sold' { itemId, qty, silver }; next to the town's merchant (act 'sell') it sells,
-// from anywhere else the game says "ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium". Never sold: locked, bound, Tidebound, sealed/inscribed/marked,
-// refined, Epic, on the market watch list, no price at all.
-const MARKS = /[*@^~$&!%]/;
-const special = (g, id) => {
-  const head = String(id).replace(/^cash:/, '').split('#')[0];
-  if (g.adapter.locks.has(id) || (g.adapter.bound && g.adapter.bound.has && g.adapter.bound.has(id))) return true;
-  if (HUB.isTidebound && HUB.isTidebound(id)) return true;
-  if (MARKS.test(head) || /\+\d+/.test(head.split('|')[0])) return true;
-  const base = HUB.baseOf(id);
-  return (HUB.mwList ? HUB.mwList() : []).some((w) => w.itemId === id || (w.itemId && HUB.baseOf(w.itemId) === base));
-};
-const priceOf = (g, id) => { const p = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null; return p && p.price > 0 ? p.price : 0; };
-HUB.sellCandidates = function sellCandidates(g) {
-  const lim = HUB.store.data.settings.sellBelow ?? 100000; if (!(lim > 0)) return [];
-  const out = [];
-  for (const [id, qty] of g.adapter && g.adapter.inv ? g.adapter.inv : []) {
-    if (!(qty > 0) || !String(id).includes('#') || special(g, id) || HUB.rarityOf(id) === 'epic') continue;
-    const price = priceOf(g, id); if (!price || price >= lim) continue;
-    out.push({ id, qty, label: HUB.pretty(HUB.baseOf(id)), price });
-  }
-  return out.sort((a, b) => a.price - b.price);
-};
-// Gear worth listing (a known price at or over listMin, default 1M): on the central market at that price (Premium: 1% tax, 40 slots).
-HUB.listCandidates = function listCandidates(g) {
-  const lim = HUB.store.data.settings.listMin ?? 1000000;
+// Which piece goes where is the item guard's verdict (guard.js): 'sell' = a real sale under sellBelow -> the NPC shop, 'list' = worth
+// listMin or more -> the market. Checked against the live game (5 Dec): { type: 'sell', itemId, qty } answered by 'sold' { itemId, qty,
+// silver }; next to the town's merchant (act 'sell') it sells, from anywhere else the game says "ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium".
+const byVerdict = (g, act) => {
   const out = [];
   for (const [id, qty] of g.adapter && g.adapter.inv ? g.adapter.inv : []) {
     if (!(qty > 0) || !String(id).includes('#') || g.adapter.locks.has(id) || (g.adapter.bound && g.adapter.bound.has && g.adapter.bound.has(id))) continue;
-    const price = priceOf(g, id); if (!price || price < lim) continue;
-    out.push({ id, qty, label: HUB.pretty(HUB.baseOf(id)), price });
+    const v = HUB.guardRules(g, id); if (v.action !== act) continue;
+    out.push({ id, qty, label: HUB.pretty(HUB.baseOf(id)), price: v.price || 0 });
   }
-  return out.sort((a, b) => b.price - a.price);
+  return out;
 };
+HUB.sellCandidates = (g) => byVerdict(g, 'sell').sort((a, b) => a.price - b.price);
+HUB.listCandidates = (g) => byVerdict(g, 'list').sort((a, b) => b.price - a.price);
 // vaults 2-5 cost Gold (game code: 30k + (n-2) x 10k, at most 5 with Gold; more cost diamonds: never bought)
 HUB.vaultPrice = (owned) => { const n = owned + 1; return Number.isInteger(owned) && n >= 2 && n <= 5 ? 30000 + (n - 2) * 10000 : null; };
 const goldOf = (g) => HUB.pageRun(g, '(() => { try { return window.__game.me().silver; } catch (e) { return null; } })()', 'gold');

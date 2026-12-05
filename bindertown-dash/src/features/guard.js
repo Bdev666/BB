@@ -1,39 +1,51 @@
 const HUB = require('../core/hub');
 
-// ---------- guard for unattended farming: LOCK what may be worth something, SALVAGE proven junk when the bag gets heavy ----------
-// Modes (Settings, guardMode): 'observe' = report only (the default), 'lock' = also lock the pieces it would protect (the game then
-// refuses to sell / list / drop them, its own auto-sell included, and so does every salvage of this program), 'full' = also salvage
-// proven junk while the bag weight is at or over guardSalvageAt %, lowest value first, down to guardSalvageTo %. Nothing is done while
-// the player has the game window in front or another system drives the character; each run and each day has a cap.
-// Farming overnight, "no price" must not mean "worthless": an item never sold has no price, and that is what boss drops and new gear
-// look like. Rules (first version, observation only - the report says what the program WOULD do, nothing is locked or salvaged):
-//   protect (would lock): Tidebound / sealed / inscribed / marked pieces, Rare or Epic, Tier 10+, refined, a price at or above the
-//     "valuable" limit, a steady seller, on the market watch list, any Magic+ piece of Tier 8+ with no price at all
-//   would salvage: Normal / Magic pieces of a low Tier (under 8) with no price or a price under the limit that do not sell steadily
-//   everything else: kept as it is
+// ---------- the item guard: one verdict per gear piece, the same one the bag pipeline acts on ----------
+// A log (29 Nov - 5 Dec, observe mode): it "would lock" 48 / 63 / 118 pieces of 98 / 107 / 145 and salvage 0, every night. Its rules
+// locked any Tier 10+ piece and anything that sold often, which is everything these characters pick up, and a locked piece is one the
+// game will not sell or list: the bag could only fill. The verdicts now follow what a piece is worth on the market:
+//   🔒 lock    the pieces to keep for good: Tidebound, sealed / inscribed / marked, refined, on the market watch list, and Epic with no
+//              price at all (a new boss drop looks like that). Locked = the game's own auto-sell and every sale here leave it alone.
+//   🏷 list    worth listMin (1M) or more: the central market at that price (Premium; otherwise it goes to the bank)
+//   💸 sell    a real sale (not just an ask) under sellBelow (100k): the NPC shop for Gold
+//   🏦 bank    everything in between, and what has no price yet
+//   🔨 salvage only Normal / Magic under Tier 8 with no price (the full mode, when the bag is heavy)
+// Prices: `last` = the last real sale, `low` = the cheapest listing. A listing alone can be a troll ask (bow_t12 epic "1,000,000,000",
+// a Rare bell at 103M while the Epic sold at 20M): a sale is the proof, a listing only a ceiling.
 const TIER_JUNK = 8; // under this a Normal / Magic piece is "low"
+HUB.gearValue = function gearValue(g, id) {
+  const p = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
+  if (!p) return { known: false, last: 0, low: 0, vol7: 0 };
+  const last = p.last || (p.basis === 'last' ? p.price : 0) || 0; const low = p.low || (p.basis === 'listed' ? p.price : 0) || 0;
+  return { known: last > 0 || low > 0, last, low, vol7: p.vol7 || 0 };
+};
+// what to ask on the market: the cheapest listing, kept between 70% and 2x the last sale (an undercut war or a troll ask)
+HUB.listPrice = (v) => Math.round(v.last && v.low ? Math.max(v.last * 0.7, Math.min(v.low, v.last * 2)) : v.last || v.low || 0);
 HUB.guardRules = function guardRules(g, id) {
   const s = HUB.store.data.settings;
   const base = HUB.baseOf(id); const head = String(id).replace(/^cash:/, '').split('#')[0];
   const tier = +((/_t(\d+)/.exec(base) || [])[1] || 0);
   const refine = +((/\+(\d+)/.exec(head.split('|')[0]) || [])[1] || 0);
-  const rar = HUB.rarityOf(id); const p = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
-  const known = !!(p && p.price != null && p.price > 0);
+  const rar = HUB.rarityOf(id); const v = HUB.gearValue(g, id);
+  const G = (n) => Math.round(n).toLocaleString('en-US');
   const lockWhy = [];
   if (HUB.isTidebound(id)) lockWhy.push('Tidebound');
   if (/[*@^~$&!%]/.test(head)) lockWhy.push('ผนึก/Inscription/มีเครื่องหมายพิเศษ');
-  if (rar === 'rare' || rar === 'epic') lockWhy.push(`เกรด ${rar === 'epic' ? 'Epic' : 'Rare'}`);
-  if (tier >= 10) lockWhy.push(`Tier ${tier}`);
   if (refine > 0) lockWhy.push(`ตีบวก +${refine}`);
   const watch = (HUB.mwList ? HUB.mwList() : []).some((w) => w.itemId === id || (w.itemId && HUB.baseOf(w.itemId) === base));
   if (watch) lockWhy.push('อยู่ในรายการเฝ้าตลาด');
-  if (known && p.price >= (s.valuableMinGold || 1000000)) lockWhy.push(`ราคาขายล่าสุด ${Math.round(p.price).toLocaleString('en-US')} G`);
-  if (p && p.vol7 >= (s.salvageKeepVol ?? 3) && (s.salvageKeepVol ?? 3) > 0) lockWhy.push(`ขายออกบ่อย ${p.vol7} ชิ้น/7 วัน`);
-  if (!known && rar !== 'normal' && tier >= TIER_JUNK) lockWhy.push('ไม่รู้ราคา (Magic ขึ้นไป Tier 8+) เก็บไว้ให้ตัดสินใจ');
-  if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: known ? p.price : null };
-  if (!known) return { action: 'salvage', why: [`${rar === 'normal' ? 'Normal' : 'Magic'} Tier ${tier || 'ต่ำ'} ไม่มีราคา`], unknown: true, tier, price: null };
-  if (p.price < (s.salvageMaxPrice ?? 1000000)) return { action: 'salvage', why: [`ราคาขายล่าสุดต่ำ ${Math.round(p.price).toLocaleString('en-US')} G`], tier, price: p.price };
-  return { action: 'keep', why: ['ราคาเกินเพดานย่อย'], tier, price: p.price };
+  if (!v.known && rar === 'epic') lockWhy.push('Epic ยังไม่มีราคาตลาด');
+  if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
+  const listMin = s.listMin ?? 1000000; const sellBelow = s.sellBelow ?? 100000;
+  if (v.known) {
+    const price = HUB.listPrice(v);
+    // listed only with a real sale behind it (an ask alone - 200M for a T10 Rare in the log - would sit on the market unsold for 3 days)
+    if (price >= listMin && v.last >= listMin * 0.7) return s.autoList === false ? { action: 'bank', why: [`ราคาตลาด ~${G(price)} G (ปิดการลงตลาดไว้)`], tier, price } : { action: 'list', why: [`ขายจริงล่าสุด ${G(v.last)} G · ตั้งขาย ~${G(price)} G`], tier, price };
+    if (v.last > 0 && v.last < sellBelow && (!v.low || v.low < sellBelow * 3)) return s.autoSell === false ? { action: 'bank', why: [`ขายจริงล่าสุด ${G(v.last)} G (ปิดการขาย NPC ไว้)`], tier, price: v.last } : { action: 'sell', why: [`ขายจริงล่าสุด ${G(v.last)} G${v.low ? ` · ตั้งขายถูกสุด ${G(v.low)} G` : ''}`], tier, price: v.last };
+    return { action: 'bank', why: [v.last ? `ขายจริงล่าสุด ${G(v.last)} G` : `มีแต่ราคาตั้งขาย ${G(v.low)} G (ยังไม่เคยขายออก)`], tier, price: v.last || v.low };
+  }
+  if ((rar === 'normal' || rar === 'magic') && tier < TIER_JUNK) return { action: 'salvage', why: [`${rar === 'normal' ? 'Normal' : 'Magic'} Tier ${tier || 'ต่ำ'} ไม่มีราคา`], unknown: true, tier, price: null };
+  return { action: 'bank', why: ['ยังไม่มีราคาตลาด'], unknown: true, tier, price: null };
 };
 // the gear of one account that is not locked yet, each with its verdict
 HUB.guardScan = function guardScan(g) {
@@ -41,7 +53,7 @@ HUB.guardScan = function guardScan(g) {
   const gear = inv.filter((x) => x.includes('#'));
   const locked = gear.filter((x) => g.adapter.locks.has(x)).length;
   const items = gear.filter((x) => !g.adapter.locks.has(x)).map((x) => ({ id: x, label: `${HUB.pretty(HUB.baseOf(x))}${/\+(\d+)/.exec(String(x).split('#')[0].split('|')[0]) ? ' +' + /\+(\d+)/.exec(String(x).split('#')[0].split('|')[0])[1] : ''}`, rarity: HUB.rarityOf(x), ...HUB.guardRules(g, x) }));
-  const by = { lock: 0, salvage: 0, keep: 0 }; let unknownSalvage = 0; const rules = {};
+  const by = { lock: 0, list: 0, sell: 0, bank: 0, salvage: 0 }; let unknownSalvage = 0; const rules = {};
   for (const it of items) { by[it.action]++; if (it.unknown) unknownSalvage++; if (it.action === 'lock') for (const w of it.why) { const k = w.replace(/[\d,.+]+/g, 'N'); rules[k] = (rules[k] || 0) + 1; } }
   return { gear: gear.length, locked, ...by, unknownSalvage, rules, items };
 };
@@ -102,9 +114,9 @@ HUB.guardRun = async function guardRun(askPrices = true, act = false) {
     let r = HUB.guardScan(g);
     if (act) { try { const done = await guardAct(id, g, r); if (done) { r = HUB.guardScan(g); r.done = done; } } catch (e) { HUB.log.warn(`acc ${id}: guard: ${e.message}`); } }
     out.push({ id, name: g.data.stats.name || (HUB.account(id) || {}).name || String(id), ...r });
-    HUB.log.info(`acc ${id}: guard (observing) gear ${r.gear}, already locked ${r.locked} · would lock ${r.lock}${Object.keys(r.rules).length ? ' (' + Object.entries(r.rules).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${v}`).join(', ') + ')' : ''} · would salvage ${r.salvage} (${r.unknownSalvage} with no price) · keep ${r.keep}`);
+    HUB.log.info(`acc ${id}: guard (${HUB.store.data.settings.guardMode || 'observe'}) gear ${r.gear}, already locked ${r.locked} · lock ${r.lock}${Object.keys(r.rules).length ? ' (' + Object.entries(r.rules).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${v}`).join(', ') + ')' : ''} · list ${r.list} · sell ${r.sell} · bank ${r.bank} · salvage ${r.salvage} (${r.unknownSalvage} with no price)`);
   }
-  HUB.guardLast = { at: Date.now(), accounts: out };
+  HUB.guardLast = { at: Date.now(), mode: HUB.store.data.settings.guardMode || 'observe', accounts: out };
   return HUB.guardLast;
 };
 HUB.guardTick = function guardTick() {
@@ -115,7 +127,7 @@ HUB.guardTick = function guardTick() {
     try {
       const d = new Date(); const day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
       const dir = HUB.path.join(HUB.log.dir(), 'guard'); HUB.fs.mkdirSync(dir, { recursive: true });
-      HUB.fs.appendFileSync(HUB.path.join(dir, `guard-${day}.jsonl`), JSON.stringify({ t: new Date().toISOString(), accounts: rep.accounts.map((a) => ({ acc: a.id, gear: a.gear, locked: a.locked, lock: a.lock, salvage: a.salvage, keep: a.keep, unknownSalvage: a.unknownSalvage, rules: a.rules, sample: a.items.filter((x) => x.action !== 'keep').slice(0, 10).map((x) => [x.label, x.rarity, x.action, x.why[0]]) })) }) + '\n');
+      HUB.fs.appendFileSync(HUB.path.join(dir, `guard-${day}.jsonl`), JSON.stringify({ t: new Date().toISOString(), accounts: rep.accounts.map((a) => ({ acc: a.id, gear: a.gear, locked: a.locked, lock: a.lock, list: a.list, sell: a.sell, bank: a.bank, salvage: a.salvage, unknownSalvage: a.unknownSalvage, rules: a.rules, sample: a.items.filter((x) => x.action !== 'bank').slice(0, 10).map((x) => [x.label, x.rarity, x.action, x.why[0]]) })) }) + '\n');
     } catch { /* numbers only: a failed write changes nothing */ }
   }).finally(() => { HUB.guardBusy = false; });
 };
@@ -131,10 +143,10 @@ HUB.guardDigest = function guardDigest(force = false) {
     const done = (HUB.guardDone || {})[a.id];
     const did = done && (done.locked.length || done.salvaged.length) ? ` · วันนี้ทำแล้ว: ล็อก ${done.locked.length}${done.locked.length ? ' [' + done.locked.slice(0, 3).join(', ') + ']' : ''} ย่อย ${done.salvaged.length}${done.salvaged.length ? ' [' + done.salvaged.slice(0, 3).join(', ') + ']' : ''}` : '';
     const g2 = HUB.games.get(a.id); const adv = g2 && g2.advice && g2.advice.length ? `\n   💡 ${g2.advice.slice(0, 3).map((x) => x.title).join(' · ')}` : '';
-    return `${a.name}${did}: ของ ${a.gear} ชิ้น · จะล็อก ${a.lock}${ex('lock') ? ' [' + ex('lock') + ']' : ''} · จะย่อย ${a.salvage}${a.unknownSalvage ? ` (ไม่มีราคา ${a.unknownSalvage})` : ''}${ex('salvage') ? ' [' + ex('salvage') + ']' : ''} · เก็บ ${a.keep}${adv}`;
+    return `${a.name}${did}: ของ ${a.gear} ชิ้น · 🔒 ล็อก ${a.lock}${ex('lock') ? ' [' + ex('lock') + ']' : ''} · 🏷 ลงตลาด ${a.list}${ex('list') ? ' [' + ex('list') + ']' : ''} · 💸 ขาย NPC ${a.sell} · 🏦 ฝาก ${a.bank} · 🔨 ย่อย ${a.salvage}${adv}`;
   });
   const mode = s.guardMode || 'observe';
-  const text = `🛡 สรุปของในกระเป๋า (${mode === 'observe' ? 'โหมดสังเกตการณ์ ยังไม่ได้ล็อก/ย่อยอะไร' : mode === 'lock' ? 'โหมดล็อก: ล็อกของมีค่าให้แล้ว ยังไม่ย่อย' : 'โหมดเต็ม: ล็อกของมีค่า + ย่อยของไร้ค่าเมื่อกระเป๋าหนัก'})\n${lines.join('\n')}`.slice(0, 1800);
+  const text = `🛡 สรุปของในกระเป๋า (${mode === 'observe' ? 'โหมดสังเกตการณ์: ยังไม่ล็อก/ย่อย' : mode === 'lock' ? 'ล็อกของพิเศษให้แล้ว' : 'ล็อกของพิเศษ + ย่อยของไร้ค่าเมื่อกระเป๋าหนัก'} · ขาย/ลงตลาด/ฝาก ทำตอนกระเป๋าเต็ม)\n${lines.join('\n')}`.slice(0, 1800);
   if (HUB.guardDone) for (const k of Object.keys(HUB.guardDone)) if (k !== 'day') HUB.guardDone[k] = { locked: [], salvaged: [] }; // the next summary counts from here
   HUB.notify(null, 'guard', text);
   return text;
