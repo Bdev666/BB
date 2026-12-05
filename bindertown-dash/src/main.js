@@ -173,6 +173,7 @@ HUB.notify = function notify(id, kind, text) {
     n.on('click', () => (id == null ? createDashboard() : showGame(id)));
     n.show();
   }
+  if (HUB.tgMuteUntil && Date.now() < HUB.tgMuteUntil) return; // /mute from the phone: Windows notices only for a while
   HUB.telegram.send(s.telegram.token, s.telegram.chatId, `${title}: ${text}`).catch(() => {});
 };
 
@@ -501,6 +502,7 @@ function closeGame(id) {
   const g = HUB.rt(id);
   if (g.win && !g.win.isDestroyed()) g.win.destroy();
 }
+HUB.restartApp = () => { HUB.store.data.reopenAfterUpdate = HUB.openGames().map(([id]) => id); HUB.store.save(); quitting = true; app.relaunch(); app.exit(0); }; // /restart: the open accounts come back
 HUB.openGameWin = (id, opts) => openGame(id, opts); HUB.closeGameWin = (id) => closeGame(id); HUB.updater = updater; // for the Telegram remote
 HUB.openGames = function openGames() {
   return [...HUB.games.entries()].filter(([, g]) => g.win && !g.win.isDestroyed());
@@ -1209,7 +1211,8 @@ function registerIpc() {
   handle('toggle-all', () => toggleAllGames());
   // the Dashboard's sleep view: hide the game windows that are showing (they keep playing; a hidden window
   // draws nothing, so the PC runs cooler and the other games smoother), show them again on the way out
-  handle('sleep-mode', (on) => {
+  handle('sleep-mode', (on) => ipcSleep(on)); HUB.sleepView = (on) => ipcSleep(on); // the Telegram /windows too
+  function ipcSleep(on) {
     sleepMode = !!on;
     if (sleepMode) {
       sleepShown = [];
@@ -1222,7 +1225,7 @@ function registerIpc() {
     }
     HUB.pushState();
     return { ok: true };
-  });
+  }
   handle('hide', (id) => hideGame(id));
   handle('close', (id) => closeGame(id));
   handle('add', () => {
@@ -1257,7 +1260,8 @@ function registerIpc() {
     await session.fromPartition(`persist:acc-${id}`).clearStorageData().catch(() => {});
     HUB.pushState();
   });
-  handle('settings', (patch) => {
+  // every settings change goes through here (the settings page, the Telegram /set)
+  HUB.applySettings = (patch) => {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
@@ -1294,7 +1298,8 @@ function registerIpc() {
     HUB.store.save();
     HUB.syncRemote();
     HUB.pushState();
-  });
+  };
+  handle('settings', (patch) => HUB.applySettings(patch));
   // step 1: which bot is this KEY (the settings page then says "send @name a message now")
   handle('telegram-bot', async (token) => {
     token = String(token || '').trim();
@@ -1427,7 +1432,7 @@ function registerIpc() {
     }
     return out;
   });
-  handle('mw-add', (o) => {
+  HUB.mwAdd = (o) => {
     const base = String(o.id || '').split(/[|#]/)[0]; if (!base) return { ok: false };
     const grade = HUB.GRADE_SUFFIX[o.grade] != null ? o.grade : 'normal';
     const itemId = base + (o.gear === false ? '' : HUB.GRADE_SUFFIX[grade]);
@@ -1436,13 +1441,16 @@ function registerIpc() {
     if (watch.length >= 40) return { ok: false, error: 'ติดตามได้สูงสุด 40 รายการ' };
     watch.push({ itemId, base, grade, name: (o.name || base) + (grade !== 'normal' && o.gear !== false ? ` (${grade[0].toUpperCase() + grade.slice(1)})` : ''), key: '', at: 0, below: 0, above: 0 });
     HUB.store.save(); return { ok: true };
-  });
-  handle('mw-remove', (itemId) => { const w = HUB.mwList(); const i = w.findIndex((x) => x.itemId === itemId); if (i >= 0) { const k = w[i].key; w.splice(i, 1); if (k) { delete HUB.mwHist()[k]; HUB.marketLive.delete(k); } HUB.store.save(); } return true; });
-  handle('mw-set', (itemId, patch) => { const w = HUB.mwList().find((x) => x.itemId === itemId); if (w) { if (patch.below !== undefined) { w.below = Math.max(0, Number(patch.below) || 0); w.belowSent = false; } if (patch.above !== undefined) { w.above = Math.max(0, Number(patch.above) || 0); w.aboveSent = false; } HUB.store.save(); } return true; });
+  };
+  handle('mw-add', (...a) => HUB.mwAdd(...a));
+  HUB.mwRemove = (itemId) => { const w = HUB.mwList(); const i = w.findIndex((x) => x.itemId === itemId); if (i >= 0) { const k = w[i].key; w.splice(i, 1); if (k) { delete HUB.mwHist()[k]; HUB.marketLive.delete(k); } HUB.store.save(); } return true; };
+  handle('mw-remove', (...a) => HUB.mwRemove(...a));
+  HUB.mwSet = (itemId, patch) => { const w = HUB.mwList().find((x) => x.itemId === itemId); if (w) { if (patch.below !== undefined) { w.below = Math.max(0, Number(patch.below) || 0); w.belowSent = false; } if (patch.above !== undefined) { w.above = Math.max(0, Number(patch.above) || 0); w.aboveSent = false; } HUB.store.save(); } return true; };
+  handle('mw-set', (...a) => HUB.mwSet(...a));
   handle('mw-every', (min) => { HUB.store.data.settings.marketWatchMin = Math.max(1, Math.min(60, Number(min) || 2)); HUB.store.save(); return true; });
   handle('mw-now', (itemId) => { const w = HUB.mwList().find((x) => x.itemId === itemId); if (w) w.at = 0; HUB.mwLastAsk = 0; return true; });
   // check one item now (not watched): ask through an online account and wait for the answer
-  handle('mw-check', async (o) => {
+  HUB.mwCheck = async (o) => {
     const acc = HUB.openGames().find(([, g]) => g.inGame && g.status === 'online' && !g.demo);
     if (!acc) return { ok: false, error: 'ต้องมีบัญชีที่ออนไลน์อยู่อย่างน้อย 1 บัญชี' };
     const base = String(o.id || '').split(/[|#]/)[0];
@@ -1451,7 +1459,8 @@ function registerIpc() {
     await HUB.requestPrice(acc[0], itemId, true);
     for (let i = 0; i < 30; i++) { await HUB.sleep(150); const p = g.data.itemPrices.get(itemId); if (p && p.at >= t0 - 1000) return { ok: true, itemId, ...p }; } // eslint-disable-line no-await-in-loop
     return { ok: false, error: 'ตลาดไม่ตอบ' };
-  });
+  };
+  handle('mw-check', (...a) => HUB.mwCheck(...a));
   handle('lab-combos', () => HUB.labCall('window.__bdLab.combos()'));
   handle('lab-full', (p) => HUB.labCall(`window.__bdLab.full(${JSON.stringify(withAdj(p))})`));
   // what a kill is worth beyond its Silver: the monster part the NPC buys (wiki chance x quantity x price) and the valuables it can drop at the

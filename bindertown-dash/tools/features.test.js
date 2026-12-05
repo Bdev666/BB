@@ -477,4 +477,58 @@ t('telegram commands: help, switches, one account, alerts, map move needs the li
   assert.ok(/ไม่รู้จัก/.test(await HUB.remoteCommand('/nope')));
   Object.assign(HUB, keep);
 });
+t('telegram commands: every system (numbers, notices, mute, market watch, spam, buy, premium, restart guard)', async () => {
+  HUB.telegram = require(path.join(__dirname, '..', 'src', 'telegram'));
+  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote'));
+  const keep = { rt: HUB.rt, account: HUB.account, games: HUB.games, pushState: HUB.pushState, spamSet: HUB.spamSet, gameCommand: HUB.gameCommand, POTIONS: HUB.POTIONS, mwSearch: HUB.mwSearch, mwAdd: HUB.mwAdd, mwList: HUB.mwList, mwSet: HUB.mwSet, mwRemove: HUB.mwRemove, marketLive: HUB.marketLive, isPremium: HUB.isPremium, restartApp: HUB.restartApp, applySettings: HUB.applySettings, tgMuteUntil: HUB.tgMuteUntil };
+  delete HUB.applySettings;
+  HUB.store.data.accounts = [{ id: 1, name: 'A' }, { id: 2, name: 'B', premium: 'no' }];
+  HUB.store.data.settings = { sellBelow: 100000, goldKeep: 500000, autoBuy: { on: false, below: 50 }, notify: { death: true, levelUp: false } };
+  const g1 = { win: {}, inGame: true, alerts: new Set(), data: { stats: { name: 'Mage1', dead: false } } };
+  HUB.rt = () => g1; HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id); HUB.games = new Map([[1, g1]]); HUB.pushState = () => {};
+  const help = await HUB.remoteCommand('/help');
+  for (const c of ['/wb', '/bounty', '/finder', '/spam', '/refine', '/buy', '/respawn', '/guard', '/watch', '/listings', '/premium', '/advice', '/report', '/notify', '/mute', '/say', '/restart', '/windows']) assert.ok(help.includes(c), c);
+  // numbers: 150k is read as 150,000; switches with a nested value
+  assert.ok(/ขายต่ำกว่า = 100.0K/.test(await HUB.remoteCommand('/set')));
+  await HUB.remoteCommand('/set ขายต่ำกว่า 150k'); assert.strictEqual(HUB.store.data.settings.sellBelow, 150000);
+  await HUB.remoteCommand('/set goldKeep 1.5m'); assert.strictEqual(HUB.store.data.settings.goldKeep, 1500000);
+  await HUB.remoteCommand('/set ซื้อยา on'); assert.deepStrictEqual(HUB.store.data.settings.autoBuy, { on: true, below: 50 });
+  assert.ok(/ใช้แบบนี้/.test(await HUB.remoteCommand('/set ขายต่ำกว่า abc')));
+  // notices by kind, mute for a while
+  assert.ok(/✅ death/.test(await HUB.remoteCommand('/notify')) && /⬜ levelUp/.test(await HUB.remoteCommand('/notify')));
+  await HUB.remoteCommand('/notify ตาย off'); assert.strictEqual(HUB.store.data.settings.notify.death, false);
+  await HUB.remoteCommand('/mute 30m'); assert.ok(HUB.tgMuteUntil > Date.now() + 29 * 60000 && HUB.tgMuteUntil < Date.now() + 31 * 60000);
+  await HUB.remoteCommand('/mute off'); assert.strictEqual(HUB.tgMuteUntil, 0);
+  // skill spam keeps keys when only switched
+  let spam = null; HUB.store.data.spam = { 1: { on: false, slots: [2, 4], everyMs: 400 } }; HUB.spamSet = (id, c) => (spam = c);
+  await HUB.remoteCommand('/spam 1 on'); assert.deepStrictEqual(spam, { on: true, slots: [2, 4], everyMs: 400 });
+  // potions by list number, game chat with a channel
+  const sent = []; HUB.gameCommand = async (id, cmd, a) => { sent.push([id, cmd, a]); return { ok: true }; };
+  HUB.POTIONS = [{ id: 'potion', name: 'Potion', price: 12, lv: 1 }, { id: 'hi_potion', name: 'Hi', price: 32, lv: 15 }];
+  assert.ok(/2\) Hi/.test(await HUB.remoteCommand('/buy')));
+  await HUB.remoteCommand('/buy 1 2 50'); assert.deepStrictEqual(sent.pop(), [1, 'buy', { itemId: 'hi_potion', qty: 50, keepSilver: 5000 }]);
+  await HUB.remoteCommand('/say 1 party hello all'); assert.deepStrictEqual(sent.pop(), [1, 'chat', { channel: 'party', text: 'hello all' }]);
+  await HUB.remoteCommand('/say 1 hi'); assert.deepStrictEqual(sent.pop(), [1, 'chat', { channel: 'map', text: 'hi' }]);
+  assert.ok(/ไม่มีบัญชีที่ตาย/.test(await HUB.remoteCommand('/respawn all')));
+  // market watch: find -> add by number with a grade -> alert price
+  const watch = []; HUB.mwList = () => watch; HUB.marketLive = new Map();
+  HUB.mwSearch = () => [{ id: 'ember_blade', name: 'Ember Blade' }, { id: 'iron_ore', name: 'Iron Ore' }];
+  HUB.mwAdd = (o) => { watch.push({ itemId: o.id + (o.gear ? '|' + o.grade : ''), name: o.name, below: 0, above: 0 }); return { ok: true }; };
+  HUB.mwSet = (itemId, p) => Object.assign(watch.find((x) => x.itemId === itemId), p);
+  HUB.mwRemove = (itemId) => watch.splice(watch.findIndex((x) => x.itemId === itemId), 1);
+  assert.ok(/1\) Iron Ore\n2\) Ember Blade/.test(await HUB.remoteCommand('/watch find iron'))); // names that start with the search first
+  await HUB.remoteCommand('/watch add 2 rare'); await HUB.remoteCommand('/watch add 1');
+  assert.deepStrictEqual(watch.map((x) => x.itemId), ['ember_blade|rare', 'iron_ore']);
+  await HUB.remoteCommand('/watch below 1 2.5m'); assert.strictEqual(watch[0].below, 2500000);
+  assert.ok(/รอข้อมูล/.test(await HUB.remoteCommand('/watch')));
+  await HUB.remoteCommand('/watch del 2'); assert.strictEqual(watch.length, 1);
+  // Premium per account
+  HUB.isPremium = (id) => HUB.account(id).premium !== 'no';
+  assert.ok(/2\. Mage1: ไม่มี/.test(await HUB.remoteCommand('/premium')));
+  await HUB.remoteCommand('/premium 2 yes'); assert.strictEqual(HUB.account(2).premium, 'yes');
+  // restart asks first
+  let restarted = 0; HUB.restartApp = () => restarted++;
+  assert.ok(/ยืนยัน/.test(await HUB.remoteCommand('/restart'))); await HUB.sleep(10); assert.strictEqual(restarted, 0);
+  Object.assign(HUB, keep);
+});
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });
