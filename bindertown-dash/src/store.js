@@ -13,7 +13,7 @@ const DEFAULTS = {
     openHidden: false,
     autoReconnect: true,     // reload the game page when it's cut off / stuck / crashed (see main.js)
     reconnectMinutes: 3,     // ... after being disconnected this long
-    startWithWindows: false,       // open games without showing their window (lighter on the PC)
+    startWithWindows: true,       // open games without showing their window (lighter on the PC)
     gameUrl: '',             // empty = default server; takes effect after restart
     gpuBoost: true,          // use the graphics card fully (GPU switches at start; takes effect after a restart)
     lowFpsHidden: false,     // off: every game runs at full speed even hidden/minimized (the player's choice: 4 fps made a minimized game sluggish)
@@ -23,6 +23,11 @@ const DEFAULTS = {
     guardDigestHour: 8,
     bankTrip: true,          // bag at bankAt % while farming unattended: put the valuable gear into the bank (town keeper), back to the spot
     bankAt: 95, bankTo: 70,
+    autoSell: true, sellBelow: 100000, // bag full: gear with a known market price under this goes to the NPC shop first
+    autoList: true, listMin: 1000000,   // ... gear at or over this goes on the central market at its known price (Premium)
+    bankBuyVault: true, goldKeep: 500000, // ... every vault full: vaults 2-5 for Gold (30k-60k), never below goldKeep in hand
+    autoUpdateAway: true,               // an update downloaded: install it once the PC has been idle 20 minutes (accounts reopen)
+    deathAutoMove: true,                // 20+ deaths an hour on a map: move to the better map the ledger knows (unattended)
     autoResume: true,        // AUTO found off on a farm map with nobody at the game window for 10 min: put back on
     stopNoPotion: false,     // opt-in: AUTO off when the HP potions are gone, can not be bought and the character keeps dying; back on when potions are there
     autoRam: false,          // restart a game page whose memory passes ramLimitMB: off (it costs farming time); pages are restarted only when frozen or cut off
@@ -104,6 +109,8 @@ class Store {
         if (this.data.settings.highValueGold === 10000000) this.data.settings.highValueGold = 5000000;
         this.data.settings.hv5m = true;
       }
+      // the player's choice (5 Dec): 7 days unattended -> the program comes back after a Windows restart by itself (once, for everyone)
+      if (!this.data.settings.unattended7d) { this.data.settings.startWithWindows = true; this.data.settings.unattended7d = true; }
       if (!this.data.settings.valuable1m) {
         if (this.data.settings.valuableMinGold < 1000000) this.data.settings.valuableMinGold = 1000000;
         this.data.settings.valuable1m = true;

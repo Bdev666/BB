@@ -3,7 +3,7 @@ const HUB = require('./core/hub');
 // Unofficial. Read-only: it watches the game, it never plays for you.
 const {
   app, BrowserWindow, Tray, Menu, Notification, ipcMain, nativeImage,
-  powerSaveBlocker, shell, dialog, session,
+  powerSaveBlocker, shell, dialog, session, powerMonitor,
 } = require('electron');
 HUB.fs = require('fs');
 HUB.path = require('path');
@@ -611,6 +611,7 @@ function handleEvents(id, events) {
       case 'fieldBosses': onFieldBosses(ev.list); break;
       case 'myListings': HUB.onMyListings(id, ev.list); break;
       case 'marketResult': g.lastMarket = { ok: ev.ok, reason: ev.reason, at: Date.now() }; break;
+      case 'sold': if (!ev.auto && ev.silver > 0) g.soldSilver = (g.soldSilver || 0) + ev.silver; break; // the NPC shop's answer (Gold earned)
       case 'worldEvent': onWorldEvent(ev); break;
       case 'newType':
         HUB.log.info(`acc ${id}: new server message type from the game: ${ev.name} (fields: ${ev.fields.join(', ') || '-'})`);
@@ -1156,7 +1157,7 @@ function createTray() {
     { label: 'ตั้งค่า', click: () => openSettings() },
     { label: 'ซ่อน/แสดงเกมทั้งหมด', click: toggleAllGames },
     { type: 'separator' },
-    { label: 'ออกจากโปรแกรม', click: () => { quitting = true; app.quit(); } },
+    { label: 'ออกจากโปรแกรม', click: () => { quitting = true; HUB.store.data.openAtExit = []; HUB.store.save(); app.quit(); } }, // the player's own quit: nothing to bring back
   ]));
   tray.on('click', toggleAllGames);
   updateTray();
@@ -1259,7 +1260,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'bankTrip', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'bankTrip', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix', 'autoSell', 'autoList', 'bankBuyVault', 'autoUpdateAway', 'deathAutoMove']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.crowdPlayers !== undefined) s.crowdPlayers = Math.max(1, Math.min(30, Number(patch.crowdPlayers) || 3));
     if (patch.crowdMinutes !== undefined) s.crowdMinutes = Math.max(1, Math.min(30, Number(patch.crowdMinutes) || 2));
@@ -1269,7 +1270,7 @@ function registerIpc() {
     if (patch.salvageMaxPrice !== undefined) s.salvageMaxPrice = Math.max(0, Number(patch.salvageMaxPrice) || 0);
     if (patch.salvageUnknownOk !== undefined) s.salvageUnknownOk = !!patch.salvageUnknownOk;
     if (patch.guardMode !== undefined && ['observe', 'lock', 'full'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
-    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400], ['bankAt', 60, 100], ['bankTo', 20, 95]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
+    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400], ['bankAt', 60, 100], ['bankTo', 20, 95], ['sellBelow', 0, 100000000], ['listMin', 10000, 10000000000], ['goldKeep', 0, 10000000000]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
     if (patch.salvageKeepTide !== undefined) s.salvageKeepTide = !!patch.salvageKeepTide;
     if (patch.salvageKeepVol !== undefined) s.salvageKeepVol = Math.max(0, Number(patch.salvageKeepVol) || 0);
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
@@ -1599,11 +1600,16 @@ app.whenReady().then(() => {
   createTray();
   if (HUB.store.data.settings.openDashboardOnStart) createDashboard();
   // accounts open before an update come back by themselves; otherwise "open all on start"
+  // ... and so do the ones open when the PC went down (a Windows Update restart, a power cut, a crash): the open list is saved every
+  // few minutes and cleared only by the player's own "quit"
   const reopen = HUB.store.data.reopenAfterUpdate;
+  const wasOpen = Array.isArray(HUB.store.data.openAtExit) ? HUB.store.data.openAtExit.filter((id) => HUB.account(id)) : [];
+  if (!Array.isArray(reopen) && wasOpen.length) HUB.log.info(`start: ${wasOpen.length} account(s) were open when the program last stopped without "quit" -> opening them again`);
   const toOpen = Array.isArray(reopen) ? reopen.filter((id) => HUB.account(id))
-    : HUB.store.data.settings.openAllOnStart ? HUB.store.data.accounts.map((a) => a.id) : [];
+    : wasOpen.length ? wasOpen
+      : HUB.store.data.settings.openAllOnStart ? HUB.store.data.accounts.map((a) => a.id) : [];
   if (reopen) { delete HUB.store.data.reopenAfterUpdate; HUB.store.save(); }
-  toOpen.forEach((id, i) => setTimeout(() => openGame(id, { hidden: !!reopen }), i * 2000)); // staggered: smoother start
+  toOpen.forEach((id, i) => setTimeout(() => openGame(id, { hidden: !!reopen || wasOpen.length > 0 }), i * 2000)); // staggered: smoother start
   updater.init({
     onChange: () => HUB.pushState(),
     onAvailable: () => { createDashboard(); HUB.pushState(); }, // the dashboard shows its update card
@@ -1613,6 +1619,21 @@ app.whenReady().then(() => {
       quitting = true;
     },
   });
+  // ---------- an update waiting while nobody is at the PC: install it (the player's choice, 5 Dec: 7 days unattended) ----------
+  // A log (5 Dec): the PC ran 1.7.2 for a day while 1.7.4 sat downloaded. Installs only with the PC idle 20+ minutes (no mouse /
+  // keyboard), no account at a boss / Raid / bank / travel, and at most once in 6 hours; the open accounts come back by themselves.
+  HUB.awayUpdateTick = function awayUpdateTick() {
+    const s = HUB.store.data.settings; if (s.autoUpdateAway === false) return;
+    const st = updater.state(); if (st.status !== 'ready' || st.manualOnly) return;
+    let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch { return; }
+    if (idle < 20 * 60) return;
+    const busy = HUB.openGames().find(([, g]) => HUB.driverOf(g) || g.bankBusy || g.travelling || g.status === 'reconnecting');
+    if (busy) return;
+    if (HUB.awayUpdateAt && Date.now() - HUB.awayUpdateAt < 6 * 3600000) return;
+    HUB.awayUpdateAt = Date.now();
+    HUB.log.info(`update: ${st.version} ready and the PC idle ${Math.round(idle / 60)} min -> installing (the open accounts reopen after)`);
+    updater.updateNow();
+  };
   // ---------- everything that runs on a timer, in one place, most frequent first ----------
   // [what, function, every ms, first run after ms]. Each run is guarded: one failing never stops the others.
   const SCHEDULE = [
@@ -1632,6 +1653,8 @@ app.whenReady().then(() => {
     ['bag full: bank trip', HUB.bankTick, 60000, 90000],
     ['crowded channel', HUB.crowdTick, 20000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
+    ['remember the open accounts (reopened after a PC restart)', () => { const ids = HUB.openGames().filter(([, g]) => !g.demo).map(([id]) => id); if (JSON.stringify(ids) !== JSON.stringify(HUB.store.data.openAtExit || [])) { HUB.store.data.openAtExit = ids; HUB.store.save(); } }, 60000, 60000],
+    ['update while nobody is at the PC', HUB.awayUpdateTick, 5 * 60000, 10 * 60000],
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],
     ['health line per account', healthTick, 30 * 60000, 5 * 60000],
     ['guard: what would be locked / salvaged', () => HUB.guardTick(), 30 * 60000, 3 * 60000],

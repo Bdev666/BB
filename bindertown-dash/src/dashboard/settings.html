@@ -110,8 +110,28 @@
           <select id="guardMode"><option value="observe">สังเกตการณ์</option><option value="lock">ล็อก</option><option value="full">เต็ม</option></select>
         </div>
         <div class="row">
-          <div><b>🏦 กระเป๋าเต็ม: ฝากอุปกรณ์เข้าคลังอัตโนมัติ</b><p>เปิดไว้เป็นค่าเริ่มต้น: ตอนฟาร์มโดยไม่มีคนอยู่หน้าเกมและกระเป๋าหนักถึง <input type="number" id="bankAt" min="60" max="100" class="w70">% จะวาร์ปเข้าเมือง เดินไปผู้ดูแลคลัง ฝากอุปกรณ์ที่ควรเก็บ (Tier สูง/Epic/Rare/ไม่รู้ราคา/ที่ล็อกไว้) จนกระเป๋าเหลือ <input type="number" id="bankTo" min="20" max="95" class="w70">% แล้วกลับจุดฟาร์มเปิด AUTO · ไม่ขาย ไม่ย่อย ไม่ฝากยา/วัตถุดิบ ไม่ซื้อคลังเพิ่ม · ถ้าเช่ากระเป๋าคลังระยะไกลไว้จะฝากตรงนั้นเลย</p></div>
+          <div><b>🏦 กระเป๋าเต็ม: ฝากอุปกรณ์เข้าคลังอัตโนมัติ</b><p>เปิดไว้เป็นค่าเริ่มต้น: ตอนฟาร์มโดยไม่มีคนอยู่หน้าเกมและกระเป๋าหนักถึง <input type="number" id="bankAt" min="60" max="100" class="w70">% จะวาร์ปเข้าเมือง เดินไปผู้ดูแลคลัง ฝากอุปกรณ์ที่ควรเก็บ (Tier สูง/Epic/Rare/ไม่รู้ราคา/ที่ล็อกไว้) จนกระเป๋าเหลือ <input type="number" id="bankTo" min="20" max="95" class="w70">% แล้วกลับจุดฟาร์มเปิด AUTO · ไม่ย่อย ไม่ฝากยา/วัตถุดิบ · ถ้าเช่ากระเป๋าคลังระยะไกลไว้จะฝากตรงนั้นเลย</p></div>
           <label class="switch"><input type="checkbox" data-set="bankTrip"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>💸 กระเป๋าเต็ม: ขายอุปกรณ์ราคาถูกให้ร้าน NPC ก่อนฝาก</b><p>อุปกรณ์ที่ราคาตลาดต่ำกว่า <input type="number" id="sellBelow" min="0" class="w100"> G ขายร้าน NPC ได้ Gold (Premium ขายจากที่ไหนก็ได้ ไม่ใช่ Premium เดินไปร้านค้าในเมือง) · ไม่ขาย: ของล็อก/ผูกตัว/Tidebound/ผนึก/ตีบวก/Epic/ในรายการเฝ้าตลาด/ไม่รู้ราคา</p></div>
+          <label class="switch"><input type="checkbox" data-set="autoSell"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>🏷 กระเป๋าเต็ม: ลงตลาดอุปกรณ์ราคาสูง</b><p>อุปกรณ์ที่ราคาตลาดตั้งแต่ <input type="number" id="listMin" min="10000" class="w100"> G ลงตลาดกลางที่ราคาตลาดล่าสุด (Premium เท่านั้น ครั้งละไม่เกิน 5 ชิ้น ไม่เกิน 40 ช่อง)</p></div>
+          <label class="switch"><input type="checkbox" data-set="autoList"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>🏦 คลังเต็ม: เปิดคลัง 2-5 ด้วย Gold</b><p>30k / 40k / 50k / 60k Gold (รวม 180k, คลังละ 100 ช่อง) · เหลือ Gold ในมือไม่ต่ำกว่า <input type="number" id="goldKeep" min="0" class="w100"> G · คลัง 6 ขึ้นไปใช้เพชร ไม่ซื้อให้</p></div>
+          <label class="switch"><input type="checkbox" data-set="bankBuyVault"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>☠ ตายบ่อย: ย้ายไปแมพที่คุ้มกว่าเอง</b><p>ตาย 20 ครั้งขึ้นไปใน 1 ชม. และไม่มีคนอยู่หน้าเกม → ย้ายไปแมพที่ตายน้อยกว่าครึ่งและได้เงินสุทธิมากกว่า (จากตัวเลขที่เคยฟาร์มจริง)</p></div>
+          <label class="switch"><input type="checkbox" data-set="deathAutoMove"><i></i></label>
+        </div>
+        <div class="row">
+          <div><b>⬆ ติดตั้งอัปเดตเองตอนไม่อยู่จอ</b><p>มีเวอร์ชันใหม่โหลดไว้แล้ว และไม่ได้แตะเมาส์/คีย์บอร์ด 20 นาที ไม่มีบัญชีไหนตีบอส/Raid/ฝากของอยู่ → ติดตั้ง แล้วเปิดบัญชีที่เปิดอยู่กลับมาเอง</p></div>
+          <label class="switch"><input type="checkbox" data-set="autoUpdateAway"><i></i></label>
         </div>
         <div class="row">
           <div><b>สรุปของในกระเป๋าตอนเช้า (ระบบกันของมีค่า โหมดสังเกตการณ์)</b><p>ส่งสรุปทุกวันตอน 8 โมงว่าโปรแกรมจะล็อกของชิ้นไหนและย่อยชิ้นไหน เพราะอะไร ตอนนี้ยังไม่ได้ล็อกหรือย่อยอะไรจริง ใช้ดูว่ากฎถูกใจหรือยัง · ดูแบบทันทีได้ที่ปุ่ม สั่งทุกบัญชี &gt; 🛡</p></div>

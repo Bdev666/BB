@@ -344,6 +344,7 @@ t('bank: next to the keeper it deposits piece by piece until the target weight, 
   const keep = { guardRules: HUB.guardRules, sendInput: HUB.sendInput, pageRun: HUB.pageRun, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, sleep: HUB.sleep, isFieldMap: HUB.isFieldMap, mapOf: HUB.mapOf, notify: HUB.notify, inRaid: HUB.inRaid, WORLD_ARENAS: HUB.WORLD_ARENAS, games: HUB.games };
   HUB.guardRules = () => ({ action: 'lock', tier: 10 }); HUB.sleep = () => Promise.resolve(); HUB.notify = () => {}; HUB.inRaid = () => false; HUB.WORLD_ARENAS = new Set();
   HUB.isFieldMap = () => true; HUB.mapOf = () => 'gullrock_rookery'; HUB.liveUi = async () => ({ auto: false }); HUB.gameCommand = async () => ({ ok: true });
+  HUB.rarityOf = () => 'magic'; HUB.isPremium = () => true; HUB.mwList = () => [];
   HUB.store.data.settings = { bankTo: 70 };
   const inv = new Map([['a#1', 1], ['b#2', 1], ['c#3', 1]]);
   const g = { inGame: true, status: 'online', win: { isDestroyed: () => false }, data: { stats: { weightPct: 100 }, world: { self: { x: 10, y: 20 } }, log() {} }, adapter: { inv, locks: new Set(), bound: new Set(), remoteBankUntil: 0 } };
@@ -356,9 +357,48 @@ t('bank: next to the keeper it deposits piece by piece until the target weight, 
   assert.strictEqual(r.ok, true); assert.strictEqual(r.deposited, 2, 'stops once the bag is at the target weight (100 -> 85 -> 70)');
   assert.deepStrictEqual(sent.filter((m) => m.type === 'bankItem').map((m) => [m.vault, m.action]), [[0, 'deposit'], [0, 'deposit']]);
   assert.strictEqual(g.loopBack, undefined, 'no way back when it never left the spot'); assert.strictEqual(g.bankBusy, null);
-  // a full bank: no trip at all
+  // a full bank with vault buying off: nothing to do
+  HUB.store.data.settings.bankBuyVault = false; inv.set('d#4', 1); g.data.stats.weightPct = 100;
   g.adapter.bank = null; HUB.sendInput = async (id, m) => { if (m.type === 'bankQuery') g.adapter.bank = { vaults: [new Array(100).fill({})], at: Date.now() }; return true; };
   const r2 = await HUB.bankTrip(1, 'test'); assert.strictEqual(r2.full, true);
+  // a full bank, vault buying on: vault 2 for 30k Gold, then the deposit goes there
+  HUB.store.data.settings.bankBuyVault = true; g.adapter.bank = null; let vaults = [new Array(100).fill({})];
+  const gold = { v: 600000 }; const sent2 = [];
+  HUB.pageRun = async (gg, js, what) => (what === 'gold' ? gold.v : { id: 'spirit_broker', x: 5, y: 5, me: [5, 6] });
+  HUB.sendInput = async (id, m) => { sent2.push(m.type);
+    if (m.type === 'bankBuyVault') { vaults = [...vaults, []]; gold.v -= 30000; }
+    if (m.type === 'bankQuery') g.adapter.bank = { vaults, at: Date.now() };
+    if (m.type === 'bankItem') { inv.delete(m.itemId); g.data.stats.weightPct -= 40; } return true; };
+  const r3 = await HUB.bankTrip(1, 'test');
+  assert.strictEqual(r3.ok, true); assert.ok(sent2.includes('bankBuyVault')); assert.strictEqual(vaults.length, 2); assert.strictEqual(r3.deposited, 1);
+  // not enough Gold over the reserve (500k): no purchase
+  g.adapter.bank = null; vaults = [new Array(100).fill({})]; gold.v = 400000; sent2.length = 0; inv.set('e#5', 1); g.data.stats.weightPct = 100;
+  const r4 = await HUB.bankTrip(1, 'test');
+  assert.ok(!sent2.includes('bankBuyVault')); assert.strictEqual(r4.full, true);
+  assert.strictEqual(HUB.vaultPrice(1), 30000); assert.strictEqual(HUB.vaultPrice(4), 60000); assert.strictEqual(HUB.vaultPrice(5), null);
+  Object.assign(HUB, keep);
+});
+t('bag: cheap gear goes to the NPC shop (at the merchant without Premium), dear gear to the market, special pieces never', async () => {
+  const keep = { guardRules: HUB.guardRules, sendInput: HUB.sendInput, pageRun: HUB.pageRun, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, sleep: HUB.sleep, isFieldMap: HUB.isFieldMap, mapOf: HUB.mapOf, notify: HUB.notify, inRaid: HUB.inRaid, WORLD_ARENAS: HUB.WORLD_ARENAS, games: HUB.games, goToNpc: HUB.goToNpc, isPremium: HUB.isPremium };
+  HUB.baseOf = (x) => String(x).split('#')[0]; HUB.pretty = (x) => x; HUB.rarityOf = (x) => (x.startsWith('ep') ? 'epic' : 'magic'); HUB.mwList = () => [];
+  HUB.isTidebound = (x) => /_tide#/.test(x);
+  HUB.guardRules = () => ({ action: 'lock', tier: 10 }); HUB.sleep = () => Promise.resolve(); HUB.notify = () => {}; HUB.inRaid = () => false; HUB.WORLD_ARENAS = new Set();
+  HUB.isFieldMap = () => true; HUB.mapOf = () => 'gullrock_rookery'; HUB.liveUi = async () => ({ auto: true });
+  HUB.store.data.settings = { bankTo: 70 };
+  const prices = new Map([['cheap#1', { price: 5000 }], ['cheap+2#2', { price: 5000 }], ['ep_cheap#3', { price: 5000 }], ['x_tide#4', { price: 5000 }], ['mid#5', { price: 300000 }], ['dear#6', { price: 4000000 }], ['cheap2#7', { price: 90000 }]]);
+  const inv = new Map([...prices.keys()].map((k) => [k, 1])); inv.set('noprice#8', 1); inv.set('potion', 20);
+  const g = { inGame: true, status: 'online', win: { isDestroyed: () => false }, data: { stats: { weightPct: 100 }, world: { self: { x: 1, y: 2 } }, itemPrices: prices, log() {} }, adapter: { inv, locks: new Set(), bound: new Set() } };
+  HUB.games = new Map([[1, g]]);
+  assert.deepStrictEqual(HUB.sellCandidates(g).map((x) => x.id), ['cheap#1', 'cheap2#7']);
+  assert.deepStrictEqual(HUB.listCandidates(g).map((x) => x.id), ['dear#6']);
+  // no Premium: the first sale is refused from the field -> walk to the merchant, sell there
+  let atShop = false; const went = [];
+  HUB.isPremium = () => false; HUB.goToNpc = async (id, gg, o) => { went.push(o.act); atShop = true; return { ok: true }; };
+  HUB.sendInput = async (id, m) => { if (m.type === 'sell') { if (!atShop) { g.lastNotice = { text: 'ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium — ไปคุยกับร้านค้า (NPC) ในเมือง', at: Date.now() }; return true; } inv.delete(m.itemId); g.data.stats.weightPct -= 20; } return true; };
+  const r = await HUB.bankTrip(1, 'test');
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.sold, 2); assert.deepStrictEqual(went, ['sell']);
+  assert.ok(!inv.has('cheap#1') && !inv.has('cheap2#7') && inv.has('cheap+2#2') && inv.has('ep_cheap#3') && inv.has('x_tide#4'));
+  assert.strictEqual(g.loopBack.why, 'bank', 'back to the farm spot after the shop');
   Object.assign(HUB, keep);
 });
 t('adapter: the bank list and the remote bank bag are read', () => {

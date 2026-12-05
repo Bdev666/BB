@@ -8,7 +8,8 @@ const HUB = require('../core/hub');
 // own deposit message is { type: 'bankItem', action: 'deposit', vault, itemId, qty }, answered by a fresh 'bank' list.
 // Game code: a vault has 100 slots and no weight limit; the first vault is free, more cost Gold / diamonds (never bought here).
 // What goes in: unworn gear the guard would keep (its "lock" or "keep" verdict, locked pieces included). Never potions, cards,
-// materials or junk the guard would salvage. Nothing is sold, salvaged or dropped: everything stays the player's, in the bank.
+// materials or junk the guard would salvage. Before the bank (the player's choice, 5 Dec, each can be switched off): gear with a
+// known market price under 100k goes to the NPC shop, gear at 1M+ goes on the market, and a full bank gets vaults 2-5 for Gold.
 const VAULT_SLOTS = 100;
 HUB.bankCandidates = function bankCandidates(g) {
   const inv = g.adapter && g.adapter.inv ? [...g.adapter.inv] : [];
@@ -24,6 +25,56 @@ HUB.bankCandidates = function bankCandidates(g) {
   return out.sort((a, b) => (b.tier - a.tier) || (b.price - a.price));
 };
 const freeSlots = (bank) => (bank && bank.vaults ? bank.vaults.map((v) => Math.max(0, VAULT_SLOTS - v.length)) : []);
+
+// ---------- the rest of the bag pipeline (the player's choice for 7 days unattended: sell the cheap, list the dear, bank the rest) ----------
+// Gear the market pays little for (a known price under sellBelow, default 100k) goes to the NPC shop. Checked against the live game
+// (5 Dec): { type: 'sell', itemId, qty } answered by 'sold' { itemId, qty, silver }; next to the town's merchant (act 'sell') it sells,
+// from anywhere else the game says "ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium". Never sold: locked, bound, Tidebound, sealed/inscribed/marked,
+// refined, Epic, on the market watch list, no price at all.
+const MARKS = /[*@^~$&!%]/;
+const special = (g, id) => {
+  const head = String(id).replace(/^cash:/, '').split('#')[0];
+  if (g.adapter.locks.has(id) || (g.adapter.bound && g.adapter.bound.has && g.adapter.bound.has(id))) return true;
+  if (HUB.isTidebound && HUB.isTidebound(id)) return true;
+  if (MARKS.test(head) || /\+\d+/.test(head.split('|')[0])) return true;
+  const base = HUB.baseOf(id);
+  return (HUB.mwList ? HUB.mwList() : []).some((w) => w.itemId === id || (w.itemId && HUB.baseOf(w.itemId) === base));
+};
+const priceOf = (g, id) => { const p = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null; return p && p.price > 0 ? p.price : 0; };
+HUB.sellCandidates = function sellCandidates(g) {
+  const lim = HUB.store.data.settings.sellBelow ?? 100000; if (!(lim > 0)) return [];
+  const out = [];
+  for (const [id, qty] of g.adapter && g.adapter.inv ? g.adapter.inv : []) {
+    if (!(qty > 0) || !String(id).includes('#') || special(g, id) || HUB.rarityOf(id) === 'epic') continue;
+    const price = priceOf(g, id); if (!price || price >= lim) continue;
+    out.push({ id, qty, label: HUB.pretty(HUB.baseOf(id)), price });
+  }
+  return out.sort((a, b) => a.price - b.price);
+};
+// Gear worth listing (a known price at or over listMin, default 1M): on the central market at that price (Premium: 1% tax, 40 slots).
+HUB.listCandidates = function listCandidates(g) {
+  const lim = HUB.store.data.settings.listMin ?? 1000000;
+  const out = [];
+  for (const [id, qty] of g.adapter && g.adapter.inv ? g.adapter.inv : []) {
+    if (!(qty > 0) || !String(id).includes('#') || g.adapter.locks.has(id) || (g.adapter.bound && g.adapter.bound.has && g.adapter.bound.has(id))) continue;
+    const price = priceOf(g, id); if (!price || price < lim) continue;
+    out.push({ id, qty, label: HUB.pretty(HUB.baseOf(id)), price });
+  }
+  return out.sort((a, b) => b.price - a.price);
+};
+// vaults 2-5 cost Gold (game code: 30k + (n-2) x 10k, at most 5 with Gold; more cost diamonds: never bought)
+HUB.vaultPrice = (owned) => { const n = owned + 1; return Number.isInteger(owned) && n >= 2 && n <= 5 ? 30000 + (n - 2) * 10000 : null; };
+const goldOf = (g) => HUB.pageRun(g, '(() => { try { return window.__game.me().silver; } catch (e) { return null; } })()', 'gold');
+async function sellOne(id, g, itemId, qty) {
+  const sent = Date.now(); const had = g.adapter.inv.get(itemId) || 0;
+  if (!(await HUB.sendInput(id, { type: 'sell', itemId, qty }))) return { ok: false };
+  for (let t = 0; t < 3000; t += 150) {
+    await HUB.sleep(150); // eslint-disable-line no-await-in-loop
+    if ((g.adapter.inv.get(itemId) || 0) <= had - qty) return { ok: true };
+    if (g.lastNotice && g.lastNotice.at >= sent) return { ok: false, why: g.lastNotice.text, premium: /Premium/.test(g.lastNotice.text) };
+  }
+  return { ok: false, why: 'เกมไม่ตอบ' };
+}
 
 async function waitBank(g, since, ms = 5000) {
   for (let t = 0; t < ms; t += 250) { if (g.adapter.bank && g.adapter.bank.at >= since) return g.adapter.bank; await HUB.sleep(250); } // eslint-disable-line no-await-in-loop
@@ -45,57 +96,109 @@ HUB.bankTrip = async function bankTrip(id, why = 'auto') {
   const g = HUB.games.get(id); const s = HUB.store.data.settings;
   if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'บัญชีนี้ยังไม่ได้เข้าเกม' };
   if (g.bankBusy) return { ok: false, error: 'กำลังไปฝากของอยู่' };
-  const todo = HUB.bankCandidates(g);
-  if (!todo.length) return { ok: false, error: 'ไม่มีอุปกรณ์ที่ควรฝาก (ของที่เหลือเป็นยา/วัตถุดิบ หรือของที่ระบบย่อยจะย่อย)' };
-  g.bankBusy = { at: Date.now(), phase: 'start' };
+  const toSell = s.autoSell === false ? [] : HUB.sellCandidates(g);
+  const toList = s.autoList === false || !HUB.isPremium(id, g) ? [] : HUB.listCandidates(g);
+  if (!toSell.length && !toList.length && !HUB.bankCandidates(g).length) return { ok: false, error: 'ไม่มีอุปกรณ์ที่ควรขาย/ลงตลาด/ฝาก (ของที่เหลือเป็นยา/วัตถุดิบ หรือของที่ระบบย่อยจะย่อย)' };
+  g.bankBusy = { at: Date.now(), phase: 'start' }; g.bankLeft = null;
   const map0 = HUB.mapOf(g); const self = (g.data.world && g.data.world.self) || {};
   const from = HUB.isFieldMap(map0) ? { map: map0, x: self.x != null ? Math.round(self.x) : null, y: self.y != null ? Math.round(self.y) : null } : g.farmSpot ? { ...g.farmSpot } : null;
   const w0 = Number(g.data.stats.weightPct);
-  const done = []; let note = ''; let moved = false;
+  const light = () => { const w = Number(g.data.stats.weightPct); return Number.isFinite(w) && w <= (s.bankTo ?? 70); };
+  const done = []; const sold = []; const listed = []; let note = ''; let moved = false; let vaultsBought = 0;
   const abort = () => !g.win || g.win.isDestroyed() || g.status !== 'online' || g.bossTrip || HUB.WORLD_ARENAS.has(HUB.mapOf(g)) || HUB.inRaid(g);
+  const go = async (act) => { g.bankBusy.phase = 'go'; moved = true; const r = await HUB.goToNpc(id, g, { act, stop: abort }); if (!r.ok) note = abort() ? 'มีงานที่สำคัญกว่าเข้ามา (บอส/Raid) · หยุดไว้ก่อน' : r.error; return r.ok; };
   try {
-    const sinceQ = Date.now(); await HUB.sendInput(id, { type: 'bankQuery' });
-    let bank = await waitBank(g, sinceQ);
-    if (!bank) { note = 'คลังไม่ตอบ'; return { ok: false, error: note }; }
-    if (!freeSlots(bank).some((n) => n > 0)) { note = 'คลังเต็มทุกคลัง'; return { ok: false, error: note, full: true }; }
-    // 1) the remote bank bag (or already next to the keeper): try one deposit where it stands
-    const firstVault = freeSlots(bank).findIndex((n) => n > 0);
-    let here = (g.adapter.remoteBankUntil || 0) > Date.now();
-    const npcHere = await HUB.findNpc(g, { act: 'bank' });
-    if (!here && npcHere && Math.hypot(npcHere.me[0] - npcHere.x, npcHere.me[1] - npcHere.y) <= 2.5) here = true;
-    if (!here) {
-      // 2) to the town's bank keeper: AUTO off, warp to the town (Premium) if this map has none, walk, talk
-      g.bankBusy.phase = 'go'; moved = true;
-      const sinceT = Date.now();
-      const go = await HUB.goToNpc(id, g, { act: 'bank', stop: abort });
-      if (!go.ok) { note = abort() ? 'มีงานที่สำคัญกว่าเข้ามา (บอส/Raid) · หยุดไว้ก่อน' : go.error; return { ok: false, error: note }; }
-      bank = (await waitBank(g, sinceT)) || bank;
+    // 1) cheap gear to the NPC shop: from where it stands with Premium, else at the merchant
+    if (toSell.length) {
+      g.bankBusy.phase = 'sell'; g.soldSilver = 0;
+      let atShop = false;
+      for (const it of toSell) {
+        if (abort() || light()) break;
+        if (!g.adapter.inv.has(it.id)) continue;
+        let r = await sellOne(id, g, it.id, it.qty); // eslint-disable-line no-await-in-loop
+        if (!r.ok && r.premium && !atShop) { if (!(await go('sell'))) break; atShop = true; r = await sellOne(id, g, it.id, it.qty); } // eslint-disable-line no-await-in-loop
+        if (!r.ok) { note = r.why || 'ขายไม่สำเร็จ'; break; }
+        sold.push(it.label);
+        await HUB.sleep(200); // eslint-disable-line no-await-in-loop
+      }
+      if (sold.length) HUB.log.info(`acc ${id}: sold ${sold.length} cheap piece(s) to the NPC shop (under ${(s.sellBelow ?? 100000).toLocaleString('en-US')} G each) for ${g.soldSilver || 0} G`);
     }
-    // 3) deposit, a piece at a time like the game's own button, into the vaults with room; stop at the target weight
-    g.bankBusy.phase = 'deposit';
-    const room = freeSlots(bank); let v = room.findIndex((n) => n > 0); if (v < 0) v = firstVault;
-    for (const it of todo) {
-      if (abort()) { note = 'มีงานที่สำคัญกว่าเข้ามา (บอส/Raid)'; break; }
-      while (v >= 0 && v < room.length && room[v] <= 0) v++;
-      if (v < 0 || v >= room.length) { note = 'คลังเต็มแล้ว'; break; }
-      if (!g.adapter.inv.has(it.id)) continue;
-      const r = await deposit(id, g, v, it.id, it.qty); // eslint-disable-line no-await-in-loop
-      if (!r.ok) { note = r.why || 'ฝากไม่สำเร็จ'; break; }
-      room[v]--; done.push(it.label);
-      const w = Number(g.data.stats.weightPct);
-      if (Number.isFinite(w) && w <= (s.bankTo ?? 70)) break;
-      await HUB.sleep(250); // eslint-disable-line no-await-in-loop
+    // 2) dear gear on the central market at its known price (Premium only; the game refuses what it will not take)
+    if (toList.length && !light() && !abort()) {
+      g.bankBusy.phase = 'list';
+      const mine = g.myListings && g.myListings.list ? g.myListings.list.length : null;
+      let room = Math.min(5, mine == null ? 3 : Math.max(0, 40 - mine));
+      for (const it of toList) {
+        if (room <= 0 || abort() || light()) break;
+        if (!g.adapter.inv.has(it.id)) continue;
+        const r = await HUB.gameCommand(id, 'marketList', { itemId: it.id, qty: it.qty, unitPrice: Math.round(it.price) }); // eslint-disable-line no-await-in-loop
+        if (!r || !r.ok) { HUB.log.info(`acc ${id}: market list ${it.label}: ${(r && r.error) || 'refused'} -> stop listing this trip`); break; }
+        listed.push(`${it.label} ${Math.round(it.price).toLocaleString('en-US')}`); room--;
+        await HUB.sleep(600); // eslint-disable-line no-await-in-loop
+      }
     }
-    const left = room.reduce((a, b) => a + b, 0);
+    // 3) the bank for what is left worth keeping
+    const todo = HUB.bankCandidates(g);
+    if (todo.length && !light() && !abort()) {
+      g.bankBusy.phase = 'bank';
+      const sinceQ = Date.now(); await HUB.sendInput(id, { type: 'bankQuery' });
+      let bank = await waitBank(g, sinceQ);
+      if (!bank) note = 'คลังไม่ตอบ';
+      else {
+        const canBuy = () => s.bankBuyVault !== false && HUB.vaultPrice(bank.vaults.length) != null;
+        if (!freeSlots(bank).some((n) => n > 0) && !canBuy()) note = 'คลังเต็มทุกคลัง';
+        else {
+          // the remote bank bag (or already next to the keeper): deposit where it stands
+          let here = (g.adapter.remoteBankUntil || 0) > Date.now();
+          const npcHere = await HUB.findNpc(g, { act: 'bank' });
+          if (!here && npcHere && Math.hypot(npcHere.me[0] - npcHere.x, npcHere.me[1] - npcHere.y) <= 2.5) here = true;
+          if (!here) { const sinceT = Date.now(); if (await go('bank')) bank = (await waitBank(g, sinceT)) || bank; else bank = null; }
+          // 4) every vault full: one more for Gold (vaults 2-5), keeping goldKeep in hand
+          while (bank && !freeSlots(bank).some((n) => n > 0) && canBuy() && !abort()) {
+            const price = HUB.vaultPrice(bank.vaults.length); const gold = await goldOf(g); // eslint-disable-line no-await-in-loop
+            const keep = s.goldKeep ?? 500000;
+            if (gold == null || gold < price + keep) { note = `คลังเต็ม · Gold ไม่พอเปิดคลัง ${bank.vaults.length + 1} (${price.toLocaleString('en-US')} G + เก็บไว้ ${keep.toLocaleString('en-US')})`; break; }
+            const n0 = bank.vaults.length; const sinceB = Date.now();
+            await HUB.sendInput(id, { type: 'bankBuyVault' }); // eslint-disable-line no-await-in-loop
+            await HUB.sleep(800); await HUB.sendInput(id, { type: 'bankQuery' }); // eslint-disable-line no-await-in-loop
+            const b2 = await waitBank(g, sinceB); // eslint-disable-line no-await-in-loop
+            if (!b2 || b2.vaults.length <= n0) { note = (g.lastNotice && g.lastNotice.at >= sinceB ? g.lastNotice.text : '') || 'เปิดคลังเพิ่มไม่สำเร็จ'; break; }
+            bank = b2; vaultsBought++;
+            HUB.log.info(`acc ${id}: bank full -> bought vault ${b2.vaults.length} for ${price} G (Gold ${gold} -> ~${gold - price})`);
+            HUB.notify(id, 'bank', `🏦 คลังเต็ม: เปิดคลังที่ ${b2.vaults.length} ให้แล้ว ${price.toLocaleString('en-US')} Gold (เพิ่ม 100 ช่อง)`);
+          }
+          if (bank && freeSlots(bank).some((n) => n > 0)) {
+            g.bankBusy.phase = 'deposit';
+            const room = freeSlots(bank); let v = room.findIndex((n) => n > 0);
+            for (const it of todo) {
+              if (abort()) { note = 'มีงานที่สำคัญกว่าเข้ามา (บอส/Raid)'; break; }
+              while (v >= 0 && v < room.length && room[v] <= 0) v++;
+              if (v < 0 || v >= room.length) { note = 'คลังเต็มแล้ว'; break; }
+              if (!g.adapter.inv.has(it.id)) continue;
+              const r = await deposit(id, g, v, it.id, it.qty); // eslint-disable-line no-await-in-loop
+              if (!r.ok) { note = r.why || 'ฝากไม่สำเร็จ'; break; }
+              room[v]--; done.push(it.label);
+              if (light()) break;
+              await HUB.sleep(250); // eslint-disable-line no-await-in-loop
+            }
+            g.bankLeft = room.reduce((x, y) => x + y, 0);
+          } else if (bank && !note) note = 'คลังเต็มทุกคลัง';
+        }
+      }
+    }
     const w1 = Number(g.data.stats.weightPct);
-    HUB.log.info(`acc ${id}: bank (${why}) deposited ${done.length} piece(s)${done.length ? ' [' + done.slice(0, 5).join(', ') + (done.length > 5 ? ', …' : '') + ']' : ''} · weight ${Number.isFinite(w0) ? Math.round(w0) : '?'}% -> ${Number.isFinite(w1) ? Math.round(w1) : '?'}% · ${left} bank slot(s) left${note ? ' · ' + note : ''}`);
-    g.sysBank = { ok: done.length > 0, why: done.length ? `ฝาก ${done.length} ชิ้น · คลังเหลือ ${left} ช่อง` : note, at: Date.now() };
-    if (done.length) {
-      g.data.log('other', `🏦 ฝากอุปกรณ์เข้าคลัง ${done.length} ชิ้น · กระเป๋า ${Number.isFinite(w0) ? Math.round(w0) : '?'}% → ${Number.isFinite(w1) ? Math.round(w1) : '?'}%`);
-      HUB.notify(id, 'bank', `🏦 กระเป๋าเต็ม: ฝากอุปกรณ์เข้าคลังให้แล้ว ${done.length} ชิ้น (${done.slice(0, 3).join(', ')}${done.length > 3 ? ' …' : ''}) · กระเป๋า ${Number.isFinite(w0) ? Math.round(w0) : '?'}% → ${Number.isFinite(w1) ? Math.round(w1) : '?'}% · คลังเหลือ ${left} ช่อง${note ? ' · ' + note : ''}`);
+    const pct = (w) => (Number.isFinite(w) ? Math.round(w) : '?');
+    const left = g.bankLeft;
+    const parts = [sold.length && `ขาย NPC ${sold.length} ชิ้น ${(g.soldSilver || 0).toLocaleString('en-US')} G`, listed.length && `ลงตลาด ${listed.length} ชิ้น`, done.length && `ฝากคลัง ${done.length} ชิ้น`, vaultsBought && `เปิดคลังเพิ่ม ${vaultsBought}`].filter(Boolean);
+    HUB.log.info(`acc ${id}: bag (${why}) sold ${sold.length}, listed ${listed.length}${listed.length ? ' [' + listed.slice(0, 3).join(', ') + ']' : ''}, deposited ${done.length}${done.length ? ' [' + done.slice(0, 5).join(', ') + (done.length > 5 ? ', …' : '') + ']' : ''} · weight ${pct(w0)}% -> ${pct(w1)}%${left != null ? ` · ${left} bank slot(s) left` : ''}${note ? ' · ' + note : ''}`);
+    const any = sold.length + listed.length + done.length > 0;
+    g.sysBank = { ok: any, why: any ? parts.join(' · ') + (left != null ? ` · คลังเหลือ ${left} ช่อง` : '') : note, at: Date.now() };
+    if (any) {
+      g.data.log('other', `🏦 กระเป๋าเต็ม: ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
+      HUB.notify(id, 'bank', `🏦 กระเป๋าเต็ม: ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%${left != null ? ` · คลังเหลือ ${left} ช่อง` : ''}${note ? ' · ' + note : ''}`);
     }
-    if (left <= 0) return { ok: done.length > 0, deposited: done.length, full: true, error: note };
-    return done.length ? { ok: true, deposited: done.length, left } : { ok: false, error: note || 'ไม่ได้ฝากอะไร' };
+    const full = /คลังเต็ม/.test(note);
+    return any ? { ok: true, deposited: done.length, sold: sold.length, listed: listed.length, left, full: full && !light() } : { ok: false, error: note || 'ไม่ได้ทำอะไร', full };
   } finally {
     // back to where it farmed (the way-back walk of farm.js: warp, walk to the spot, AUTO on)
     if (moved && from && from.map && !HUB.inRaid(g)) g.loopBack = { map: from.map, x: from.x, y: from.y, at: Date.now(), done: false, why: 'bank' };
@@ -118,11 +221,12 @@ HUB.bankTick = function bankTick() {
     if (g.bankNextAt && now < g.bankNextAt) continue;
     g.bankNextAt = now + 20 * 60000;
     HUB.bankTrip(id, 'bag full').then((r) => {
-      if (r.ok) return;
+      if (r.ok && !r.full) return;
+      if (r.ok) { g.bankNextAt = Date.now() + 6 * 3600000; HUB.notify(id, 'bank', '🏦 คลังเต็มทุกคลังแล้ว (คลัง 6 ขึ้นไปต้องใช้เพชร โปรแกรมไม่ซื้อให้) · ขาย/ย่อยของในคลังเพื่อให้ฝากต่อได้'); return; }
       g.bankNextAt = Date.now() + 6 * 3600000;
       HUB.log.info(`acc ${id}: bank trip: ${r.error}`);
       g.sysBank = { ok: false, why: r.error, at: Date.now() };
-      HUB.notify(id, 'bank', r.full ? '🏦 กระเป๋าเต็มแต่คลังเต็มทุกคลังแล้ว · เปิดคลังเพิ่มหรือขาย/ย่อยของในคลัง (โปรแกรมไม่ซื้อคลังให้)' : `🏦 กระเป๋าเต็ม ฝากของเข้าคลังไม่ได้: ${r.error}`);
+      HUB.notify(id, 'bank', r.full ? '🏦 กระเป๋าเต็มแต่คลังเต็มทุกคลังแล้ว (คลัง 6 ขึ้นไปต้องใช้เพชร โปรแกรมไม่ซื้อให้) · ขาย/ย่อยของในคลังเพื่อให้ฝากต่อได้' : `🏦 กระเป๋าเต็ม ฝากของเข้าคลังไม่ได้: ${r.error}`);
     }).catch((e) => { g.bankBusy = null; HUB.log.warn(`acc ${id}: bank trip: ${e.message}`); });
   }
 };

@@ -400,7 +400,22 @@ function deathRateCheck(id, g) {
   const here = rows.find((x) => x.map === map);
   const better = rows.filter((x) => x.map !== map && (x.deathsHr == null || x.deathsHr < n / 2) && (!here || x.netHr > here.netHr))[0];
   HUB.log.info(`acc ${id}: ${n} deaths in the last hour on ${map} (~${n * 5000} G in respawns)${better ? ` -> suggest ${better.map} (${better.netHr}/h)` : ''}`);
-  HUB.notify(id, 'deathRate', `☠ ตาย ${n} ครั้งใน 1 ชม. ที่ ${HUB.mapName(map)} · ค่าเกิด ~${(n * 5000).toLocaleString('en-US')} G/ชม.${here ? ` (เงินจากมอน ~${Math.round(here.killSilverHr / 1000)}k/ชม.)` : ''}${better ? ` · แมพที่คุ้มกว่า: ${better.name} ~${Math.round(better.netHr / 1000)}k/ชม. (กด 📊 แมพที่เคยฟาร์ม → ไปฟาร์ม)` : ''}`);
+  // the player's choice (5 Dec, 7 days unattended; a log: acc 2 died 783 times in a few days on one map): with nobody at the game window
+  // and nothing else driving it, go to the better map by itself (the ledger's own numbers: fewer deaths and more net Gold an hour)
+  const s = HUB.store.data.settings;
+  const away = !(g.win && !g.win.isDestroyed() && g.win.isFocused()) && (!g.focusAt || now - g.focusAt > 10 * 60000);
+  const move = better && s.deathAutoMove !== false && away && !HUB.driverOf(g) && !g.travelling && HUB.isFieldMap(map) && HUB.isFieldMap(better.map);
+  HUB.notify(id, 'deathRate', `☠ ตาย ${n} ครั้งใน 1 ชม. ที่ ${HUB.mapName(map)} · ค่าเกิด ~${(n * 5000).toLocaleString('en-US')} G/ชม.${here ? ` (เงินจากมอน ~${Math.round(here.killSilverHr / 1000)}k/ชม.)` : ''}${better ? (move ? ` · ย้ายไปฟาร์มที่ ${better.name} ให้แล้ว (~${Math.round(better.netHr / 1000)}k/ชม.)` : ` · แมพที่คุ้มกว่า: ${better.name} ~${Math.round(better.netHr / 1000)}k/ชม. (กด 📊 แมพที่เคยฟาร์ม → ไปฟาร์ม)`) : ''}`);
+  if (!move) return;
+  HUB.log.info(`acc ${id}: too many deaths on ${map} -> moving to ${better.map}`);
+  g.data.log('other', `☠ ตายบ่อยที่ ${HUB.mapName(map)} · ย้ายไปฟาร์มที่ ${better.name}`);
+  (async () => {
+    const r = await travelTo(id, g, better.map);
+    if (!r.ok) { HUB.log.info(`acc ${id}: move after deaths: ${r.error}`); await HUB.setAuto(id, true); return; }
+    const ok = await arrive(id, g, better.map);
+    HUB.log.info(`acc ${id}: move after deaths -> ${ok ? 'farming on ' + better.map : 'did not arrive in 6 minutes'}`);
+    if (!ok) await HUB.setAuto(id, true);
+  })().catch((e) => HUB.log.warn(`acc ${id}: move after deaths: ${e.message}`));
 }
 // ---------- sent to town by the game: back to the farm map ----------
 // A log: after a death (or the game reloading the character) the account stood in the town for 5-6 hours, AUTO on and nothing to hit,
