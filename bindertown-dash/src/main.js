@@ -501,6 +501,7 @@ function closeGame(id) {
   const g = HUB.rt(id);
   if (g.win && !g.win.isDestroyed()) g.win.destroy();
 }
+HUB.openGameWin = (id, opts) => openGame(id, opts); HUB.closeGameWin = (id) => closeGame(id); HUB.updater = updater; // for the Telegram remote
 HUB.openGames = function openGames() {
   return [...HUB.games.entries()].filter(([, g]) => g.win && !g.win.isDestroyed());
 };

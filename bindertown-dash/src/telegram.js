@@ -44,6 +44,19 @@ async function send(token, chatId, text) {
   await call(token, 'sendMessage', { chat_id: chatId, text: String(text).slice(0, 4000) });
 }
 
+// a picture (the game screen) with a caption
+async function sendPhoto(token, chatId, jpeg, caption = '') {
+  const form = new FormData();
+  form.append('chat_id', String(chatId)); if (caption) form.append('caption', String(caption).slice(0, 1000));
+  form.append('photo', new Blob([jpeg], { type: 'image/jpeg' }), 'game.jpg');
+  const res = await fetch(`${API}${token}/sendPhoto`, { method: 'POST', body: form });
+  const json = await res.json().catch(() => ({}));
+  if (!json.ok) throw new Error(json.description || `HTTP ${res.status}`);
+  return json.result;
+}
+// the "/" menu in the Telegram app
+const setCommands = (token, commands) => call(token, 'setMyCommands', { commands });
+
 // Long-polls the bot for messages. Only messages from `chatId` reach `onCommand`;
 // anything else is ignored (and reported through `onIgnored`, for the log).
 class Remote {
@@ -103,4 +116,4 @@ class Remote {
   }
 }
 
-module.exports = { findChatId, botInfo, send, Remote };
+module.exports = { findChatId, botInfo, send, sendPhoto, setCommands, Remote };

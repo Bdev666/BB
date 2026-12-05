@@ -443,4 +443,25 @@ t('adapter: the server restart notices (drain = a new build, maintenance = short
   const p = out.filter((x) => x.type === 'patch');
   assert.deepStrictEqual(p.map((x) => [x.kind, x.inMs, x.build]), [['drain', 120000, '20261206-010101'], ['maintenance', 0, '']]);
 });
+t('telegram commands: help, switches, one account, alerts, map move needs the list first', async () => {
+  HUB.telegram = require(path.join(__dirname, '..', 'src', 'telegram'));
+  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote'));
+  const keep = { rt: HUB.rt, account: HUB.account, games: HUB.games, pushState: HUB.pushState, openGames: HUB.openGames };
+  HUB.store.data.accounts = [{ id: 1, name: 'A' }, { id: 2, name: 'B' }];
+  HUB.store.data.settings = { autoSell: true, worldBossAuto: false };
+  const g1 = { win: null, alerts: new Set(['potion:hi_potion', 'login']), data: { stats: { name: 'Mage1' } } };
+  const g2 = { win: null, alerts: new Set(), data: { stats: {} } };
+  HUB.rt = (id) => (id === 1 ? g1 : g2); HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id); HUB.games = new Map([[1, g1], [2, g2]]);
+  const help = await HUB.remoteCommand('/help');
+  for (const c of ['/acc', '/money', '/shot', '/bank', '/maps', '/go', '/set', '/update', '/claim', '/reload']) assert.ok(help.includes(c), c);
+  assert.ok(/ปิดอยู่/.test(await HUB.remoteCommand('/acc 1')));
+  const al = await HUB.remoteCommand('/alerts');
+  assert.ok(/ยาใกล้หมด hi_potion/.test(al) && /ต้องล็อกอินใหม่/.test(al), al);
+  assert.ok(/✅ ขาย/.test(await HUB.remoteCommand('/set')) && /⬜ บอสโลก/.test(await HUB.remoteCommand('/set')));
+  assert.ok(/ปิด/.test(await HUB.remoteCommand('/set ขาย off'))); assert.strictEqual(HUB.store.data.settings.autoSell, false);
+  await HUB.remoteCommand('/set worldBossAuto on'); assert.strictEqual(HUB.store.data.settings.worldBossAuto, true);
+  assert.ok(/\/maps/.test(await HUB.remoteCommand('/go 1')));
+  assert.ok(/ไม่รู้จัก/.test(await HUB.remoteCommand('/nope')));
+  Object.assign(HUB, keep);
+});
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });
