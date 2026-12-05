@@ -6,6 +6,7 @@ const remote = new HUB.telegram.Remote({
   onIgnored: (m) => HUB.log.warn(`telegram: ignored a message from another chat (${m.chat && m.chat.id})`),
   onError: (err) => HUB.log.once('tg-remote', 60000, 'warn', 'telegram remote:', err.message || err),
 });
+HUB.stopRemote = () => { if (remote.running) remote.stop(); };
 HUB.syncRemote = HUB.syncRemote = function syncRemote() {
   const s = HUB.store.data.settings;
   if (s.telegramRemote && s.telegram.token && s.telegram.chatId) { remote.start(s.telegram.token, s.telegram.chatId); HUB.log.info('telegram remote: on'); }

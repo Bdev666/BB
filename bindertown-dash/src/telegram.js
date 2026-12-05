@@ -15,12 +15,26 @@ async function call(token, method, body, signal) {
   return json.result;
 }
 
-// Find the chat of whoever last sent the bot a message (/start)
-async function findChatId(token) {
-  const updates = await call(token, 'getUpdates', { timeout: 0 });
-  for (let i = updates.length - 1; i >= 0; i--) {
-    const msg = updates[i].message || updates[i].my_chat_member;
-    if (msg && msg.chat) return String(msg.chat.id);
+// The bot behind a KEY (its @name, so the player knows which chat to open); null = wrong KEY
+async function botInfo(token) {
+  const me = await call(token, 'getMe', {});
+  return me ? { username: me.username || '', name: me.first_name || '' } : null;
+}
+
+// Find the chat of whoever messages the bot. Looks at what is waiting first, then waits up to waitMs for a new message.
+// Telegram keeps a message only 24 hours and the START button shows only the first time, so "pressed START yesterday" found nothing:
+// now any message sent while this waits counts. A webhook (set by another program) would hide every message: removed first.
+const chatOf = (u) => { const m = u.message || u.edited_message || u.my_chat_member || (u.callback_query && u.callback_query.message); return m && m.chat && m.chat.type === 'private' ? String(m.chat.id) : m && m.chat ? String(m.chat.id) : null; };
+async function findChatId(token, waitMs = 0) {
+  try { const wh = await call(token, 'getWebhookInfo', {}); if (wh && wh.url) await call(token, 'deleteWebhook', {}); } catch { /* the poll below says what is wrong */ }
+  let updates = await call(token, 'getUpdates', { timeout: 0 });
+  for (let i = updates.length - 1; i >= 0; i--) { const c = chatOf(updates[i]); if (c) return c; }
+  let offset = updates.length ? updates[updates.length - 1].update_id + 1 : 0;
+  const end = Date.now() + waitMs;
+  while (Date.now() < end) {
+    const left = Math.max(1, Math.min(20, Math.round((end - Date.now()) / 1000)));
+    updates = await call(token, 'getUpdates', { offset, timeout: left }); // eslint-disable-line no-await-in-loop
+    for (const u of updates) { offset = u.update_id + 1; const c = chatOf(u); if (c) return c; }
   }
   return null;
 }
@@ -89,4 +103,4 @@ class Remote {
   }
 }
 
-module.exports = { findChatId, send, Remote };
+module.exports = { findChatId, botInfo, send, Remote };

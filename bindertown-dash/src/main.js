@@ -1294,12 +1294,21 @@ function registerIpc() {
     HUB.syncRemote();
     HUB.pushState();
   });
+  // step 1: which bot is this KEY (the settings page then says "send @name a message now")
+  handle('telegram-bot', async (token) => {
+    token = String(token || '').trim();
+    if (!/^\d+:[\w-]{30,}$/.test(token)) return { ok: false, error: 'KEY ไม่ถูกรูปแบบ (ต้องหน้าตาแบบ 123456789:AAH...) · คัดลอกจาก @BotFather ทั้งบรรทัด' };
+    try { const b = await HUB.telegram.botInfo(token); return b ? { ok: true, ...b } : { ok: false, error: 'KEY ใช้ไม่ได้' }; } catch (err) { return { ok: false, error: /Unauthorized|404/.test(String(err.message)) ? 'KEY ใช้ไม่ได้ (ผิด หรือถูกเปลี่ยนใน @BotFather แล้ว)' : String(err.message || err) }; }
+  });
+  // step 2: wait (up to 2 minutes) for a message to the bot from the player's chat
   handle('telegram-connect', async (token) => {
     token = String(token || '').trim();
     if (!/^\d+:[\w-]{30,}$/.test(token)) return { ok: false, error: 'KEY ไม่ถูกรูปแบบ' };
+    HUB.stopRemote(); // its own long poll would take the message first (and Telegram refuses two at once)
     try {
-      const chatId = await HUB.telegram.findChatId(token);
-      if (!chatId) return { ok: false, error: 'ยังไม่เจอแชท · เปิดแชทกับบอทใน Telegram แล้วกด START ก่อน แล้วกดเชื่อมต่ออีกครั้ง' };
+      const chatId = await HUB.telegram.findChatId(token, 120000);
+      if (!chatId) HUB.syncRemote();
+      if (!chatId) return { ok: false, error: 'ไม่มีข้อความเข้าบอทใน 2 นาที · เปิดแชทกับบอทชื่อที่ขึ้นด้านบน พิมพ์อะไรก็ได้ (เช่น hi) แล้วกดเชื่อมต่ออีกครั้ง' };
       HUB.store.data.settings.telegram = { token, chatId };
       HUB.store.save();
       HUB.syncRemote();
@@ -1307,7 +1316,8 @@ function registerIpc() {
       HUB.pushState();
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: String(err.message || err) };
+      HUB.syncRemote();
+      return { ok: false, error: /Unauthorized|404/.test(String(err.message)) ? 'KEY ใช้ไม่ได้ (ผิด หรือถูกเปลี่ยนใน @BotFather แล้ว)' : String(err.message || err) };
     }
   });
   handle('telegram-disconnect', () => {

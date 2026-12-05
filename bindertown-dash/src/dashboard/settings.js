@@ -82,8 +82,13 @@ $('#clear-cache').addEventListener('click', async () => {
 });
 $('#test-notify').addEventListener('click', () => dash.invoke('test-notify'));
 $('#tg-connect').addEventListener('click', async () => {
-  $('#tg-msg').textContent = 'กำลังเชื่อมต่อ...';
+  const btn = $('#tg-connect'); btn.disabled = true;
+  $('#tg-msg').textContent = 'กำลังตรวจ KEY...';
+  const b = await dash.invoke('telegram-bot', $('#tg-token').value);
+  if (!b.ok) { $('#tg-msg').textContent = b.error; btn.disabled = false; return; }
+  $('#tg-msg').textContent = `KEY ถูกต้อง: บอท @${b.username} · เปิด Telegram ค้นหา @${b.username} แล้วพิมพ์อะไรก็ได้ (เช่น hi) ส่งไปตอนนี้ · รอได้ 2 นาที...`;
   const r = await dash.invoke('telegram-connect', $('#tg-token').value);
+  btn.disabled = false;
   $('#tg-msg').textContent = r.ok ? 'เชื่อมต่อแล้ว บอทส่งข้อความทักทายไปแล้ว' : r.error;
   if (r.ok) $('#tg-token').value = '';
 });
