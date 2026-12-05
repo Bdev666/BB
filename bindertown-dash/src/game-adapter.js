@@ -415,7 +415,20 @@ class BinderTownAdapter {
       case 'humanCheck': out.push({ type: 'humanCheck', why: String(e.why || ''), t: at }); break;
       case 'humanResult': out.push({ type: 'humanResult', ok: !!e.ok, t: at }); break;
       case 'notice': if (e.text) out.push({ type: 'info', notice: true, text: String(e.text), t: at }); break;
-      case 'maintenance': out.push({ type: 'info', text: 'เกมแจ้งปิดปรับปรุง', t: at }); break;
+      // the server's restart notices (game code: 'maintenance' {inMs} = short maintenance in inMs, 0 = called off; 'drain' {inMs,
+      // version: {build}} = a new build: the page shows its update card and refreshes by itself once the new build is up)
+      case 'maintenance': {
+        const inMs = Math.max(0, Number(e.inMs) || 0);
+        out.push({ type: 'patch', kind: 'maintenance', inMs, build: '', t: at });
+        if (inMs > 0) out.push({ type: 'info', text: `เกมแจ้งปิดปรับปรุงสั้นๆ ในอีก ${Math.ceil(inMs / 60000)} นาที`, t: at });
+        break;
+      }
+      case 'drain': {
+        const inMs = Math.max(0, Number(e.inMs) || 0); const build = e.version && e.version.build ? String(e.version.build) : '';
+        out.push({ type: 'patch', kind: 'drain', inMs, build, t: at });
+        out.push({ type: 'info', text: `เกมจะอัปเดตแพตช์ใหม่${build ? ` (${build})` : ''} ในอีก ${Math.ceil(inMs / 60000)} นาที · เกมรีเฟรชเอง`, t: at });
+        break;
+      }
       case 'socialInvite':
         if (e.kind === 'party') out.push({ type: 'party', from: e.from, text: `${e.from} ชวนเข้า Party${e.partyName ? ` "${e.partyName}"` : ''}`, t: at });
         break;

@@ -14,6 +14,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'health'));
 require(path.join(__dirname, '..', 'src', 'features', 'advisor'));
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 require(path.join(__dirname, '..', 'src', 'features', 'motion'));
+require(path.join(__dirname, '..', 'src', 'features', 'reconnect'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
 
@@ -367,5 +368,39 @@ t('adapter: the bank list and the remote bank bag are read', () => {
   assert.strictEqual(a.bank.vaults.length, 2); assert.deepStrictEqual(a.bank.vaults[0][0], { id: 'potion', qty: 1 }); assert.strictEqual(a.bank.gold, 5);
   a.server({ type: 'pass', state: {}, remoteBankUntil: 123, bought: [], firstTopup: [] }, Date.now(), out);
   assert.strictEqual(a.remoteBankUntil, 123);
+});
+// ---- a long outage (25 Nov: 4+ hours, the old code stopped after 5 tries an hour) ----
+t('reconnect: past the 5 fast tries it keeps trying every 10 minutes, and at once when the server answers', async () => {
+  const keep = { rt: HUB.rt, openGames: HUB.openGames, setAlert: HUB.setAlert, notify: HUB.notify, fetchVersion: HUB.fetchVersion };
+  const now = Date.now(); const alerts = []; const notes = []; let reloads = 0;
+  const g = { inGame: true, status: 'offline', alerts: new Set(), win: { isDestroyed: () => false, webContents: { reload: () => { reloads++; } } },
+    rcAttempts: [now - 50 * 60000, now - 40 * 60000, now - 30 * 60000, now - 20 * 60000, now - 9 * 60000] };
+  HUB.store.data.settings = { autoReconnect: true, reconnectMinutes: 3 };
+  HUB.rt = () => g; HUB.openGames = () => [[1, g]];
+  HUB.setAlert = (id, k, on) => { alerts.push([k, on]); if (on) g.alerts.add(k); };
+  HUB.notify = (id, k, text) => notes.push(text);
+  HUB.scheduleReload(1, 'test', 30000);
+  assert.ok(g.rc && g.rc.pending && g.rc.slow, 'a 6th try is still planned');
+  assert.ok(Math.abs(g.rc.at - Date.now() - 10 * 60000) < 2000, 'ten minutes later');
+  assert.deepStrictEqual(alerts, [['reconnectLimit', true]]);
+  // three minutes on, the game's server answers: the try moves to now
+  g.rc.made -= 3 * 60000; HUB.serverLook.at = 0;
+  HUB.fetchVersion = async () => ({ ok: true, json: async () => ({ build: '20261205-000000' }) });
+  HUB.reconnectTick(); await HUB.sleep(20);
+  assert.ok(g.rc.at <= Date.now(), 'reconnects now');
+  HUB.reconnectTick(); assert.strictEqual(reloads, 1); assert.strictEqual(g.status, 'reconnecting');
+  // out of the game for 16 minutes: said once
+  g.status = 'offline'; g.downSince = Date.now() - 16 * 60000; g.rc = { pending: true, at: Date.now() + 60000, slow: false, made: Date.now() };
+  HUB.reconnectTick(); HUB.reconnectTick(); await HUB.sleep(20);
+  assert.strictEqual(notes.length, 1); assert.ok(/หลุดจากเกมมา 16 นาที/.test(notes[0]), notes[0]);
+  Object.assign(HUB, keep);
+});
+t('adapter: the server restart notices (drain = a new build, maintenance = short downtime)', () => {
+  const { BinderTownAdapter } = require(path.join(__dirname, '..', 'src', 'game-adapter'));
+  const a = new BinderTownAdapter(); const out = [];
+  a.server({ type: 'drain', inMs: 120000, version: { build: '20261206-010101', kind: 'patch' } }, Date.now(), out);
+  a.server({ type: 'maintenance', inMs: 0 }, Date.now(), out);
+  const p = out.filter((x) => x.type === 'patch');
+  assert.deepStrictEqual(p.map((x) => [x.kind, x.inMs, x.build]), [['drain', 120000, '20261206-010101'], ['maintenance', 0, '']]);
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

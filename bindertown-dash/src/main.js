@@ -20,6 +20,7 @@ if (process.env.BD_DEBUG) { globalThis.__HUB = HUB; globalThis.__ADAPTER = __m1;
 
 const DEFAULT_GAME_URL = 'https://play.bindertowngame.com/';
 let gameUrl = DEFAULT_GAME_URL; // read from settings once at startup
+HUB.gameUrl = () => gameUrl;
 const GAME_HOSTS = ['bindertowngame.com'];
 const MAX_ACCOUNTS = 10;
 
@@ -685,6 +686,19 @@ function handleEvents(id, events) {
         // only the server's notices answer a command (not our own level-up lines etc.)
         if (ev.notice) { g.lastNotice = { text: ev.text, at: Date.now() }; const wm = /(?:วาร์ป|warp)[^0-9]{0,40}(\d+)\s*(?:วินาที|วิ|s\b)/i.exec(ev.text || ''); if (wm) g.warpWaitMs = Math.min(60000, (Number(wm[1]) + 1) * 1000); } // a warp cooldown the game named
         break;
+      case 'patch': {
+        // the game's server restarts soon (maintenance / a new build): the page refreshes by itself; the reconnect above covers a long
+        // one. Said once for all accounts.
+        g.patch = ev.inMs > 0 ? { kind: ev.kind, at: Date.now() + ev.inMs, build: ev.build } : null;
+        if (!(ev.inMs > 0)) { HUB.log.info(`acc ${id}: the game called off its maintenance`); break; }
+        const key = `${ev.kind}:${ev.build || Math.round((Date.now() + ev.inMs) / 300000)}`;
+        HUB.patchSaid = HUB.patchSaid || new Set();
+        if (HUB.patchSaid.has(key)) break;
+        HUB.patchSaid.add(key);
+        HUB.log.info(`acc ${id}: the game's server restarts in ${Math.round(ev.inMs / 1000)} s (${ev.kind}${ev.build ? ', build ' + ev.build : ''})`);
+        HUB.notify(null, 'maintenance', `⚙ เกมจะ${ev.kind === 'drain' ? 'อัปเดตแพตช์ใหม่' : 'ปิดปรับปรุงสั้นๆ'} ในอีก ${Math.ceil(ev.inMs / 60000)} นาที · หน้าเกมรีเฟรชเอง แล้วโปรแกรมพากลับไปฟาร์มต่อ ถ้าปิดนานก็ลองต่อเองไม่หยุด`);
+        break;
+      }
       case 'bag':
         for (const it of ev.items || []) {
           const limit = s.itemWatch[it.name];
@@ -710,7 +724,6 @@ require('./features/motion');
 // It never reconnects when the character is playing elsewhere (4001), was disconnected by
 // the game's staff (4005), the game asks for a human check, or the sign-in has expired:
 // those are notified for the player to handle.
-const RECONNECT_MAX_PER_HOUR = 5;
 
 function classifyVeil(veil) {
   if (!veil) return null;
@@ -721,49 +734,10 @@ function classifyVeil(veil) {
   return null;
 }
 
-function scheduleReload(id, reason, baseDelayMs) {
-  const s = HUB.store.data.settings;
-  const g = HUB.rt(id);
-  if (!s.autoReconnect || !g.win || g.win.isDestroyed()) return;
-  if (g.rc && g.rc.pending) return; // one at a time
-  const now = Date.now();
-  g.rcAttempts = (g.rcAttempts || []).filter((t) => now - t < 3600 * 1000);
-  if (g.rcAttempts.length >= RECONNECT_MAX_PER_HOUR) {
-    HUB.setAlert(id, 'reconnectLimit', true, `ต่อใหม่อัตโนมัติครบ ${RECONNECT_MAX_PER_HOUR} ครั้งในชั่วโมงนี้แล้ว (${reason}) · หยุดลองเพื่อไม่ให้วนไม่จบ กรุณาดูหน้าเกม`);
-    return;
-  }
-  // back off: each extra try this hour waits twice as long (at most 15 minutes)
-  const delay = Math.min(15 * 60000, baseDelayMs * 2 ** g.rcAttempts.length);
-  g.rc = { pending: true, at: now + delay, reason };
-  HUB.log.info(`acc ${id}: reconnect in ${Math.round(delay / 1000)} s (${reason}, try ${g.rcAttempts.length + 1}/${RECONNECT_MAX_PER_HOUR} this hour)`);
-  HUB.pushState();
-}
-
-function reconnectTick() {
-  const now = Date.now();
-  const s = HUB.store.data.settings;
-  for (const [id, g] of HUB.openGames()) {
-    if (g.demo) continue;
-    // stuck page (not answering) for 30 s
-    if (g.hangSince && now - g.hangSince > 30000) { g.hangSince = 0; scheduleReload(id, 'หน้าเกมค้าง', 1000); }
-    // disconnected (or the game's own reconnect still spinning) for too long
-    const lost = g.status === 'disconnected' || g.status === 'offline' || g.veil === 'dropping';
-    if (lost) g.lostSince = g.lostSince || now; else g.lostSince = 0;
-    // tries 30 s, 1, 2, 4, 8 min apart: covers ~15 minutes of an outage before giving up
-    if (g.lostSince && now - g.lostSince > s.reconnectMinutes * 60000) scheduleReload(id, 'หลุดนานเกินไป', 30000);
-    if (g.rc && g.rc.pending && now >= g.rc.at) {
-      const reason = g.rc.reason;
-      g.rc = null;
-      g.rcAttempts = [...(g.rcAttempts || []), now];
-      g.lostSince = 0;
-      g.status = 'reconnecting';
-      g.loadedAt = now;
-      HUB.log.info(`acc ${id}: reconnecting (reload page) — ${reason}`);
-      try { g.win.webContents.reload(); } catch (err) { HUB.log.error(`acc ${id}: reload failed`, err); }
-      HUB.pushState();
-    }
-  }
-}
+require('./features/reconnect');
+const scheduleReload = (...a) => HUB.scheduleReload(...a);
+const reconnectTick = () => HUB.reconnectTick();
+const mins = (ms) => HUB.outageText(ms);
 
 // What the game page shows: disconnect boxes, sign-in screen. Called with every snapshot.
 function watchScreen(id, snap) {
@@ -780,6 +754,12 @@ function watchScreen(id, snap) {
   HUB.setAlert(id, 'login', !!(scr.login && acc && acc.signedIn), 'ต้องล็อกอินใหม่ (การล็อกอินหมดอายุ) · เปิดหน้าเกมแล้วล็อกอิน');
   if (snap && snap.ready) {
     if (g.status === 'reconnecting') HUB.log.info(`acc ${id}: back in the game after reconnect`);
+    if (g.downSince && !g.veil && g.status !== 'disconnected' && g.status !== 'offline') { // the game's own "reconnecting" box is not back yet
+      const out = Date.now() - g.downSince;
+      HUB.log.info(`acc ${id}: back in the game after ${Math.round(out / 1000)} s out`);
+      if (out >= 15 * 60000) HUB.notify(id, 'disconnect', `✅ กลับเข้าเกมแล้ว หลังหลุดไป ${mins(out)} · ระบบพากลับไปฟาร์มต่อเอง`);
+      g.downSince = 0; g.downSaid = null; g.rcAttempts = [];
+    }
     for (const k of ['crash', 'reconnectLimit']) if (g.alerts.has(k) && g.status !== 'crashed') HUB.setAlert(id, k, false);
   }
 }
