@@ -17,6 +17,8 @@ Module._load = function (req, ...rest) {
 };
 const realTimeout = setTimeout; global.setTimeout = (fn, ms) => realTimeout(fn, ms > 1000 ? 1e9 : ms); // no 10 s / 30 min waits
 global.setInterval = () => 0;
+// the Windows flow (the players' PCs): on a Mac the updater only opens the download page, so the CI's Mac run tests this one too
+Object.defineProperty(process, 'platform', { value: 'win32' });
 const u = require(path.join(__dirname, '..', 'src', 'updater'));
 const wait = (ms) => new Promise((r) => realTimeout(r, ms));
 (async () => {
