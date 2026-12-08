@@ -39,9 +39,10 @@ async function findChatId(token, waitMs = 0) {
   return null;
 }
 
-async function send(token, chatId, text) {
+// markup: buttons under the chat box (a reply keyboard), so the phone can tap instead of type
+async function send(token, chatId, text, markup) {
   if (!token || !chatId) return;
-  await call(token, 'sendMessage', { chat_id: chatId, text: String(text).slice(0, 4000) });
+  await call(token, 'sendMessage', { chat_id: chatId, text: String(text).slice(0, 4000), ...(markup ? { reply_markup: markup } : {}) });
 }
 
 // a picture (the game screen) with a caption
@@ -104,7 +105,7 @@ class Remote {
           // eslint-disable-next-line no-await-in-loop
           try { reply = await this.onCommand(m.text.trim()); } catch (err) { reply = `ทำไม่สำเร็จ: ${err.message || err}`; }
           // eslint-disable-next-line no-await-in-loop
-          if (reply) await send(this.token, this.chatId, reply).catch((err) => this.onError(err));
+          if (reply) await send(this.token, this.chatId, typeof reply === 'object' ? reply.text : reply, typeof reply === 'object' ? reply.markup : undefined).catch((err) => this.onError(err));
         }
       } catch (err) {
         if (!this.running) break;

@@ -94,6 +94,7 @@ const HELP = [
   '/daily — ของรอรับ · /bosses — บอส · /events — อีเวนต์',
   '',
   '/respawn all — เกิดใหม่บัญชีที่ตาย',
+  '/salvage all — ย่อยของไร้ค่า (ดูก่อน แล้วยืนยัน)',
   '/buy 1 — ซื้อยาร้าน NPC (ไม่ใส่เลข = ดูรายการ)',
   '/wb — ส่งทุกบัญชีไปบอสโลก',
   '/bounty on|off all — ค่าหัวรายวัน',
@@ -122,13 +123,114 @@ const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc
   ['bag', 'กระเป๋า/คลัง'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['bank', 'ขาย/ลงตลาด/ฝาก เช่น /bank 1'], ['maps', 'แมพที่เคยฟาร์ม'],
   ['go', 'ย้ายแมพ เช่น /go 1 2'], ['claim', 'รับของ /claim all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
-  ['respawn', 'เกิดใหม่ /respawn all'], ['buy', 'ซื้อยา /buy 1'], ['wb', 'ไปบอสโลก'], ['bounty', 'ค่าหัว /bounty on all'], ['finder', 'หาแมพฟาร์ม /finder on 1'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
+  ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['wb', 'ไปบอสโลก'], ['bounty', 'ค่าหัว /bounty on all'], ['finder', 'หาแมพฟาร์ม /finder on 1'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
   ['refine', 'ตีบวก /refine 1'], ['say', 'แชทในเกม /say 1 ข้อความ'], ['guard', 'ของในกระเป๋าจะไปไหน'], ['watch', 'ราคาตลาดที่ติดตาม'], ['listings', 'ของที่ลงขาย'], ['report', 'รายได้ย้อนหลัง /report 7'],
   ['advice', 'คำแนะนำ'], ['set', 'สวิตช์/ตัวเลขระบบอัตโนมัติ'], ['notify', 'เลือกแจ้งเตือน'], ['mute', 'งดแจ้งเตือน /mute 2h'], ['premium', 'Premium รายบัญชี'], ['windows', 'ซ่อน/แสดงหน้าเกม'],
   ['restart', 'เปิดโปรแกรมใหม่'], ['open', 'เปิดบัญชี /open 1'], ['close', 'ปิดบัญชี /close 1'], ['update', 'อัปเดตโปรแกรม'], ['help', 'คำสั่งทั้งหมด']].map(([command, description]) => ({ command, description }));
+// ---------- plain Thai messages, no "/" needed: "ย่อยของทุกจอ", "ตั้งตีมอนจอ 2", "ภาพจอ 1", "หยุดทั้งหมด" ----------
+// buttons under the chat box: the everyday things one tap away
+const KEYBOARD = { keyboard: [['สถานะ', 'ภาพจอ 1', 'รายได้'], ['ตีมอนทุกจอ', 'หยุดทุกจอ', 'เกิดใหม่ทุกจอ'], ['ฝากของทุกจอ', 'ย่อยของทุกจอ', 'รับของทุกจอ'], ['ปัญหา', 'บอส', 'เมนู']].map((r) => r.map((text) => ({ text }))), resize_keyboard: true, is_persistent: true };
+const NATURAL_HELP = [
+  '💬 พิมพ์ภาษาไทยได้เลย ไม่ต้องมี / (หรือกดปุ่มใต้ช่องพิมพ์)',
+  'เลือกจอ: "ทุกจอ" / "ทั้งหมด" · "จอ 2" · "จอ 1 3" · หรือชื่อตัวละคร',
+  '',
+  'ตีมอนทุกจอ · ตั้งตีมอนจอ 2 · หยุดจอ 1 · พักจอทุกจอ',
+  'ภาพจอ 1 · สถานะ · สถานะจอ 2 · รายได้ · ปัญหา · กระเป๋า',
+  'ย่อยของทุกจอ (ถามยืนยันก่อน) · ฝากของจอ 1 · รับของทุกจอ',
+  'เกิดใหม่ทุกจอ · ไปบอสโลก · บอส · ค่าหัวทุกจอ · ปิดค่าหัว',
+  'แมพจอ 1 · ไปแมพ 2 จอ 1 · ตีบวกจอ 1 · ซื้อยา',
+  'ซ่อนจอ · แสดงจอ · รีโหลดจอ 2 · เปิดเกมทุกจอ · ปิดเกมจอ 3',
+  'เงียบ 2 ชม. · เลิกเงียบ · ตั้งค่า · คอม · อัปเดต · รีสตาร์ท',
+  'ราคา ชื่อของ · ของที่ลงขาย · คำแนะนำ · สรุป 7 วัน',
+  '',
+  'คำสั่งแบบ / ยังใช้ได้เหมือนเดิม: /help',
+].join('\n');
+// which accounts a message names ('' = none named)
+function accountsIn(t) {
+  if (/(ทุก|ทั้ง)\s*(จอ|ตัว|ไอดี|บัญชี|id|acc)|ทั้งหมด|ทุกคน|\ball\b/i.test(t)) return 'all';
+  const list = HUB.store.data.accounts; const nums = new Set();
+  for (const m of t.matchAll(/(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\s*((?:\d+[\s,และ]*)+)/gi)) for (const n of m[1].match(/\d+/g)) if (Number(n) >= 1 && Number(n) <= list.length) nums.add(Number(n));
+  const low = t.toLowerCase();
+  list.forEach((a, i) => { const n = String(HUB.rt(a.id).data.stats.name || '').toLowerCase(); if (n.length >= 3 && low.includes(n)) nums.add(i + 1); });
+  return [...nums].sort((x, y) => x - y).join(' ');
+}
+const numsOut = (t) => (t.replace(/(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\s*\d+(?:[\s,และ]+\d+)*/gi, ' ').match(/\d+(?:\.\d+)?/g) || []);
+// a message -> one or more "/" commands, or a reply of its own
+function naturalToCommands(text) {
+  const t = text.trim(); const acc = accountsIn(t); const off = /((?<!เ)ปิด|หยุด|เลิก|off|ไม่ต้อง)/i.test(t);
+  const each = (cmd, def = '1') => pickAccounts(acc || def).map((id) => `${cmd} ${pickNo(id)}`);
+  if (/^(ช่วย|help|เมนู|menu|คำสั่ง|สั่งอะไรได้|ทำอะไรได้|start|เริ่มต้น|สวัสดี|hi|hello)/i.test(t)) return { help: true };
+  if (/ย่อย/.test(t)) return [`/salvage ${acc || 'all'}`];
+  if (/รีสตาร์ท|restart|เปิดโปรแกรมใหม่/i.test(t)) return ['/restart'];
+  if (/บอสโลก|world\s*boss|ไปบอส|ตีบอส/i.test(t)) return ['/wb'];
+  if (/บอส/.test(t)) return ['/bosses'];
+  if (/ค่าหัว|bounty/i.test(t)) return [`/bounty ${off ? 'off' : 'on'} ${acc || 'all'}`];
+  if (/หาแมพ|หาที่ฟาร์ม|หาจุดฟาร์ม/.test(t)) return [`/finder ${off ? 'off' : 'on'} ${acc || '1'}`];
+  if (/เกิด|ฟื้น|รีสปอน|respawn/i.test(t)) return [`/respawn ${acc || 'all'}`];
+  if (/ซื้อยา|ซื้อโพชั่น/.test(t)) { const n = numsOut(t); return [`/buy ${n.length ? `${(acc || '1').split(' ')[0]} ${n.join(' ')}` : ''}`.trim()]; }
+  if (/เลิกเงียบ|ยกเลิกเงียบ|เปิดแจ้งเตือน/.test(t)) return ['/mute off'];
+  if (/เงียบ|งดแจ้งเตือน|(?<!เ)ปิดแจ้งเตือน|mute/i.test(t)) { const n = numsOut(t)[0] || '1'; return [`/mute ${n}${/นาที|min|m\b/i.test(t) ? 'm' : 'h'}`]; }
+  if (/ซ่อน|(?<!เ)ปิดจอ|(?<!เ)ปิดหน้าจอ/.test(t)) return ['/windows hide']; // the screens only: the games keep playing
+  if (/ตีบวก|refine/i.test(t)) return off ? each('/refine', '1').map((c) => c + ' stop') : each('/refine');
+  if (/ภาพ|แคป|ถ่าย|ส่อง|screenshot|shot|ขอดูจอ|ดูจอ/i.test(t)) return each('/shot');
+  if (/แสดง|โชว์|show|เปิดจอ|เปิดหน้า/i.test(t) && !/สถานะ/.test(t)) return acc && acc !== 'all' ? [`/show ${acc}`] : ['/windows show'];
+  if (/พักจอ/.test(t)) return [`/sleep ${acc || 'all'}`];
+  if (/รีโหลด|โหลดใหม่|รีเฟรช|reload/i.test(t)) return acc ? [`/reload ${acc}`] : { text: 'รีโหลดจอไหน? เช่น "รีโหลดจอ 2" หรือ "รีโหลดทุกจอ"' };
+  if (/(?<!เ)ปิดเกม|(?<!เ)ปิดไอดี|ออกเกม/.test(t)) return acc ? [`/close ${acc}`] : { text: 'ปิดเกมจอไหน? เช่น "ปิดเกมจอ 3"' };
+  if (/เปิดเกม|เปิดไอดี|เข้าเกม/.test(t)) return [`/open ${acc || 'all'}`];
+  if (/ไปแมพ|ย้ายแมพ|ไปฟาร์ม/.test(t)) { const n = numsOut(t)[0]; return n ? [`/go ${(acc || '1').split(' ')[0]} ${n}`] : each('/maps'); }
+  if (/แมพ|map/i.test(t)) return each('/maps');
+  if (/ฝาก|เข้าคลัง|ขายของ|เคลียร์กระเป๋า|ล้างกระเป๋า/.test(t)) return [`/bank ${acc || 'all'}`];
+  if (/รับของ|รับรางวัล|เคลม|claim/i.test(t)) return [`/claim ${acc || 'all'}`];
+  if (/ของในกระเป๋า|จะไปไหน|คุ้มกัน|guard/i.test(t)) return ['/guard'];
+  if (/กระเป๋า|คลัง|bag/i.test(t)) return [`/bag ${acc || 'all'}`];
+  if (/ลงขาย|ที่ขายอยู่|listing/i.test(t)) return [`/listings ${acc || 'all'}`];
+  if (/^ราคา\s*(.+)/.test(t)) return [`/watch find ${/^ราคา\s*(.+)/.exec(t)[1]}`];
+  if (/ติดตามราคา|ตลาด/.test(t)) return ['/watch'];
+  if (/สรุป|ย้อนหลัง|report/i.test(t)) return [`/report ${numsOut(t)[0] || 7}`];
+  if (/เงิน|รายได้|กำไร|ได้เท่าไ|money/i.test(t)) return ['/money'];
+  if (/ปัญหา|เตือน|alert/i.test(t)) return ['/alerts'];
+  if (/แนะนำ|advice/i.test(t)) return ['/advice'];
+  if (/อัปเดต|อัพเดท|อัพเดต|update/i.test(t)) return [/เลย|ติดตั้ง|now/i.test(t) ? '/update now' : '/update'];
+  if (/ตั้งค่า|สวิตช์|setting/i.test(t)) return ['/set'];
+  if (/คอม|เครื่อง|แรม|ram|\bpc\b/i.test(t)) return ['/pc'];
+  if (/log|ล็อก|เหตุการณ์|ประวัติ/i.test(t)) return each('/log');
+  if (/อีเวนต์|อีเว้นท์|event/i.test(t)) return ['/events'];
+  if (/รายวัน|ภารกิจ|pass|เควส/i.test(t)) return ['/daily'];
+  // AUTO last: "ตี" / "ฟาร์ม" are in many phrases above
+  if (off && /(ออโต้|auto|ตี|ฟาร์ม|บอท|ทุกจอ|ทั้งหมด|จอ)/i.test(t) || /^(หยุด|stop)/i.test(t)) return [`/auto off ${acc || 'all'}`];
+  if (/สถานะ|เป็นไง|เป็นยังไง|status|เช็ค|ดู/i.test(t)) return acc && acc !== 'all' ? [`/acc ${acc}`] : ['/status'];
+  if (/ออโต้|auto|ตีมอน|ฟาร์ม|ตี|เริ่ม|ลุย/i.test(t)) return [`/auto on ${acc || 'all'}`];
+  if (acc) return acc === 'all' ? ['/status'] : [`/acc ${acc}`];
+  return null;
+}
+async function naturalCommand(text) {
+  const t = text.trim();
+  // "ยืนยัน" after a question that asked for it (salvage, restart): within 2 minutes
+  if (/^(ยืนยัน|ตกลง|ok|yes|ใช่|เอา|จัดไป|ได้)\s*$/i.test(t)) {
+    const p = HUB.tgPending; HUB.tgPending = null;
+    if (p && Date.now() - p.at < 120000) return remoteCommand(`${p.cmd} yes`);
+    return 'ไม่มีอะไรรอยืนยัน';
+  }
+  if (/^(ยกเลิก|ไม่เอา|cancel|no)\s*$/i.test(t)) { HUB.tgPending = null; return 'ยกเลิกแล้ว'; }
+  const r = naturalToCommands(t);
+  if (!r) return { text: `ไม่แน่ใจว่าให้ทำอะไร 🤔\n\n${NATURAL_HELP}`, markup: KEYBOARD };
+  if (r.help) return { text: NATURAL_HELP, markup: KEYBOARD };
+  if (r.text) return r.text;
+  HUB.log.info(`telegram: "${t.slice(0, 30)}" -> ${r.join(' + ')}`);
+  const out = [];
+  for (const c of r) {
+    const res = await remoteCommand(c); // eslint-disable-line no-await-in-loop
+    if (/^\/(salvage|restart)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
+    if (res) out.push(res);
+  }
+  return out.join('\n\n');
+}
 HUB.remoteCommand = (text) => remoteCommand(text);
+HUB.naturalToCommands = (text) => naturalToCommands(text);
 
 async function remoteCommand(text) {
+  if (!text.startsWith('/')) return naturalCommand(text);
   const [cmdRaw, ...rest] = text.split(/\s+/);
   const cmd = cmdRaw.toLowerCase().replace(/@.*$/, '');
   const arg = rest.join(' ');
@@ -137,7 +239,7 @@ async function remoteCommand(text) {
   switch (cmd) {
     case '/start':
     case '/help':
-      return HELP;
+      return { text: `${HELP}\n\n${NATURAL_HELP}`, markup: KEYBOARD };
     case '/status': {
       const now = Date.now();
       const lines = list.map((a, i) => {
@@ -332,6 +434,35 @@ async function remoteCommand(text) {
       HUB.pushState(); HUB.log.info(`telegram: ${prop} -> ${on}`);
       return `${on ? '✅ เปิด' : '⬜ ปิด'} ${SWITCH[sw][1]}แล้ว`;
     }
+    case '/salvage': {
+      // only what the item guard calls junk: Normal / Magic under Tier 8 with no market price, plus known cheap ones it would salvage;
+      // locked pieces never. Shown first, done on "yes"
+      const m = /^(.*?)\s*\b(yes)$/i.exec(arg); const go = !!m; const target = go ? m[1] : arg;
+      const out = []; let total = 0;
+      for (const id of pickAccounts(target)) {
+        const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
+        if (!g.inGame || g.status !== 'online' || !g.adapter || !g.adapter.inv) { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
+        const marketOk = [...g.data.itemPrices.values()].some((p) => p && p.at && Date.now() - p.at < 60 * 60000);
+        const junk = HUB.guardScan(g).items.filter((x) => x.action === 'salvage' && (marketOk || !x.unknown));
+        total += junk.length;
+        if (!go) { out.push(`🔨 ${name}: ย่อยได้ ${junk.length} ชิ้น${junk.length ? ` (${junk.slice(0, 4).map((x) => x.label).join(', ')}${junk.length > 4 ? ' …' : ''})` : ''}`); continue; }
+        if (HUB.driverOf(g)) { out.push(`– ${name}: รอก่อน กำลัง${HUB.DRIVE_TH[HUB.driverOf(g)] || HUB.driverOf(g)}`); continue; }
+        let done = 0; const today = HUB.guardDoneToday(id);
+        for (let i = 0; i < junk.length; i += 10) {
+          const batch = junk.slice(i, i + 10).filter((x) => g.adapter.inv.has(x.id) && !g.adapter.locks.has(x.id) && HUB.guardRules(g, x.id).action === 'salvage');
+          if (!batch.length) continue;
+          const r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.id) }); // eslint-disable-line no-await-in-loop
+          if (!r || !r.ok) break;
+          done += batch.length; for (const x of batch) today.salvaged.push(`${x.label} (${x.why[0]}, Telegram)`);
+          await HUB.sleep(1500); // eslint-disable-line no-await-in-loop
+        }
+        HUB.log.info(`acc ${id}: telegram salvage ${done} piece(s)`);
+        out.push(`${done ? '✔' : '–'} ${name}: ย่อยแล้ว ${done} ชิ้น · กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%`);
+      }
+      if (!out.length) return 'ไม่มีบัญชีที่เลือก';
+      if (!go) return `${out.join('\n')}\n${total ? `ย่อยเฉพาะของ Normal/Magic Tier ต่ำที่ไม่มีราคาตลาด (ของล็อก/มีราคาไม่โดน) · พิมพ์ "ยืนยัน" เพื่อย่อย (หรือ /salvage ${target || 'all'} yes)` : 'ไม่มีของที่ควรย่อย'}`;
+      return out.join('\n');
+    }
     case '/wb': {
       const w = HUB.bossView().world;
       if (!w.length) return 'ยังไม่มีข้อมูลบอสโลก (ต้องมีบัญชีที่อยู่ในเกม)';
@@ -486,7 +617,7 @@ async function remoteCommand(text) {
       return r.ok ? '💬 ส่งแล้ว' : `✖ ${r.error}`;
     }
     case '/restart': {
-      if (!/^(yes|ok|ยืนยัน)$/i.test(arg)) return 'จะปิดโปรแกรมแล้วเปิดใหม่ (บัญชีที่เปิดอยู่จะเปิดกลับมาเอง ~1 นาที) · ยืนยัน: /restart yes';
+      if (!/^(yes|ok|ยืนยัน)$/i.test(arg)) return 'จะปิดโปรแกรมแล้วเปิดใหม่ (บัญชีที่เปิดอยู่จะเปิดกลับมาเอง ~1 นาที) · พิมพ์ "ยืนยัน" (หรือ /restart yes)';
       setTimeout(() => HUB.restartApp(), 2500);
       return '♻ กำลังเปิดโปรแกรมใหม่ · ประมาณ 1 นาทีลอง /status';
     }

@@ -465,7 +465,7 @@ t('telegram commands: help, switches, one account, alerts, map move needs the li
   const g1 = { win: null, alerts: new Set(['potion:hi_potion', 'login']), data: { stats: { name: 'Mage1' } } };
   const g2 = { win: null, alerts: new Set(), data: { stats: {} } };
   HUB.rt = (id) => (id === 1 ? g1 : g2); HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id); HUB.games = new Map([[1, g1], [2, g2]]);
-  const help = await HUB.remoteCommand('/help');
+  const help = (await HUB.remoteCommand('/help')).text;
   for (const c of ['/acc', '/money', '/shot', '/bank', '/maps', '/go', '/set', '/update', '/claim', '/reload']) assert.ok(help.includes(c), c);
   assert.ok(/ปิดอยู่/.test(await HUB.remoteCommand('/acc 1')));
   const al = await HUB.remoteCommand('/alerts');
@@ -486,7 +486,7 @@ t('telegram commands: every system (numbers, notices, mute, market watch, spam, 
   HUB.store.data.settings = { sellBelow: 100000, goldKeep: 500000, autoBuy: { on: false, below: 50 }, notify: { death: true, levelUp: false } };
   const g1 = { win: {}, inGame: true, alerts: new Set(), data: { stats: { name: 'Mage1', dead: false } } };
   HUB.rt = () => g1; HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id); HUB.games = new Map([[1, g1]]); HUB.pushState = () => {};
-  const help = await HUB.remoteCommand('/help');
+  const help = (await HUB.remoteCommand('/help')).text;
   for (const c of ['/wb', '/bounty', '/finder', '/spam', '/refine', '/buy', '/respawn', '/guard', '/watch', '/listings', '/premium', '/advice', '/report', '/notify', '/mute', '/say', '/restart', '/windows']) assert.ok(help.includes(c), c);
   // numbers: 150k is read as 150,000; switches with a nested value
   assert.ok(/ขายต่ำกว่า = 100.0K/.test(await HUB.remoteCommand('/set')));
@@ -529,6 +529,54 @@ t('telegram commands: every system (numbers, notices, mute, market watch, spam, 
   // restart asks first
   let restarted = 0; HUB.restartApp = () => restarted++;
   assert.ok(/ยืนยัน/.test(await HUB.remoteCommand('/restart'))); await HUB.sleep(10); assert.strictEqual(restarted, 0);
+  Object.assign(HUB, keep);
+});
+t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "จอ 2" / character name, confirm before salvage)', async () => {
+  HUB.telegram = require(path.join(__dirname, '..', 'src', 'telegram'));
+  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote'));
+  const keep = { rt: HUB.rt, account: HUB.account, guardScan: HUB.guardScan, guardRules: HUB.guardRules, gameCommand: HUB.gameCommand, driverOf: HUB.driverOf, guardDoneToday: HUB.guardDoneToday };
+  HUB.store.data.accounts = [{ id: 1, name: 'A' }, { id: 2, name: 'B' }, { id: 3, name: 'C' }];
+  const names = { 1: 'Mage1', 2: 'Knightx', 3: '' };
+  HUB.rt = (id) => ({ data: { stats: { name: names[id] } } }); HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id);
+  const c = (x) => HUB.naturalToCommands(x);
+  assert.deepStrictEqual(c('ตีมอนทุกจอ'), ['/auto on all']);
+  assert.deepStrictEqual(c('ตั้งตีมอนจอ 2'), ['/auto on 2']);
+  assert.deepStrictEqual(c('เปิดออโต้ จอ 1 3'), ['/auto on 1 3']);
+  assert.deepStrictEqual(c('หยุดทั้งหมด'), ['/auto off all']);
+  assert.deepStrictEqual(c('เปิดเกมทุกจอ'), ['/open all']); assert.deepStrictEqual(c('ปิดเกมจอ 3'), ['/close 3']);
+  assert.deepStrictEqual(c('ปิดออโต้จอ 2'), ['/auto off 2']);
+  assert.deepStrictEqual(c('หยุด knightx'), ['/auto off 2']);
+  assert.deepStrictEqual(c('ย่อยของทุกจอ'), ['/salvage all']);
+  assert.deepStrictEqual(c('ย่อยของ'), ['/salvage all']);
+  assert.deepStrictEqual(c('ภาพจอ 2'), ['/shot 2']);
+  assert.deepStrictEqual(c('ขอดูจอทุกจอ'), ['/shot 1', '/shot 2', '/shot 3']);
+  assert.deepStrictEqual(c('สถานะ'), ['/status']);
+  assert.deepStrictEqual(c('สถานะจอ 2'), ['/acc 2']);
+  assert.deepStrictEqual(c('เกิดใหม่ทุกจอ'), ['/respawn all']);
+  assert.deepStrictEqual(c('ฝากของจอ 1'), ['/bank 1']);
+  assert.deepStrictEqual(c('ปิดค่าหัวจอ 3'), ['/bounty off 3']);
+  assert.deepStrictEqual(c('หยุดตีบวกจอ 1'), ['/refine 1 stop']);
+  assert.deepStrictEqual(c('ไปแมพ 4 จอ 2'), ['/go 2 4']);
+  assert.deepStrictEqual(c('เงียบ 30 นาที'), ['/mute 30m']);
+  assert.deepStrictEqual(c('เงียบ 2 ชม.'), ['/mute 2h']);
+  assert.deepStrictEqual(c('ซ่อนจอ'), ['/windows hide']); assert.deepStrictEqual(c('ปิดจอทั้งหมด'), ['/windows hide']); assert.deepStrictEqual(c('เปิดจอ'), ['/windows show']);
+  assert.deepStrictEqual(c('บอสโลก'), ['/wb']);
+  assert.deepStrictEqual(c('ราคา ยามานา'), ['/watch find ยามานา']);
+  assert.ok(c('รีโหลด').text && c('ปิดเกม').text, 'reload / close ask which screen');
+  assert.strictEqual(c('อะไรนะ'), null);
+  assert.ok((await HUB.remoteCommand('เมนู')).markup.keyboard.length >= 3, 'the menu brings the buttons');
+  // salvage: shown first, done on "ยืนยัน", only junk the guard calls salvage
+  const inv = new Map([['a#1', 1], ['b#2', 1]]); const sent = [];
+  const g = { inGame: true, status: 'online', adapter: { inv, locks: new Set() }, data: { stats: { name: 'Mage1', weightPct: 80 }, itemPrices: new Map([['x', { at: Date.now() }]]) } };
+  HUB.rt = () => g; HUB.driverOf = () => null; HUB.guardDoneToday = () => ({ salvaged: [] });
+  HUB.guardScan = () => ({ items: [{ id: 'a#1', label: 'Junk', action: 'salvage', why: ['Normal'] }, { id: 'b#2', label: 'Good', action: 'bank', why: [] }] });
+  HUB.guardRules = (gg, id) => ({ action: id === 'a#1' ? 'salvage' : 'bank' });
+  HUB.gameCommand = async (id, cmd, a) => { sent.push([cmd, a.itemIds]); return { ok: true }; };
+  const ask = await HUB.remoteCommand('ย่อยของจอ 1');
+  assert.ok(/ย่อยได้ 1 ชิ้น \(Junk\)/.test(ask) && /ยืนยัน/.test(ask), ask); assert.strictEqual(sent.length, 0);
+  const done = await HUB.remoteCommand('ยืนยัน');
+  assert.ok(/ย่อยแล้ว 1 ชิ้น/.test(done), done); assert.deepStrictEqual(sent, [['salvage', ['a#1']]]);
+  assert.ok(/ไม่มีอะไรรอยืนยัน/.test(await HUB.remoteCommand('ยืนยัน')));
   Object.assign(HUB, keep);
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });
