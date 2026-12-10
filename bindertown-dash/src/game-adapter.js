@@ -29,16 +29,19 @@ const NAMES = require('./game-names');
 const { MOBS: MOB_TABLE, CATEGORY } = require('./mob-table');
 const DROP_PRICE = require('./drop-prices');
 
-// NPC sell price of a monster drop, same formula as the game client:
-// round((3 + level * 0.5) * roleMult * (level >= 65 ? 0.7 : 1)), at least 2
-const ROLE_MULT = { trash: 1, pack: 0.9, ambush: 1.2, tank: 1.3, elite: 2.5, 'mini-boss': 6, boss: 12 };
-// The shop then pays price / sqrt(economy index) (the server's 'econ' index), at least 1.
+// NPC sell price of a monster drop: the game's own list (src/drop-prices.js, from the wiki, refreshed daily by features/gamedata.js).
+// Since the 10 Dec patch a kill gives no Gold: its Gold is in this item (Sprout 4 -> 7 G, Storm Petrel 46 -> 499 G). The old formula
+// round((3 + level * 0.5) * roleMult * ...) no longer fits; a monster missing from the list takes the price of the known monster of the
+// same role nearest in level, scaled by level.
+// The shop then pays price / sqrt(economy index) (the server's 'econ' index, 1 on 10 Dec), at least 1.
 function dropPrice(mobType, liveLevel, econIndex = 1) {
-  const def = MOB_TABLE[mobType];
-  const role = def ? def[0] : 'trash';
-  const level = (def && def[1]) || liveLevel || 1;
-  // the wiki's own price for this monster's drop (exact); the formula (off by a few G for elites and bosses) only when it is not listed
-  const base = DROP_PRICE[mobType] || Math.max(2, Math.round((3 + level * 0.5) * (ROLE_MULT[role] ?? 1) * (level >= 65 ? 0.7 : 1)));
+  let base = DROP_PRICE[mobType];
+  if (!base) {
+    const def = MOB_TABLE[mobType]; const role = def ? def[0] : 'trash'; const level = (def && def[1]) || liveLevel || 1;
+    let best = null;
+    for (const [id, p] of Object.entries(DROP_PRICE)) { const m = MOB_TABLE[id]; if (!m || !m[1] || m[0] !== role) continue; const d = Math.abs(m[1] - level); if (!best || d < best.d) best = { d, p, lv: m[1] }; }
+    base = best ? Math.max(2, Math.round(best.p * level / best.lv)) : Math.max(2, Math.round((3 + level * 0.5) * 2));
+  }
   return Math.max(1, Math.round(base / Math.sqrt(econIndex > 0 ? econIndex : 1)));
 }
 
@@ -47,10 +50,11 @@ const ROOM_DATA = 13;
 // Game builds this adapter was checked against (the build comes with every pong).
 // A new build that still reads cleanly is fine; one that doesn't is reported.
 const KNOWN_BUILDS = ['20261120-084128', '20261120-112144',
-  '20261126-072042', '20261126-085211', '20261126-150512', '20261126-181355', '20261127-035342', '20261201-152524', '20261201-184112']; // 1 Dec: checked against the client's message table and a live session (guest, 60 frames read, no problems)
-// Server message types the game client handles (build 20261201: + beacon, beaconFloor, beaconGave, beaconStatues, petUpgraded, raidFinder, roamMinis). A type outside this
+  '20261126-072042', '20261126-085211', '20261126-150512', '20261126-181355', '20261127-035342', '20261201-152524', '20261201-184112',
+  '20261209-171909', '20261209-200627', '20261209-203526', '20261209-223136', '20261209-232849']; // 10 Dec: the client's message table (+ winter, winterGot, hereStreak) and a live session (guest, 370 messages read, no problems)
+// Server message types the game client handles (build 20261209: + winter, winterGot (Winter Festival), hereStreak (respawn-in-place streak); build 20261201: + beacon, beaconFloor, beaconGave, beaconStatues, petUpgraded, raidFinder, roamMinis). A type outside this
 // list means the game grew something new: it is logged (name + field names only).
-const KNOWN_TYPES = new Set(["friendSearch", "socialState", "socialParty", "raid", "raidUlt", "notice", "humanCheck", "humanResult", "guardInfo", "partyBoard", "guildList", "ranked", "rankedMatch", "rankedBoard", "guildWar", "guildWarFoes", "tradeInvite", "tradeState", "tradeEnd", "joinRequest", "socialNotice", "ranking", "mail", "mailClaimed", "zoneMove", "soulGained", "lantern", "partyRally", "partyGotoCd", "potionCd", "ledger", "sealResult", "forgeResult", "pactResult", "inscribeResult", "infuseResult", "binderStarResult", "rerollResult", "bossMeter", "census", "pong", "cdSync", "gemex", "mapFull", "mapQueue", "channels", "marketGuide", "topupHistory", "intlOrder", "payOrder", "slipResult", "slipClaimToken", "history", "gemexResult", "loginReward", "hw99", "candy", "candyGot", "pets", "petPulled", "hunt", "accountState", "linkRequired", "appearanceResult", "nameRequired", "nameResult", "socialInvite", "debugState", "profile", "myLikes", "ach", "achUnlocked", "promoState", "promoResult", "likeResult", "killGain", "worldBossTop", "worldBossLast", "motherLode", "worldBoss", "hotWeek", "randomEvent", "econ", "gatherResult", "life", "craftTryResult", "lifeLevel", "craftResult", "salvaged", "autoForged", "autoSold", "sold", "bought", "bond", "bindResult", "market", "marketBoard", "marketItem", "commissions", "commissionResult", "crafterNames", "marketResult", "bank", "bankResult", "cardClearPlan", "inv", "repairResult", "refineResult", "pvpKill", "guildFeed", "pvpState", "autoRespawned", "ll", "llBoard", "deathPenalty", "youDied", "cardFound", "spiritGain", "gatherFailed", "pass", "shopResult", "builds", "classes", "gfxNotice", "promo", "welcomeBack", "hit", "castStart", "castCancel", "cast", "mobBolt", "mobBoltEnd", "mobSkill", "bossMech", "classFx", "ccFx", "bossPhase", "mobAttack", "basicAttack", "levelUp", "jobLevelUp", "fieldBosses", "warps", "dialog", "jobChanged", "projectile", "projectileHit", "zone", "died", "respawned", "chat", "chatBacklog", "dashMove", "maintenance", "patchPlan", "drain", "announcement", "chatTyping", "warp", "soulforge", "beacon", "beaconFloor", "beaconGave", "beaconStatues", "petUpgraded", "raidFinder", "roamMinis"]);
+const KNOWN_TYPES = new Set(["winter", "winterGot", "hereStreak", "friendSearch", "socialState", "socialParty", "raid", "raidUlt", "notice", "humanCheck", "humanResult", "guardInfo", "partyBoard", "guildList", "ranked", "rankedMatch", "rankedBoard", "guildWar", "guildWarFoes", "tradeInvite", "tradeState", "tradeEnd", "joinRequest", "socialNotice", "ranking", "mail", "mailClaimed", "zoneMove", "soulGained", "lantern", "partyRally", "partyGotoCd", "potionCd", "ledger", "sealResult", "forgeResult", "pactResult", "inscribeResult", "infuseResult", "binderStarResult", "rerollResult", "bossMeter", "census", "pong", "cdSync", "gemex", "mapFull", "mapQueue", "channels", "marketGuide", "topupHistory", "intlOrder", "payOrder", "slipResult", "slipClaimToken", "history", "gemexResult", "loginReward", "hw99", "candy", "candyGot", "pets", "petPulled", "hunt", "accountState", "linkRequired", "appearanceResult", "nameRequired", "nameResult", "socialInvite", "debugState", "profile", "myLikes", "ach", "achUnlocked", "promoState", "promoResult", "likeResult", "killGain", "worldBossTop", "worldBossLast", "motherLode", "worldBoss", "hotWeek", "randomEvent", "econ", "gatherResult", "life", "craftTryResult", "lifeLevel", "craftResult", "salvaged", "autoForged", "autoSold", "sold", "bought", "bond", "bindResult", "market", "marketBoard", "marketItem", "commissions", "commissionResult", "crafterNames", "marketResult", "bank", "bankResult", "cardClearPlan", "inv", "repairResult", "refineResult", "pvpKill", "guildFeed", "pvpState", "autoRespawned", "ll", "llBoard", "deathPenalty", "youDied", "cardFound", "spiritGain", "gatherFailed", "pass", "shopResult", "builds", "classes", "gfxNotice", "promo", "welcomeBack", "hit", "castStart", "castCancel", "cast", "mobBolt", "mobBoltEnd", "mobSkill", "bossMech", "classFx", "ccFx", "bossPhase", "mobAttack", "basicAttack", "levelUp", "jobLevelUp", "fieldBosses", "warps", "dialog", "jobChanged", "projectile", "projectileHit", "zone", "died", "respawned", "chat", "chatBacklog", "dashMove", "maintenance", "patchPlan", "drain", "announcement", "chatTyping", "warp", "soulforge", "beacon", "beaconFloor", "beaconGave", "beaconStatues", "petUpgraded", "raidFinder", "roamMinis"]);
 
 // Battle Pass tasks (client tables): daily and weekly
 const PASS_DAILY = [
@@ -390,8 +394,11 @@ class BinderTownAdapter {
         break;
       case 'autoRespawned': out.push({ type: 'revive', here: true, fee: Number(e.fee) || 0, t: at }); break;
       case 'killGain': {
-        const d = (p) => (Array.isArray(p) ? (p[1] || 0) - (p[0] || 0) : 0);
-        out.push({ type: 'kill', target: this.lastKill || 'มอน', exp: d(e.xp), job: d(e.job), silver: d(e.gold), t: at });
+        // each pair is [base, total with every bonus] (the client shows total - base as the "+bonus"): what the character got is the total.
+        // Checked live 10 Dec: 20 kills, the EXP bar moved 73,010 against a total of 73,220 (the bonus part alone was 65,700).
+        // junk: since the 10 Dec patch a kill gives no Gold, the number is the value of its junk drop (the loot event counts that one)
+        const tot = (p) => (Array.isArray(p) ? Number(p[1]) || 0 : 0);
+        out.push({ type: 'kill', target: this.lastKill || 'มอน', exp: tot(e.xp), job: tot(e.job), silver: e.junk ? 0 : tot(e.gold), ...(e.junk ? { junk: tot(e.gold) } : {}), t: at });
         this.lastKill = '';
         break;
       }
@@ -443,7 +450,7 @@ class BinderTownAdapter {
       case 'bank': this.bank = { vaults: Array.isArray(e.vaults) ? e.vaults.map((v) => (Array.isArray(v) ? v.map((x) => ({ id: String((x && x.id) || ''), qty: Number(x && x.qty) || 0 })) : [])) : [], gold: Number(e.gold) || 0, at }; out.push({ type: 'bank', t: at }); break;
       case 'autoSold':
         // gone from the bag because it was sold, not used up
-        out.push({ type: 'sold', id: String(e.itemId || ''), item: pretty(e.itemId), qty: e.qty || 1, auto: true, t: at });
+        out.push({ type: 'sold', id: String(e.itemId || ''), item: pretty(e.itemId), qty: e.qty || 1, auto: true, silver: Number(e.silver) || 0, t: at }); // the client shows e.silver as the Gold it paid
         break;
       case 'autoForged':
         out.push({ type: 'sold', id: String(e.itemId || ''), item: pretty(e.itemId), qty: e.qty || 1, auto: true, forged: true, t: at });

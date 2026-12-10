@@ -311,14 +311,15 @@ async function remoteCommand(text) {
       return ids.map((id) => accDetail(id)).join('\n\n') || 'ไม่มีบัญชีที่เลือก';
     }
     case '/money': {
-      const now = Date.now(); let tot = 0; let totHr = 0;
+      const now = Date.now(); let tot = 0; let totHr = 0; let junk = 0;
       const lines = list.map((a, i) => {
         const g = HUB.rt(a.id); if (!g.inGame) return `${i + 1}. ${a.name} — ไม่ได้อยู่ในเกม`;
         const r = g.data.rates(now); const f = farmHere(a.id, g);
-        const net = f ? f.netHr : r.incomePerHour; totHr += net || 0; tot += r.session.gold || 0;
-        return `${i + 1}. ${g.data.stats.name || a.name}: ~${shortNum(net)}/ชม. · ตั้งแต่เปิด ${mins(r.playMs)} ได้ ${shortNum(r.session.gold)} Gold · Gold ในมือ ${shortNum(g.data.stats.silver)}`;
+        const net = f ? f.netHr : r.incomePerHour; totHr += net || 0; tot += r.session.gold || 0; junk += r.dropValue || 0;
+        // since the 10 Dec patch kills pay in junk (sold to NPC), not Gold — show both
+        return `${i + 1}. ${g.data.stats.name || a.name}: ~${shortNum(net)}/ชม. · ตั้งแต่เปิด ${mins(r.playMs)} ได้ ${shortNum(r.session.gold)} Gold + ขยะมอน ~${shortNum(Math.round(r.dropValue || 0))} G · Gold ในมือ ${shortNum(g.data.stats.silver)}`;
       });
-      return `💰 รายได้\n${lines.join('\n')}\nรวม ~${shortNum(totHr)}/ชม. · ตั้งแต่เปิด ${shortNum(tot)} Gold`;
+      return `💰 รายได้\n${lines.join('\n')}\nรวม ~${shortNum(totHr)}/ชม. · ตั้งแต่เปิด ${shortNum(tot)} Gold + ขยะมอน ~${shortNum(Math.round(junk))} G`;
     }
     case '/alerts': {
       const out = [];

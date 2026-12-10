@@ -258,8 +258,8 @@ t('guard: lock the special pieces, list the dear, sell the proven cheap, bank th
   assert.strictEqual(A('bow_t12|epic#troll'), 'bank', 'an ask alone is not listed'); assert.strictEqual(A('bell_t10|rare#mid'), 'bank'); assert.strictEqual(A('belt_t10|rare#askonly'), 'bank');
   assert.strictEqual(A('amulet_t10|rare#undercut'), 'bank');
   assert.strictEqual(A('robe_t10|a:1:1#x'), 'bank', 'Tier 10 alone is no reason to lock any more');
-  assert.strictEqual(A('robe_t12|epic#new'), 'lock', 'Epic with no price at all'); assert.strictEqual(A('sword_t10_tide#a'), 'lock', 'Tidebound');
-  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('robe_t6^ins_x|a:1:1#i'), 'lock', 'inscribed'); assert.strictEqual(A('ring_t6#w'), 'lock', 'watch list');
+  assert.strictEqual(A('robe_t12|epic#new'), 'lock', 'Epic with no price at all'); assert.strictEqual(A('sword_t10_tide|rare#a'), 'lock', 'Tidebound Rare'); assert.strictEqual(A('sword_t10_tide#a'), 'bank', 'a white Tide piece goes by its price (the game sells it since 10 Dec), unpriced = bank');
+  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('robe_t6^ins_x|rare#i'), 'lock', 'inscribed Rare'); assert.strictEqual(A('robe_t6^ins_x#w2'), 'bank', 'inscribed Normal, no price: banked, never salvaged'); assert.strictEqual(A('ring_t6#w'), 'lock', 'watch list');
   assert.strictEqual(A('chipped_blade#new'), 'salvage', 'Normal, low Tier, no price'); assert.strictEqual(A('staff_t9|a:1:2#m'), 'bank', 'Magic Tier 9, no price: bank');
   HUB.store.data.settings = { autoSell: false, autoList: false };
   assert.strictEqual(A('boots_t10|epic#cheap'), 'bank'); assert.strictEqual(A('axe_t12|rare#dear'), 'bank', 'with those off, it is banked');
@@ -402,7 +402,7 @@ t('bag: cheap gear goes to the NPC shop (at the merchant without Premium), dear 
   const inv = new Map([...prices.keys()].map((k) => [k, 1])); inv.set('noprice#8', 1); inv.set('potion', 20);
   const g = { inGame: true, status: 'online', win: { isDestroyed: () => false }, data: { stats: { weightPct: 100 }, world: { self: { x: 1, y: 2 } }, itemPrices: prices, log() {} }, adapter: { inv, locks: new Set(), bound: new Set() } };
   HUB.games = new Map([[1, g]]);
-  assert.deepStrictEqual(HUB.sellCandidates(g).map((x) => x.id), ['cheap#1', 'ep_cheap#3', 'cheap2#7'], 'an Epic that really sells for 5k is sold too; refined / Tidebound never');
+  assert.deepStrictEqual(HUB.sellCandidates(g).map((x) => x.id), ['cheap#1', 'ep_cheap#3', 'x_tide#4', 'cheap2#7'], 'an Epic that really sells for 5k is sold too; a Magic Tide piece too (the game sells those since 10 Dec); refined never');
   assert.deepStrictEqual(HUB.listCandidates(g).map((x) => x.id), ['dear#6']);
   // no Premium: the first sale is refused from the field -> walk to the merchant, sell there
   let atShop = false; const went = [];

@@ -449,7 +449,7 @@ function orderBox(o) {
 function mapBox(x) {
   const out = el('div', { class: 'lab-cards' });
   const pack = el('input', { type: 'number', min: '1', max: '8', value: '3', style: 'width:52px' }); pack.addEventListener('change', () => { pack.dataset.touched = '1'; });
-  const sortBy = el('select', {}, el('option', { value: 'totalHr' }, 'รวมของดรอป (Silver + ชิ้นส่วนมอน + ของมีค่า)'), el('option', { value: 'silverHr' }, 'Silver/ชม. (ไม่รวมดรอป)'), el('option', { value: 'expHr' }, 'EXP/ชม. (เลเวลไว)'), el('option', { value: 'jobHr' }, 'Job EXP/ชม.'));
+  const sortBy = el('select', {}, el('option', { value: 'totalHr' }, 'รวมทั้งหมด (Gold จากขยะมอน + ของมีค่า)'), el('option', { value: 'silverHr' }, 'Gold/ชม. (ขยะมอน ขาย NPC)'), el('option', { value: 'expHr' }, 'EXP/ชม. (เลเวลไว)'), el('option', { value: 'jobHr' }, 'Job EXP/ชม.'));
   const go = el('button', { class: 'tiny', onclick: async () => {
     go.disabled = true; out.replaceChildren(el('p', { class: 'hint' }, 'กำลังคำนวณทุกแมพ…'));
     try {

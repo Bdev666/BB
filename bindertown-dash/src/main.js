@@ -1480,7 +1480,8 @@ function registerIpc() {
     }
     return out;
   };
-  handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ ...withAdj(p), drops: dropValues() })})`));
+  HUB.dropValues = () => dropValues();
+  handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ ...withAdj(p), drops: dropValues(), junkGold: true })})`));
   handle('lab-cards', (p) => HUB.labCall(`window.__bdLab.cards(${JSON.stringify(withAdj(p))})`));
   const labMe = async (id) => {
     const g = HUB.games.get(id);

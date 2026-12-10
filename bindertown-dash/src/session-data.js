@@ -51,7 +51,9 @@ class AccountData {
     this.dmgWindow = [];      // [{ t, dmg }] last 60s of damage dealt
     this.dmgTotal = 0;
     this.hits = 0;
-    this.dropValue = 0;       // NPC sell value of drops picked up
+    this.dropValue = 0;       // NPC sell value of drops picked up (since 10 Dec this is the Gold of the kills)
+    this.junkKills = 0; this.junkGot = 0; // kills paid in junk / junk pieces that came (Guest and a 4th+ character on one address get none from some kills)
+    this.junkSeen = {};       // junk picked up and not auto-sold yet, per item (so an auto-sale is not counted twice)
     this.cards = [];          // [{ t, mob, level }]
     this.prices = new Map();  // item name -> { price (Gold), basis, at } from the market
     this.itemPrices = new Map(); // item id -> market view for that piece (kind + grade)
@@ -115,11 +117,13 @@ class AccountData {
         this.kills++;
         if (ev.exp > 0) this.expGain += Number(ev.exp); if (ev.job > 0) this.jobGain += Number(ev.job); // a level-up kill reads negative (the bar starts over)
         this.killSilver += Number(ev.silver) || 0;
+        if (ev.junk != null) this.junkKills++; // a kill that pays in junk (since 10 Dec)
         this.log('exp', `ล้ม ${ev.target}${ev.exp ? ` +${fmt(ev.exp)} EXP` : ''}${ev.job != null ? ` · +${fmt(ev.job)} Job` : ''}${ev.silver ? ` · +${fmt(ev.silver)} Silver` : ''}`, t);
         break;
       case 'loot': {
         this.log('loot', `เก็บ ${ev.item}${ev.qty > 1 ? ' x' + ev.qty : ''}${ev.value ? ` · ${fmt(ev.value)} Silver` : ''}`, t);
         this.dropValue += ev.value || 0;
+        if (/^drop_/.test(ev.id || '')) { this.junkSeen[baseId(ev.id)] = (this.junkSeen[baseId(ev.id)] || 0) + (ev.qty || 1); this.junkGot += ev.qty || 1; }
         const b = this.bagItem(ev.item, t);
         b.gained += ev.qty || 1;
         break;
@@ -146,6 +150,11 @@ class AccountData {
         if (b) { b.sold += ev.qty || 0; b.useLog.push([t, -(ev.qty || 0)]); if (b.supply) this.potionsUsed = Math.max(0, this.potionsUsed - (ev.qty || 0)); }
         if (ev.id) { const s = this.baseItem(baseId(ev.id)); s.useLog.push([t, -(ev.qty || 0)]); } // a sale is not use (it may come before or after the bag drops)
         this.soldSilver += ev.silver || 0;
+        // junk the game auto-sold (Premium) before it ever showed in the bag: since 10 Dec that is the Gold of the kills, count it once
+        if (ev.auto && !ev.forged && /^drop_/.test(ev.id || '') && ev.silver > 0) {
+          const k = baseId(ev.id); const seen = Math.min(this.junkSeen[k] || 0, ev.qty || 1); this.junkSeen[k] = (this.junkSeen[k] || 0) - seen;
+          const unseen = (ev.qty || 1) - seen; if (unseen > 0) { this.dropValue += ev.silver * unseen / (ev.qty || 1); this.junkGot += unseen; }
+        }
         this.log(ev.auto ? 'other' : 'loot', `${ev.forged ? 'หลอมอัตโนมัติ' : ev.auto ? 'ขายอัตโนมัติ' : 'ขาย'} ${ev.item}${ev.qty > 1 ? ' x' + ev.qty : ''}${ev.silver ? ` ได้ ${fmt(ev.silver)} Silver` : ''}`, t);
         break;
       }

@@ -4,7 +4,7 @@ const HUB = require('../core/hub');
 // A log (29 Nov - 5 Dec, observe mode): it "would lock" 48 / 63 / 118 pieces of 98 / 107 / 145 and salvage 0, every night. Its rules
 // locked any Tier 10+ piece and anything that sold often, which is everything these characters pick up, and a locked piece is one the
 // game will not sell or list: the bag could only fill. The verdicts now follow what a piece is worth on the market:
-//   🔒 lock    the pieces to keep for good: Tidebound, sealed / inscribed / marked, refined, on the market watch list, and Epic with no
+//   🔒 lock    the pieces to keep for good: Tidebound / sealed / inscribed / marked at Rare or Epic (the game's own rule since 10 Dec), refined, on the market watch list, and Epic with no
 //              price at all (a new boss drop looks like that). Locked = the game's own auto-sell and every sale here leave it alone.
 //   🏷 list    worth listMin (1M) or more: the central market at that price (Premium; otherwise it goes to the bank)
 //   💸 sell    a real sale (not just an ask) under sellBelow (100k): the NPC shop for Gold
@@ -29,8 +29,12 @@ HUB.guardRules = function guardRules(g, id) {
   const rar = HUB.rarityOf(id); const v = HUB.gearValue(g, id);
   const G = (n) => Math.round(n).toLocaleString('en-US');
   const lockWhy = [];
-  if (HUB.isTidebound(id)) lockWhy.push('Tidebound');
-  if (/[*@^~$&!%]/.test(head)) lockWhy.push('ผนึก/Inscription/มีเครื่องหมายพิเศษ');
+  // the game's own auto-sell since the 10 Dec hotfixes (20261209-223136 / -232849): Tide and Inscription pieces are kept at Rare / Epic,
+  // white / green / blue ones are sold like any other piece. Here the same: Rare / Epic locked, the rest go by their market price
+  const high = rar === 'rare' || rar === 'epic';
+  const special = HUB.isTidebound(id) || /[*@^~$&!%]/.test(head);
+  if (high && HUB.isTidebound(id)) lockWhy.push(`Tidebound ${rar === 'epic' ? 'Epic' : 'Rare'}`);
+  if (high && /[*@^~$&!%]/.test(head)) lockWhy.push('ผนึก/Inscription/มีเครื่องหมายพิเศษ');
   if (refine > 0) lockWhy.push(`ตีบวก +${refine}`);
   const watch = (HUB.mwList ? HUB.mwList() : []).some((w) => w.itemId === id || (w.itemId && HUB.baseOf(w.itemId) === base));
   if (watch) lockWhy.push('อยู่ในรายการเฝ้าตลาด');
@@ -44,6 +48,7 @@ HUB.guardRules = function guardRules(g, id) {
     if (v.last > 0 && v.last < sellBelow && (!v.low || v.low < sellBelow * 3)) return s.autoSell === false ? { action: 'bank', why: [`ขายจริงล่าสุด ${G(v.last)} G (ปิดการขาย NPC ไว้)`], tier, price: v.last } : { action: 'sell', why: [`ขายจริงล่าสุด ${G(v.last)} G${v.low ? ` · ตั้งขายถูกสุด ${G(v.low)} G` : ''}`], tier, price: v.last };
     return { action: 'bank', why: [v.last ? `ขายจริงล่าสุด ${G(v.last)} G` : `มีแต่ราคาตั้งขาย ${G(v.low)} G (ยังไม่เคยขายออก)`], tier, price: v.last || v.low };
   }
+  if (special) return { action: 'bank', why: [`${HUB.isTidebound(id) ? 'Tide' : 'Inscription'} ${rar === 'magic' ? 'Magic' : 'Normal'} ยังไม่มีราคาตลาด`], unknown: true, tier, price: null }; // never salvaged unpriced
   if ((rar === 'normal' || rar === 'magic') && tier < TIER_JUNK) return { action: 'salvage', why: [`${rar === 'normal' ? 'Normal' : 'Magic'} Tier ${tier || 'ต่ำ'} ไม่มีราคา`], unknown: true, tier, price: null };
   return { action: 'bank', why: ['ยังไม่มีราคาตลาด'], unknown: true, tier, price: null };
 };

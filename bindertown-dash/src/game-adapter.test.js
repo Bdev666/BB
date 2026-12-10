@@ -43,7 +43,10 @@ assert.strictEqual(ev[2].from, 'Frost Fang');
 
 // the mob dies, then the kill reward
 ev = ad.incoming(frame('server', [{ type: 'died', id: 'm1' }, { type: 'killGain', xp: [100, 18550], job: [0, 0], gold: [0, 120] }]));
-assert.deepStrictEqual(ev, [{ type: 'kill', target: 'Frost Fang', exp: 18450, job: 0, silver: 120, t: ev[0].t }]);
+assert.deepStrictEqual(ev, [{ type: 'kill', target: 'Frost Fang', exp: 18550, job: 0, silver: 120, t: ev[0].t }], '[base, total]: the total is what the character got');
+// since the 10 Dec patch: no Gold from the kill, the number is the junk's value (a real frame from Southvale Field)
+ev = ad.incoming(frame('server', [{ type: 'died', id: 'm1' }, { type: 'killGain', xp: [280, 2520], job: [0, 0], gold: [1.77, 2.3925], junk: true }]));
+assert.deepStrictEqual([ev[0].exp, ev[0].silver, ev[0].junk], [2520, 0, 2.3925]);
 
 // inventory: full, then a delta with a pickup and a used potion
 ev = ad.incoming(frame('server', { type: 'inv', items: [{ id: 'potion', qty: 10 }, { id: 'hi_potion', qty: 2 }] }));
@@ -184,14 +187,14 @@ assert.strictEqual(tr.perHour(), null, 'resets on level up');
 
 // drop prices follow the game's formula; cards are counted
 const { dropPrice } = require('./game-adapter');
-assert.strictEqual(dropPrice('sprout'), 4, 'trash Lv 2: (3 + 1) x 1');
-assert.strictEqual(dropPrice('storm_petrel'), 46, 'trash Lv 124: (3 + 62) x 0.7');
-assert.strictEqual(dropPrice('elder_sprout'), 14, 'elite Lv 5: (3 + 2.5) x 2.5');
-assert.strictEqual(dropPrice('unknown_mob', 10), 8, 'unknown: live level, trash');
-assert.strictEqual(dropPrice('sprout', 2, 1.4714772602586597), 3, 'shop pays price / sqrt(econ index): 54 Sprout drops sold for 162 in the live game');
+assert.strictEqual(dropPrice('sprout'), 7, 'the game\'s list since 10 Dec (was 4: the Gold of a kill moved into the junk); seen live: Sprout · 7 Silver');
+assert.strictEqual(dropPrice('storm_petrel'), 499, 'Lv 124 trash: 46 -> 499');
+assert.strictEqual(dropPrice('elder_sprout'), 48, 'elite Lv 5');
+{ const p = dropPrice('unknown_mob', 124); assert.ok(p > 300 && p < 800, `a monster not in the list: the nearest-level trash monster (${p})`); }
+assert.strictEqual(dropPrice('sprout', 2, 1.4714772602586597), 6, 'shop pays price / sqrt(econ index) (54 Sprout drops sold for 162 at index 1.47 before the patch)');
 ev = ad.incoming(frame('server', { type: 'inv', d: 1, items: [{ id: 'drop_sprout', qty: 3 }] }));
-assert.deepStrictEqual([ev[0].item, ev[0].qty, ev[0].value], ['Sprout · เยลลี่ต้นอ่อน', 3, 12]);
-assert.strictEqual(ev[0].value, 12);
+assert.deepStrictEqual([ev[0].item, ev[0].qty, ev[0].value], ['Sprout · เยลลี่ต้นอ่อน', 3, 21]); // 3 x 7 G
+assert.strictEqual(ev[0].value, 21);
 ev = ad.incoming(frame('server', { type: 'cardFound', mob: 'sprout', level: 2 }));
 assert.deepStrictEqual([ev[0].type, ev[0].mob], ['card', 'Sprout']);
 const d3 = new AccountData();

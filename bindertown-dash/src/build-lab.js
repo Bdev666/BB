@@ -1335,8 +1335,11 @@ L.maps = async (p) => {
       if (!(eff > 0)) continue;
       const hp = (r.target && r.target.hp) || mi.hp || 1;
       const ttk = hp / eff;
-      const sv = ((mi.silverMin || 0) + (mi.silverMax || 0)) / 2;
-      silver += count * sv; time += count * (ttk + walkS); n += count; xp += count * (mi.xp || 0); jobXp += count * (mi.jobXp || 0); { const dr = (p.drops || {})[type] || {}; partV += count * (dr.part || 0); valV += count * (dr.val || 0); } // the game's own EXP / Job EXP per kill (before the server / Premium multipliers)
+      // since the 10 Dec patch a kill gives no Gold: the server pays it as the monster's junk (NPC price = the old average Gold + the old junk),
+      // and Gold% bonuses give more junk. With p.junkGold the junk value per kill IS the Gold of the kill (not counted again as a drop)
+      const dr = (p.drops || {})[type] || {};
+      const sv = p.junkGold && dr.part > 0 ? dr.part : ((mi.silverMin || 0) + (mi.silverMax || 0)) / 2;
+      silver += count * sv; time += count * (ttk + walkS); n += count; xp += count * (mi.xp || 0); jobXp += count * (mi.jobXp || 0); { partV += p.junkGold ? 0 : count * (dr.part || 0); valV += count * (dr.val || 0); } // the game's own EXP / Job EXP per kill (before the server / Premium multipliers)
       killsCap += count * 3600000 / Math.max(3000, mi.respawnMs || 15000);
       worst = Math.min(worst, (r.defense && r.defense.hitsToDie) || Infinity);
       gold = (r.album && r.album.gold) || 0;

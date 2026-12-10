@@ -9,6 +9,9 @@ const { MOBS } = require('../mob-table');
 const ITEM_SELL = require('../item-sell');
 const ITEM_EQUIP = require('../item-equip');
 const ITEM_USE = require('../item-use');
+const DROP_PRICE = require('../drop-prices'); // what each monster's junk sells for (the Gold of a kill since 10 Dec)
+const { parseDropPage } = require('../drop-page');
+const URL_DROPS = 'https://wiki.bindertowngame.com/items/drop';
 const URL_DATA = 'https://wiki.bindertowngame.com/tools/build-data.json';
 const EVERY_MS = 24 * 3600 * 1000;
 const file = () => HUB.path.join(HUB.userDataDir, 'game-data.json');
@@ -39,9 +42,16 @@ function apply(d) {
     if (t[1] && !(t[1] >= lo && t[1] <= hi)) { t[1] = lo === hi ? lo : 0; got.levels++; } // 0 = a wide range: the live level is used
   }
   if (Object.keys(homes).length > 30) { for (const k of Object.keys(NAMES.homes)) delete NAMES.homes[k]; Object.assign(NAMES.homes, homes); }
+  got.junk = applyDrops(d.dropPrices);
   return got;
 }
-HUB.gameData = { valid, apply };
+// junk prices: only a full page (200+ monsters, sane numbers) replaces what the app has
+function applyDrops(p) {
+  if (!p || typeof p !== 'object' || Object.keys(p).length < 200 || !Object.values(p).every((v) => Number.isFinite(v) && v > 0 && v < 1e7)) return 0;
+  let n = 0; for (const [k, v] of Object.entries(p)) if (DROP_PRICE[k] !== v) { DROP_PRICE[k] = v; n++; }
+  return n;
+}
+HUB.gameData = { valid, apply, applyDrops };
 
 HUB.loadGameData = function loadGameData() {
   try {
@@ -68,6 +78,12 @@ async function download() {
     req.on('timeout', () => req.destroy(new Error('timeout'))); req.on('error', reject);
   });
 }
+async function downloadText(url) {
+  let net = null; try { net = require('electron').net; } catch { net = null; }
+  const res = await (net && typeof net.fetch === 'function' ? net.fetch(url, { signal: AbortSignal.timeout(60000) }) : fetch(url, { signal: AbortSignal.timeout(60000) }));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
 HUB.gameDataTick = async function gameDataTick(force = false) {
   let at = HUB.gameDataTried || 0; // a failed try also waits (until the next start or the next day)
   if (!at) { try { at = JSON.parse(HUB.fs.readFileSync(file(), 'utf8')).at || 0; } catch { at = 0; } }
@@ -76,6 +92,8 @@ HUB.gameDataTick = async function gameDataTick(force = false) {
   try {
     const data = await download();
     if (!valid(data)) { HUB.log.warn('game data from the wiki: the answer does not look like the data, not used'); return null; }
+    // the junk page too (not in the data file); a failure keeps the prices the app has
+    try { const r = parseDropPage(await downloadText(URL_DROPS), data.mobs, require('../drop-names')); if (Object.keys(r.prices).length >= 200) data.dropPrices = r.prices; else HUB.log.info(`junk prices from the wiki: only ${Object.keys(r.prices).length} read, not used`); } catch (e) { HUB.log.info(`junk prices from the wiki: not updated (${e.message})`); }
     const got = apply(data);
     HUB.fs.writeFileSync(file() + '.tmp', JSON.stringify({ at: Date.now(), data })); HUB.fs.renameSync(file() + '.tmp', file());
     HUB.log.info(`game data from the wiki updated: ${Object.entries(got).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(', ') || 'nothing new'}`);

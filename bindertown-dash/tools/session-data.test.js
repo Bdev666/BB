@@ -42,4 +42,14 @@ ok('potions used = what left the bag, sales taken back out', () => {
   d.ingest({ type: 'sold', id: 'potion', item: 'โพชั่น', qty: 4, silver: 40, t: 3500 }); bag(86, 3600);
   assert.strictEqual(d.rates(4000).session.potions, 10 + 4 - 4);
 });
+ok('since 10 Dec: kills pay no Gold, the junk does; auto-sold junk counts once whether or not the bag showed it', () => {
+  const d = new AccountData(); d.startedAt = 0;
+  d.ingest({ type: 'kill', target: 'Sprout', exp: 2520, silver: 0, junk: 2.39, t: 1 });
+  d.ingest({ type: 'loot', id: 'drop_sprout', item: 'Sprout', qty: 1, value: 7, t: 2 });
+  d.ingest({ type: 'sold', id: 'drop_sprout', item: 'Sprout', qty: 1, auto: true, silver: 7, t: 3 }); // seen first: not again
+  d.ingest({ type: 'kill', target: 'Sprout', exp: 2520, silver: 0, junk: 2.39, t: 4 });
+  d.ingest({ type: 'sold', id: 'drop_sprout', item: 'Sprout', qty: 2, auto: true, silver: 14, t: 5 }); // sold before the bag showed it
+  const r = d.rates(3600 * 1000);
+  assert.strictEqual(r.silverToday, 0); assert.strictEqual(r.dropValue, 21); assert.strictEqual(Math.round(r.incomePerHour), 21);
+});
 console.log(`session-data tests passed (${n})`);

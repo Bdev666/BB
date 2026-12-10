@@ -31,15 +31,8 @@ const decode = (t) => t.replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").rep
   }
   // drop prices: one row per drop item with its NPC price; named by "<category> · <Monster>" or by the drop's own name
   const html = await (await get('/items/drop')).text();
-  const dropNames = require(src('drop-names.js')); const inv = {}; for (const [k, v] of Object.entries(dropNames)) (inv[v] = inv[v] || []).push(k);
-  const byName = Object.fromEntries(d.mobs.map((m) => [m.name, m.id])); const prices = {}; const lost = [];
-  for (const row of html.split(/<tr/).slice(1)) {
-    const cells = [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((c) => decode(c[1].replace(/<[^>]+>/g, '').trim()));
-    const price = cells.map((c) => /^(\d+) G$/.exec(c)).find(Boolean); if (!price || !cells[0]) continue;
-    const label = cells[0]; const nm = label.includes(' · ') ? label.split(' · ').pop().trim() : null;
-    const id = (nm && byName[nm]) || (inv[label] && inv[label].length === 1 ? inv[label][0] : null);
-    if (id) prices[id] = +price[1]; else lost.push(label);
-  }
+  const dropNames = require(src('drop-names.js'));
+  const { prices, lost } = require(src('drop-page.js')).parseDropPage(html, d.mobs, dropNames);
   const report = (what, a, b) => { const ka = Object.keys(a); const kb = Object.keys(b); const ch = kb.filter((k) => k in a && JSON.stringify(a[k]) !== JSON.stringify(b[k])).length; console.log(`${what}: ${ka.length} -> ${kb.length} (new ${kb.filter((k) => !(k in a)).length}, gone ${ka.filter((k) => !(k in b)).length}, changed ${ch})`); };
   for (const k of ['jobs', 'skills', 'mobs', 'items', 'maps', 'homes']) report('names.' + k, old[k], names[k]);
   report('item equip', require(src('item-equip.js')), equip); report('item use', require(src('item-use.js')), use);
@@ -59,7 +52,8 @@ const decode = (t) => t.replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").rep
     const num = (x) => parseFloat(String(x).replace(/,/g, '')); const out = {}; const ids = d.mobs.map((m) => m.id).slice(0, +process.env.DROP_LIMIT || undefined); let next = 0; const bad = [];
     const one = async (id) => {
       const h = await (await get('/mob/' + id)).text();
-      const m = /EXP <span class="num">([\d,.]+)<\/span> · .*?Job EXP<\/button> <span class="num">([\d,.]+)<\/span> · Gold <span class="num">([\d,]+)(?:–([\d,]+))?<\/span> <small class="muted">\(ที่ Lv (\d+)/.exec(h);
+      // since the 10 Dec patch monsters drop no Gold: the summary shows the junk instead ("<junk> ≈ 0.99 ชิ้น (มูลค่า ≈ 7 G ...)"); the old line had "Gold 3–6"
+      const m = /EXP <span class="num">([\d,.]+)<\/span> · .*?Job EXP<\/button> <span class="num">([\d,.]+)<\/span> · (?:Gold <span class="num">([\d,]+)(?:–([\d,]+))?<\/span>|.*?≈ <span class="num">([\d.,]+)<\/span> ชิ้น \(มูลค่า ≈ <span class="num">([\d,]+) G<\/span>.*?\)) <small class="muted">\(ที่ Lv (\d+)/s.exec(h);
       const sec = /<section class="sec" id="s\d+"><h2>ของดรอป<\/h2>(.*?)<\/section>/s.exec(h);
       if (!m || !sec) { bad.push(id); return; }
       const rows = []; let lane = '';
@@ -70,12 +64,13 @@ const decode = (t) => t.replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").rep
         const ch = /([\d.,]+)%/.exec(c[0]); const q = /(\d+)(?:–(\d+))?/.exec(c[2]); if (!ch || !q) continue;
         rows.push([k, a[1], num(ch[1]), +q[1], +(q[2] || q[1])]);
       }
-      out[id] = { x: Math.round(num(m[1])), j: Math.round(num(m[2])), g: [num(m[3]), num(m[4] || m[3])], l: +m[5], d: rows };
+      // g = Gold per kill (0 since 10 Dec); jq / jv = junk pieces and their NPC value per kill (the Gold lives in the junk now)
+      out[id] = { x: Math.round(num(m[1])), j: Math.round(num(m[2])), g: m[3] ? [num(m[3]), num(m[4] || m[3])] : [0, 0], ...(m[5] ? { jq: num(m[5]), jv: num(m[6]) } : {}), l: +m[7], d: rows };
     };
     await Promise.all(Array.from({ length: 8 }, async () => { while (next < ids.length) await one(ids[next++]).catch(() => bad.push('?')); }));
     console.log(`monster pages read: ${Object.keys(out).length} of ${ids.length}${bad.length ? ', not read: ' + bad.join(',') : ''}`);
     if (Object.keys(out).length < ids.length * 0.95) throw new Error('too many monster pages failed: mob-drops.js not written');
-    fs.writeFileSync(src('mob-drops.js'), "// Per monster, from the game wiki (/mob/<id>): x = EXP, j = Job EXP, g = Gold min-max, l = the level those are for,\n// d = drops [kind (c card/spirit, v valuable, p monster part sold to the NPC, m material), item id, chance % per kill, qty min, qty max].\n// Chances are base (before night x1.4, Premium x1.15, PvP channel x1.3). Regenerate: node tools/update-game-data.js --drops --write\nmodule.exports = {\n" + Object.keys(out).sort().map((k) => `  ${k}: ${JSON.stringify(out[k])},`).join('\n') + '\n};\n');
+    fs.writeFileSync(src('mob-drops.js'), "// Per monster, from the game wiki (/mob/<id>): x = EXP, j = Job EXP, g = Gold min-max (0 since the 10 Dec patch: the Gold is in the junk),\n// jq / jv = junk pieces and their NPC value per kill, l = the level those are for,\n// d = drops [kind (c card/spirit, v valuable, p monster part sold to the NPC, m material), item id, chance % per kill, qty min, qty max].\n// Chances are base (before night x1.4, Premium x1.15, PvP channel x1.3). Regenerate: node tools/update-game-data.js --drops --write\nmodule.exports = {\n" + Object.keys(out).sort().map((k) => `  ${k}: ${JSON.stringify(out[k])},`).join('\n') + '\n};\n');
   }
   console.log('written');
 })().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

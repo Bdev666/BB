@@ -66,6 +66,9 @@ HUB.adviseFor = function adviseFor(id, g) {
     const val = sellable.reduce((t, x) => { const p = g.data.itemPrices.get(x); return t + (p && p.basis === 'last' ? p.price : 0); }, 0);
     add('weight', 1, `กระเป๋าหนัก ${Math.round(st.weightPct)}%`, `อุปกรณ์ในกระเป๋า ${gear.length} ชิ้น (ล็อก ${gear.filter((x) => g.adapter.locks.has(x)).length}, ขายได้ ${sellable.length}${val ? ` ราคาขายออกล่าสุดรวม ~${fmt(val)} G` : ''}) · เต็มแล้วเกมเก็บของเพิ่มไม่ได้และซื้อยาได้ไม่ครบ: ลงตลาด / ฝากคลัง / ย่อยของไร้ค่า`, 'game');
   }
+  // since the 10 Dec patch the Gold of a kill is its junk; the game gives a Guest and the 4th+ character of one address no junk for some
+  // kills (patch note). Measured: a Guest got 20 junk from 62 Sprout kills (expected ~1 each, wiki)
+  const dj = g.data; if (dj.junkKills >= 150 && dj.junkGot / dj.junkKills < 0.6) add('junkLow', 1, `ได้ขยะมอนแค่ ${Math.round(dj.junkGot / dj.junkKills * 100)}% ของตัวที่ฆ่า`, `ฆ่า ${fmt(dj.junkKills)} ตัว ได้ขยะ ${fmt(dj.junkGot)} ชิ้น (ปกติ ~1 ชิ้นต่อตัว) · แพตช์ 10 ธ.ค.: มอนไม่ดรอป Gold แล้ว Gold อยู่ในขยะ · Guest และตัวที่ 4 ขึ้นไปจากที่อยู่ (เน็ต) เดียวกัน ฆ่ามอนบางตัวไม่ได้ขยะ → ผูกบัญชี Guest กับ Google / Discord หรือเปิดไม่เกิน 3 ตัวต่อเน็ตเดียว · ตีเป็นปาร์ตี้ ขยะแบ่งตามดาเมจ`, 'measured');
   const rich = [];
   for (const [itemId, p] of g.data.itemPrices) if (p && p.basis === 'last' && p.price >= (s.highValueGold || 5000000) && g.adapter.inv && g.adapter.inv.has(itemId) && !g.adapter.bound.has(itemId)) rich.push([itemId, p.price]);
   rich.sort((a, b) => b[1] - a[1]);

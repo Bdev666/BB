@@ -21,8 +21,9 @@ HUB.farmEvent = function farmEvent(id, g, ev) {
   if (!g.inGame || g.demo) return;
   const L = farmBucket(g);
   if (ev.type === 'kill') { L.kills++; L.kill += Number(ev.silver) || 0; }
-  else if (ev.type === 'loot' && ev.value > 0 && /^drop_/.test(ev.id || '')) { L.etc += ev.value; (g.etcPrice || (g.etcPrice = {}))[HUB.baseOf(ev.id)] = ev.value / (ev.qty || 1); }
-  else if (ev.type === 'sold' && ev.auto) { const p = g.etcPrice && g.etcPrice[HUB.baseOf(ev.id || '')]; if (p) L.etc -= p * (ev.qty || 1); } // ETC sold by the game: the balance has it now
+  // what a kill is worth = its Gold + its junk: since the 10 Dec patch monsters drop no Gold, the Gold is in the junk (same total as before)
+  else if (ev.type === 'loot' && ev.value > 0 && /^drop_/.test(ev.id || '')) { L.etc += ev.value; L.kill += ev.value; (g.etcPrice || (g.etcPrice = {}))[HUB.baseOf(ev.id)] = ev.value / (ev.qty || 1); }
+  else if (ev.type === 'sold' && ev.auto) { const p = g.etcPrice && g.etcPrice[HUB.baseOf(ev.id || '')]; if (p) L.etc -= p * (ev.qty || 1); else if (/^drop_/.test(ev.id || '')) L.kill += ev.silver || 0; } // junk sold before it was seen: the kills' Gold // ETC sold by the game: the balance has it now
   else if (ev.type === 'sold' && !ev.auto) L.dirty = true; // a sale from the sell window (old loot) is not this minute's farming
 };
 HUB.farmBalance = function farmBalance(g) {
@@ -51,7 +52,7 @@ function farmHist() { if (!farmHistCache || Date.now() - farmHistCache.at > 30 *
 HUB.farmSummary = function farmSummary(accId, level, sinceMin = 0) {
   const live = farmSummaryLedger(accId, level, sinceMin);
   if (sinceMin) return live; // a measurement window: only what was measured in it
-  // + the stats log (every 10 min, 14 days): Silver from kills per map. It has no auto-sell, so maps known only from
+  // + the stats log (every 10 min, 14 days): what kills earned per map (Gold + junk, the same before and after the 10 Dec patch). It has no auto-sell, so maps known only from
   // there get an estimate: their kill Silver x this account's own (profit / kill Silver) from maps measured both ways
   const hist = farmHist(); const byMap = new Map(live.map((x) => [x.map, x]));
   const ratios = live.filter((x) => x.minutes >= 10 && x.killSilverHr > 0).map((x) => x.netHr / x.killSilverHr);
@@ -299,7 +300,7 @@ HUB.finderStart = async function finderStart(id, on) {
   let sim = null;
   try {
     sim = await HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ job: me.job, level: me.level, jobLevel: me.jobLevel, stats: me.stats, basics: me.skills, guild: me.guildLevel || 0, c2Job: (me.c2info && me.c2info.jobLevel) || 50,
-      loadout: { ...(me.loadout || {}), wRefine: me.wRefine, sRefine: me.sRefine }, build: { skills: me.skills, evo: me.evo, traits: me.traits, c2: me.c2, c2tr: me.c2tr }, pack: 3, top: 40 })})`);
+      loadout: { ...(me.loadout || {}), wRefine: me.wRefine, sRefine: me.sRefine }, build: { skills: me.skills, evo: me.evo, traits: me.traits, c2: me.c2, c2tr: me.c2tr }, pack: 3, top: 40, ...(HUB.dropValues ? { drops: HUB.dropValues(), junkGold: true } : {}) })})`);
   } catch (e) { HUB.log.warn(`acc ${id}: farm finder maps: ${e.message}`); }
   const lv = me.level;
   const minutes = Math.max(5, Math.min(30, Number(HUB.store.data.settings.farmTrialMinutes) || 10));

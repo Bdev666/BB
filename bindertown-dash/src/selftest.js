@@ -425,7 +425,8 @@ function create(deps) {
       const p = prev[r.acc]; prev[r.acc] = r;
       if (!p || p.map !== r.map || !(r.min > p.min) || r.min - p.min > 15) continue;
       const dm = r.min - p.min;
-      const ds = (r.silverH || 0) * r.min / 60 - (p.silverH || 0) * p.min / 60;
+      // what kills earned: Gold + junk value (incomeH). Since the 10 Dec patch kills give no Gold (it is in the junk), silverH alone reads 0
+      const ds = (r.incomeH ?? r.silverH ?? 0) * r.min / 60 - (p.incomeH ?? p.silverH ?? 0) * p.min / 60;
       const dk = (r.killsH || 0) * r.min / 60 - (p.killsH || 0) * p.min / 60;
       if (!(dk > 0) || ds < 0) continue; // not farming (town, travelling, a new session)
       const dd = Math.max(0, ((r.c || {}).deaths || 0) - ((p.c || {}).deaths || 0));
