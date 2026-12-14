@@ -1,8 +1,8 @@
 {
  "mage:farm": {
-  "Stormcaller": 11625,
-  "Scribe": 5162,
-  "c1": 1491
+  "Stormcaller": 16071,
+  "Scribe": 10101,
+  "c1": 2704
  },
  "mage:boss": {
   "Scribe": 11514,
@@ -10,9 +10,9 @@
   "c1": 2272
  },
  "acolyte:farm": {
-  "Inquisitor": 33881,
-  "Dawn": 11243,
-  "c1": 1913
+  "Inquisitor": 55733,
+  "Dawn": 21310,
+  "c1": 3493
  },
  "acolyte:boss": {
   "Inquisitor": 25488,
@@ -41,8 +41,8 @@
  },
  "knight:farm": {
   "Spellbreaker": 41837,
-  "Aegis": 30947,
-  "c1": 5148
+  "Aegis": 31970,
+  "c1": 5158
  },
  "knight:boss": {
   "Spellbreaker": 3751,
@@ -60,9 +60,9 @@
   "c1": 1198
  },
  "summoner:farm": {
-  "Reaper": 8070,
-  "Herd": 3526,
-  "c1": 607
+  "Reaper": 15112,
+  "Herd": 6543,
+  "c1": 1111
  },
  "summoner:boss": {
   "Reaper": 26898,

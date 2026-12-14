@@ -315,4 +315,19 @@ assert.strictEqual(ev[1].price, 300);
   assert.ok(a.locks.has('cat_ears#abc') && !a.locks.has('beanie#def'));
 }
 
+// Season Pass bonus boxes past tier 50 (game code, build 20261212): 50 x 440 XP, minus the boxes already opened
+{
+  const { passBonusBoxes } = require('./game-adapter');
+  assert.strictEqual(passBonusBoxes({ xp: 21999 }), 0); assert.strictEqual(passBonusBoxes({ xp: 22000 + 440 * 3 + 100 }), 3);
+  assert.strictEqual(passBonusBoxes({ xp: 22000 + 440 * 3, bonusGot: 2 }), 1); assert.strictEqual(passBonusBoxes({}), 0);
+}
+// the wiki's junk page: rows link to /item/drop_<monster id>, used before names (new monsters have no "· Monster" label)
+{
+  const { parseDropPage } = require('./drop-page');
+  const html = '<tr><td><a href="/item/drop_thistle_hopper">ขาหลังตั๊กแตนหนาม</a></td><td></td><td class="r"><span class="num">13 G</span></td></tr>'
+    + '<tr><td><a href="/item/drop_x">ขน · Sprout</a></td><td></td><td>1,300 G</td></tr>';
+  const r = parseDropPage(html, [{ id: 'thistle_hopper', name: 'Thistle Hopper' }, { id: 'sprout', name: 'Sprout' }], {});
+  assert.deepStrictEqual(r.prices, { thistle_hopper: 13, sprout: 1300 }); assert.deepStrictEqual(r.lost, []);
+}
+
 console.log('game-adapter tests passed');

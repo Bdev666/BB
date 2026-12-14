@@ -5,6 +5,13 @@ const HUB = require('../core/hub');
 // strike goes out as soon as the server's result arrives (the game's own refine message, the same one its button sends),
 // until the target level, a refusal (no Gold / material / max), a level lost when "stop on drop" is on, or the player stops it.
 // Gold and materials are spent exactly as the game's button would spend them: the player starts it, picks the piece and the target.
+// patch 12 Dec (game code, build 20261212): +15 goes on five more steps "I".."V" (+16..+20 in the item id), only for Tier 10+ gear;
+// each strike there costs 1,000,000 Gold + 1 deep stone, base chance 5.88 / 3.845 / 3.125 / 1 / 0.15 %. Below Tier 10 the top is +15.
+const REFINE_TOP = 15; const REFINE_DEEP_TOP = 20; const DEEP_GOLD = 1000000; const DEEP_CHANCE = [5.88, 3.845, 3.125, 1, 0.15];
+const tierOfRef = (ref) => +((/_t(\d+)/.exec(String(ref || '').split('|')[0]) || [])[1] || 0);
+const topFor = (ref) => { const tr = tierOfRef(ref); return tr && tr < 10 ? REFINE_TOP : REFINE_DEEP_TOP; }; // no tier in the id (rings, uniques…): the game decides
+const lvName = (n) => (n > REFINE_TOP ? ['I', 'II', 'III', 'IV', 'V'][Math.min(REFINE_DEEP_TOP, n) - 16] : `+${n}`);
+HUB.refineName = lvName; HUB.refineTop = topFor; HUB.refineDeep = { gold: DEEP_GOLD, chance: DEEP_CHANCE };
 const levelOf = (ref) => { const m = /\+(\d+)/.exec(String(ref || '').split('|')[0]); return m ? Number(m[1]) : 0; };
 HUB.refineLevelOf = levelOf;
 HUB.refineView = (g) => { const t = g && g.turbo; return t ? { running: !!t.running, itemId: t.itemId, level: t.level, target: t.target, n: t.n, ok: t.ok, fail: t.fail, drop: t.drop, why: t.why || '', sec: Math.round(((t.endedAt || Date.now()) - t.startedAt) / 1000), protect: t.protect } : null; };
@@ -14,10 +21,11 @@ HUB.refineStart = async function refineStart(id, o) {
   const g = HUB.games.get(id);
   if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'เกมยังไม่พร้อม' };
   if (g.turbo && g.turbo.running) return { ok: false, error: 'กำลังตีบวกอยู่' };
-  const target = Math.max(1, Math.min(30, Number(o.target) || 15));
+  const top = topFor(o.itemId); const target = Math.max(1, Math.min(top, Number(o.target) || 15));
+  if (Number(o.target) > top) return { ok: false, error: top === REFINE_TOP ? 'ชิ้นนี้ตีได้สูงสุด +15 (ขั้น I–V เฉพาะของ Tier 10 ขึ้นไป)' : 'ตีได้สูงสุดขั้น V (+20)' };
   const t = g.turbo = { itemId: String(o.itemId || ''), level: levelOf(o.itemId), target, protect: !!o.protect, stopOnDrop: o.stopOnDrop !== false, keepSilver: Math.max(0, Number(o.keepSilver) || 0), n: 0, ok: 0, fail: 0, drop: 0, running: true, startedAt: Date.now(), why: '' };
   if (!t.itemId) { g.turbo = null; return { ok: false, error: 'ยังไม่ได้เลือกชิ้น' }; }
-  if (t.level >= target) { t.running = false; t.why = `ชิ้นนี้ +${t.level} แล้ว`; t.endedAt = Date.now(); return { ok: true }; }
+  if (t.level >= target) { t.running = false; t.why = `ชิ้นนี้ ${lvName(t.level)} แล้ว`; t.endedAt = Date.now(); return { ok: true }; }
   // the game refines only at the town's blacksmith: get there first (warp to a town with Premium, walk to the smith, talk to him)
   t.why = 'กำลังไปช่างตีเหล็ก…';
   const go = await HUB.goToNpc(id, g, { act: 'repair', kind: 'smith' });
@@ -29,8 +37,9 @@ HUB.refineStart = async function refineStart(id, o) {
     let silent = 0;
     while (t.running) {
       if (!g.win || g.win.isDestroyed() || g.status !== 'online') { t.why = 'เกมหลุด'; break; }
-      if (t.level >= target) { t.why = `ถึง +${target} แล้ว`; break; }
-      const sv = Number(g.data.stats.silver); if (t.keepSilver && Number.isFinite(sv) && sv <= t.keepSilver) { t.why = 'Silver เหลือน้อยกว่าที่ตั้งเก็บไว้'; break; }
+      if (t.level >= target) { t.why = `ถึง ${lvName(target)} แล้ว`; break; }
+      const sv = Number(g.data.stats.silver); if (t.keepSilver && Number.isFinite(sv) && sv <= t.keepSilver) { t.why = 'Gold เหลือน้อยกว่าที่ตั้งเก็บไว้'; break; }
+      if (t.level >= REFINE_TOP && Number.isFinite(sv) && sv < DEEP_GOLD) { t.why = 'Gold ไม่ถึง 1,000,000 (ขั้น I–V ตีครั้งละ 1M)'; break; }
       const sentAt = Date.now();
       const reply = new Promise((res) => { g.turboWait = res; setTimeout(() => { if (g.turboWait === res) { g.turboWait = null; res(null); } }, 6000); });
       await HUB.sendInput(id, { type: 'refine', itemId: t.itemId, protect: t.protect }); // eslint-disable-line no-await-in-loop
@@ -48,13 +57,13 @@ HUB.refineStart = async function refineStart(id, o) {
       const lv = r.level != null ? r.level : levelOf(r.itemId);
       if (r.reason && !r.ok) { t.why = r.reason; break; } // a refusal (no Gold / material / max), not a failed strike
       t.level = lv;
-      if (r.ok) t.ok++; else { t.fail++; if (lv < before) { t.drop++; if (t.stopOnDrop) { t.why = `ตกเหลือ +${lv} (หยุดเมื่อตก)`; break; } } }
+      if (r.ok) t.ok++; else { t.fail++; if (lv < before) { t.drop++; if (t.stopOnDrop) { t.why = `ตกเหลือ ${lvName(lv)} (หยุดเมื่อตก)`; break; } } }
       HUB.pushState();
       await HUB.sleep(60); // eslint-disable-line no-await-in-loop
     }
     t.running = false; t.endedAt = Date.now(); if (!t.why) t.why = 'หยุด';
     HUB.log.info(`acc ${id}: turbo refine end: +${t.level} after ${t.n} strikes (${t.ok} ok, ${t.fail} fail, ${t.drop} drops) in ${Math.round((t.endedAt - t.startedAt) / 1000)} s · ${t.why}`);
-    HUB.notify(id, 'event', `🔨 ตีบวกรัวจบ: +${t.level} (${t.n} ครั้ง ${Math.round((t.endedAt - t.startedAt) / 1000)} วิ) · ${t.why}`);
+    HUB.notify(id, 'event', `🔨 ตีบวกรัวจบ: ${lvName(t.level)} (${t.n} ครั้ง ${Math.round((t.endedAt - t.startedAt) / 1000)} วิ) · ${t.why}`);
     HUB.pushState();
   })().catch((e) => { t.running = false; t.why = e.message; HUB.log.warn(`acc ${id}: turbo refine: ${e.message}`); });
   return { ok: true };

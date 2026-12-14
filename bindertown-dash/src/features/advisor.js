@@ -78,15 +78,28 @@ HUB.adviseFor = function adviseFor(id, g) {
   const dead = (g.deathLog || []).filter((t) => now - t < 3600000).length;
   if (dead >= 20 && info && info.kind === 'field') add('deaths', 1, `ตาย ${dead} ครั้งในชั่วโมงที่แล้วที่ ${info.name}`, `ค่าเกิดที่เดิม ~${fmt(dead * 5000)} G/ชม. (5,000 G ต่อครั้ง)${info.min && info.min > lv + 5 ? ` · มอนแมพนี้ Lv ${info.min}–${info.max} สูงกว่าคุณเกิน 5 เลเวล (เกมทำให้มอนโหดขึ้นเมื่อห่างเกิน 5: แพตช์ 19 พ.ย.)` : ''}`, 'measured');
   else if (info && info.kind === 'field' && info.min && info.min > lv + 5) add('mapHigh', 2, `มอน ${info.name} สูงกว่าคุณเกิน 5 เลเวล`, `มอน Lv ${info.min}–${info.max} · คุณ Lv ${lv} · เกมทำให้มอนโหดขึ้นเมื่อห่างเกิน 5 (แพตช์ 19 พ.ย.)`, 'data');
+  // the game's own AUTO sell would sell Rare / Epic pieces with an Inscription (patch 10 Dec), which this app's guard keeps
+  if (HUB.gameSellRisk(g.gameSell)) add('gameSellIns', 1, 'AUTO ขายของเกมจะขายของ Rare/Epic ที่มี Inscription ทิ้ง', `ตั้งขาย ${g.gameSell.equip.join(' / ')} ไว้ แต่ "เก็บไว้เสมอ" ไม่ได้ติ๊ก "มี Inscription" · ตั้งแต่ 10 ธ.ค. เกมขายชิ้น Rare/Epic ที่มี Inscription ด้วย → หน้า AUTO ของเกม › ขายอัตโนมัติ › เก็บไว้เสมอ › ติ๊ก "มี Inscription"`, 'game');
   // what the player hid stays hidden (7 days)
   const hidden = (HUB.account(id) || {}).adviceHidden || {};
   return out.filter((a) => !(hidden[a.key] && hidden[a.key] > now)).sort((a, b) => a.prio - b.prio).slice(0, 8);
 };
+// the game's own AUTO sell settings (its "auto" window, saved in the page's localStorage as <slot>.pref.autoCfg; none saved = the
+// game's defaults: AUTO sell off). Game code, build 20261212: sellFilter.equip = the rarities it sells, sellFilter.keep = "always keep"
+// chips, default ["edition", "look"]: Inscription ("ins") is NOT kept by default, and since 10 Dec a Rare / Epic piece with an
+// Inscription is sold when Rare / Epic is ticked.
+const GAME_SELL_JS = `(() => { try { const k = Object.keys(localStorage).find((x) => /\\.pref\\.autoCfg$/.test(x)); if (!k) return { saved: false };
+  const c = JSON.parse(localStorage.getItem(k) || '{}'); const f = c.sellFilter || {};
+  return { saved: true, on: !!c.autoSell, equip: Array.isArray(f.equip) ? f.equip : [], keep: Array.isArray(f.keep) ? f.keep : null }; } catch (e) { return null; } })()`;
+HUB.gameSellRisk = (gs) => !!(gs && gs.on && gs.equip.some((r) => r === 'rare' || r === 'epic') && !(gs.keep || ['edition', 'look']).includes('ins'));
 // every 5 minutes: refresh the advice; the character sheet (a page read) at most every 30 minutes
 HUB.adviseTick = async function adviseTick() {
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online') continue;
-    if ((!g.adviseMeAt || Date.now() - g.adviseMeAt > 30 * 60000) && HUB.labMeRef) { g.adviseMeAt = Date.now(); try { g.adviseMe = await HUB.labMeRef(id); } catch { /* keep the last one */ } } // eslint-disable-line no-await-in-loop
+    if ((!g.adviseMeAt || Date.now() - g.adviseMeAt > 30 * 60000) && HUB.labMeRef) {
+      g.adviseMeAt = Date.now(); try { g.adviseMe = await HUB.labMeRef(id); } catch { /* keep the last one */ } // eslint-disable-line no-await-in-loop
+      try { g.gameSell = await HUB.pageRun(g, GAME_SELL_JS, 'GAME_SELL_JS'); } catch { /* keep the last one */ } // eslint-disable-line no-await-in-loop
+    }
     try { g.advice = HUB.adviseFor(id, g); } catch (e) { HUB.log.warn(`acc ${id}: advice: ${e.message}`); }
   }
   HUB.pushState();

@@ -754,22 +754,25 @@ async function openTurbo(a) {
   const worn = await dash.invoke('refine-worn', a.id).catch(() => []);
   const all = [...worn.map((w) => ({ id: w.id, name: w.name, where: 'สวมอยู่ · ' + w.slot })), ...bag];
   const lv = (id) => { const m = /\+(\d+)/.exec(String(id).split('|')[0]); return m ? +m[1] : 0; };
-  const pick = el('select', { style: 'max-width:100%' }, ...all.map((x, i) => el('option', { value: String(i) }, `${x.name} +${lv(x.id)} · ${x.where}${x.locked ? ' 🔒' : ''}`)));
-  const target = el('input', { type: 'number', min: '1', max: '30', value: '15', style: 'width:64px' });
+  // the game names +16..+20 "I".."V" (patch 12 Dec; still "+16".."+20" in the item id)
+  const lvName = (n) => (n > 15 ? ['I', 'II', 'III', 'IV', 'V'][Math.min(20, n) - 16] : `+${n}`);
+  const pick = el('select', { style: 'max-width:100%' }, ...all.map((x, i) => el('option', { value: String(i) }, `${x.name} ${lvName(lv(x.id))} · ${x.where}${x.locked ? ' 🔒' : ''}`)));
+  const target = el('input', { type: 'number', min: '1', max: '20', value: '15', style: 'width:64px' });
   const protect = el('input', { type: 'checkbox' }); const drop = el('input', { type: 'checkbox', checked: '' });
   const keep = el('input', { type: 'number', min: '0', step: '100000', value: '0', style: 'width:120px' });
   const status = el('div', { class: 'hint' }, '');
   const go = el('button', { class: 'primary' }, '🔨 เริ่มตีรัว'); const stop = el('button', { class: 'ctl' }, '■ หยุด');
   const paint = () => { const t = ((state.accounts || []).find((x) => x.id === a.id) || {}).turbo; if (!t) { status.textContent = ''; return; }
-    status.textContent = `${t.running ? '⚡ กำลังตี' : 'จบ'} · +${t.level}/${t.target} · ${t.n} ครั้ง (สำเร็จ ${t.ok} · พลาด ${t.fail} · ตก ${t.drop}) · ${t.sec} วิ${t.why ? ' · ' + t.why : ''}`; go.disabled = !!t.running; stop.disabled = !t.running; };
+    status.textContent = `${t.running ? '⚡ กำลังตี' : 'จบ'} · ${lvName(t.level)}/${lvName(t.target)} · ${t.n} ครั้ง (สำเร็จ ${t.ok} · พลาด ${t.fail} · ตก ${t.drop}) · ${t.sec} วิ${t.why ? ' · ' + t.why : ''}`; go.disabled = !!t.running; stop.disabled = !t.running; };
   go.onclick = async () => { const x = all[+pick.value]; if (!x) return; const r = await dash.invoke('refine-start', a.id, { itemId: x.id, target: +target.value, protect: protect.checked, stopOnDrop: drop.checked, keepSilver: +keep.value || 0 }); if (!r.ok) status.textContent = '✖ ' + r.error; };
   stop.onclick = () => dash.invoke('refine-stop', a.id);
   const timer = setInterval(() => { if ($('#modal').hidden) { clearInterval(timer); return; } paint(); }, 500);
   openModal(`🔨 ตีบวกรัว · ${a.name}`, [
     el('p', { class: 'hint' }, 'ส่งคำสั่งตีบวกของเกมชิ้นเดิมซ้ำทันทีที่เซิร์ฟตอบผลครั้งก่อน (ปุ่มตีอัตโนมัติของเกมหน่วงทุกครั้ง) · ใช้ Gold และวัตถุดิบเท่ากับกดปุ่มเอง · หยุดเมื่อถึงเป้า เกมปฏิเสธ (Gold/วัตถุดิบหมด) หรือกดหยุด'),
     all.length ? el('label', {}, 'ชิ้นที่ตี ', pick) : el('p', {}, 'ไม่พบอุปกรณ์'),
+    el('p', { class: 'hint' }, 'ต่อจาก +15 ได้อีก 5 ขั้น I–V (ใส่ 16–20) เฉพาะของ Tier 10 ขึ้นไป · ตีครั้งละ 1,000,000 Gold + หินขั้นลึก 1 ก้อน (ใช้ก้อนผูกตัวก่อน) · โอกาสสำเร็จพื้นฐาน I 5.88% · II 3.85% · III 3.13% · IV 1% · V 0.15% (ข้อมูลจากโค้ดเกม 12 ธ.ค.) ควรตั้ง "หยุดเมื่อ Gold เหลือ" ไว้'),
     el('div', { class: 'ctl-row' }, el('label', {}, 'ตีถึง + ', target), el('label', {}, el('span', {}, ' ใช้ตัวกันลดขั้น '), protect), el('label', {}, el('span', {}, ' หยุดเมื่อตก '), drop)),
-    el('label', {}, 'หยุดเมื่อ Silver เหลือ ≤ ', keep, ' (0 = ไม่เช็ค)'),
+    el('label', {}, 'หยุดเมื่อ Gold เหลือ ≤ ', keep, ' (0 = ไม่เช็ค)'),
     el('div', { class: 'ctl-row' }, go, stop), status,
   ]);
   paint();

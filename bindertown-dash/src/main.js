@@ -622,7 +622,7 @@ function handleEvents(id, events) {
       case 'pass':
       case 'mail': {
         if (ev.type === 'mail') g.mailSeen = { giftIds: ev.giftIds || [], at: Date.now() };
-        if (ev.type === 'pass') g.passSeen = { daily: ev.daily || [], weekly: ev.weekly || [], at: Date.now() };
+        if (ev.type === 'pass') g.passSeen = { daily: ev.daily || [], weekly: ev.weekly || [], bonus: ev.bonus || 0, at: Date.now() };
         // once a day per account, when there is something new to collect. At midnight several pass / mail
         // messages come in a row (the count goes 1, 2, 3): wait 10 s and say it once with the total
         clearTimeout(g.rewardsTimer);

@@ -15,6 +15,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'advisor'));
 require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 require(path.join(__dirname, '..', 'src', 'features', 'motion'));
 require(path.join(__dirname, '..', 'src', 'features', 'reconnect'));
+require(path.join(__dirname, '..', 'src', 'features', 'refine'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
 
@@ -578,5 +579,23 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.ok(/ย่อยแล้ว 1 ชิ้น/.test(done), done); assert.deepStrictEqual(sent, [['salvage', ['a#1']]]);
   assert.ok(/ไม่มีอะไรรอยืนยัน/.test(await HUB.remoteCommand('ยืนยัน')));
   Object.assign(HUB, keep);
+});
+// ---- patch 12 Dec: refine +16..+20 are "I".."V", Tier 10+ only ----
+t('refine names the deep steps I..V like the game', () => { assert.deepStrictEqual([15, 16, 18, 20].map(HUB.refineName), ['+15', 'I', 'III', 'V']); });
+t('refine top: Tier 10+ to V, lower tiers stop at +15, no tier in the id = the game decides', () => {
+  assert.strictEqual(HUB.refineTop('sword_t10+15#a'), 20); assert.strictEqual(HUB.refineTop('robe_t9+12#b'), 15); assert.strictEqual(HUB.refineTop('ring_ruby+3#c'), 20);
+});
+t('refine refuses a deep target on a low tier piece', async () => {
+  const keep = { games: HUB.games }; HUB.games = new Map([[1, { inGame: true, status: 'online', data: { stats: {} } }]]);
+  const r = await HUB.refineStart(1, { itemId: 'robe_t9+15#b', target: 17 });
+  assert.ok(!r.ok && /สูงสุด \+15/.test(r.error), JSON.stringify(r)); Object.assign(HUB, keep);
+});
+// ---- the game's own AUTO sell and Rare / Epic Inscription pieces (patch 10 Dec) ----
+t('game AUTO sell risk only when on, Rare/Epic ticked and "has Inscription" not kept', () => {
+  assert.strictEqual(HUB.gameSellRisk({ on: true, equip: ['normal', 'rare'], keep: null }), true, 'default keep has no ins');
+  assert.strictEqual(HUB.gameSellRisk({ on: true, equip: ['epic'], keep: ['edition', 'ins'] }), false);
+  assert.strictEqual(HUB.gameSellRisk({ on: true, equip: ['normal', 'magic'], keep: null }), false);
+  assert.strictEqual(HUB.gameSellRisk({ on: false, equip: ['rare'], keep: null }), false);
+  assert.strictEqual(HUB.gameSellRisk({ saved: false }), false); assert.strictEqual(HUB.gameSellRisk(null), false);
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

@@ -405,7 +405,7 @@ async function remoteCommand(text) {
       for (const id of pickAccounts(arg)) {
         const g = HUB.rt(id); if (!g.inGame) continue;
         const r = await HUB.claimRewards(id); // eslint-disable-line no-await-in-loop
-        const got = r && r.ok ? [r.mail && `จดหมาย ${r.mail}`, r.daily && `รายวัน ${r.daily}`, r.weekly && `รายสัปดาห์ ${r.weekly}`, r.tiers && 'ขั้น Pass'].filter(Boolean) : [];
+        const got = r && r.ok ? [r.mail && `จดหมาย ${r.mail}`, r.daily && `รายวัน ${r.daily}`, r.weekly && `รายสัปดาห์ ${r.weekly}`, r.tiers && 'ขั้น Pass', r.bonus && `กล่องโบนัส Pass ${r.bonus}`].filter(Boolean) : [];
         out.push(`${r && r.ok ? '✔' : '–'} ${g.data.stats.name || HUB.account(id).name}: ${r && r.ok ? (got.length ? 'รับ ' + got.join(' · ') : 'ไม่มีของให้รับ') : (r && r.error) || 'ไม่สำเร็จ'}`);
       }
       return out.join('\n') || 'ไม่มีบัญชีในเกม';
@@ -502,13 +502,14 @@ async function remoteCommand(text) {
       if (/^(stop|หยุด)$/i.test(a1 || '')) { HUB.refineStop(id); return '■ หยุดตีบวกแล้ว'; }
       const worn = g.adapter && g.adapter.loadout ? Object.entries(g.adapter.loadout.equip || {}).filter(([, ref]) => ref) : [];
       const t = g.turbo;
-      const st = t ? `${t.running ? '🔨 กำลังตี' : '■ จบแล้ว'} ${HUB.pretty(HUB.baseOf(t.itemId))} +${t.level}/${t.target} · ตี ${t.n} ครั้ง สำเร็จ ${t.ok} พลาด ${t.fail} ลด ${t.drop}${t.why ? ` · ${t.why}` : ''}` : 'ยังไม่ได้ตีบวก';
-      if (!a1) return `🔨 ${g.data.stats.name || HUB.account(id).name}: ${st}\n${worn.map(([slot, ref], i) => `${i + 1}) ${HUB.itemLabel ? HUB.itemLabel(ref) : HUB.baseOf(ref)} (${slot})`).join('\n') || 'ไม่มีของที่ใส่อยู่'}\nเริ่ม: /refine ${n} <เลขชิ้น> <เป้า เช่น 10> [กัน = ใช้ของกันแตก]`;
+      const st = t ? `${t.running ? '🔨 กำลังตี' : '■ จบแล้ว'} ${HUB.pretty(HUB.baseOf(t.itemId))} ${HUB.refineName(t.level)}/${HUB.refineName(t.target)} · ตี ${t.n} ครั้ง สำเร็จ ${t.ok} พลาด ${t.fail} ลด ${t.drop}${t.why ? ` · ${t.why}` : ''}` : 'ยังไม่ได้ตีบวก';
+      if (!a1) return `🔨 ${g.data.stats.name || HUB.account(id).name}: ${st}\n${worn.map(([slot, ref], i) => `${i + 1}) ${HUB.itemLabel ? HUB.itemLabel(ref) : HUB.baseOf(ref)} (${slot})`).join('\n') || 'ไม่มีของที่ใส่อยู่'}\nเริ่ม: /refine ${n} <เลขชิ้น> <เป้า เช่น 10> [กัน = ใช้ของกันแตก] · ขั้น I–V ใส่ 16–20 หรือ I–V (Tier 10+ · ครั้งละ 1M Gold + หินขั้นลึก)`;
       const pick = worn[Number(a1) - 1]; if (!pick) return `ไม่มีชิ้นเลขนี้ · พิมพ์ /refine ${n} ดูรายการ`;
-      const target = Number(a2); if (!(target >= 1 && target <= 30)) return 'บอกเป้าด้วย เช่น /refine 1 2 10 (ตีถึง +10)';
+      const roman = { I: 16, II: 17, III: 18, IV: 19, V: 20 }[String(a2 || '').toUpperCase()];
+      const target = roman || Number(String(a2 || '').replace(/^\+/, '')); if (!(target >= 1 && target <= 20)) return 'บอกเป้าด้วย เช่น /refine 1 2 10 (ตีถึง +10) · ขั้น I–V: /refine 1 2 V';
       const keep = HUB.store.data.settings.goldKeep ?? 500000;
       const r = await HUB.refineStart(id, { itemId: pick[1], target, protect: /^(กัน|protect|p)$/i.test(a3 || ''), stopOnDrop: true, keepSilver: keep });
-      return r.ok ? `🔨 เริ่มตี ${HUB.pretty(HUB.baseOf(pick[1]))} ถึง +${target} (หยุดเองถ้าลดขั้น หรือ Gold เหลือ ≤ ${shortNum(keep)}) · ดูผล: /refine ${n}` : `✖ ${r.error}`;
+      return r.ok ? `🔨 เริ่มตี ${HUB.pretty(HUB.baseOf(pick[1]))} ถึง ${HUB.refineName(target)} (หยุดเองถ้าลดขั้น หรือ Gold เหลือ ≤ ${shortNum(keep)}) · ดูผล: /refine ${n}` : `✖ ${r.error}`;
     }
     case '/buy': {
       const [n, p, q] = arg.split(/\s+/); const id = pickAccounts(n || '')[0];

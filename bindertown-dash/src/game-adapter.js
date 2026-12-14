@@ -51,10 +51,11 @@ const ROOM_DATA = 13;
 // A new build that still reads cleanly is fine; one that doesn't is reported.
 const KNOWN_BUILDS = ['20261120-084128', '20261120-112144',
   '20261126-072042', '20261126-085211', '20261126-150512', '20261126-181355', '20261127-035342', '20261201-152524', '20261201-184112',
-  '20261209-171909', '20261209-200627', '20261209-203526', '20261209-223136', '20261209-232849']; // 10 Dec: the client's message table (+ winter, winterGot, hereStreak) and a live session (guest, 370 messages read, no problems)
-// Server message types the game client handles (build 20261209: + winter, winterGot (Winter Festival), hereStreak (respawn-in-place streak); build 20261201: + beacon, beaconFloor, beaconGave, beaconStatues, petUpgraded, raidFinder, roamMinis). A type outside this
+  '20261209-171909', '20261209-200627', '20261209-203526', '20261209-223136', '20261209-232849',
+  '20261210-073640', '20261212-042907', '20261212-103802']; // 14 Dec: the client's message table (+ clash, clashBoard, clashMatch, passBonusOpen), item ids (refine +16..+20 still "+NN") and a live session on 20261212-103802 · 10 Dec: the client's message table (+ winter, winterGot, hereStreak) and a live session (guest, 370 messages read, no problems)
+// Server message types the game client handles (build 20261212: + clash, clashBoard, clashMatch (Guild Clash), passBonusOpen (Season Pass bonus box); build 20261209: + winter, winterGot (Winter Festival), hereStreak (respawn-in-place streak); build 20261201: + beacon, beaconFloor, beaconGave, beaconStatues, petUpgraded, raidFinder, roamMinis). A type outside this
 // list means the game grew something new: it is logged (name + field names only).
-const KNOWN_TYPES = new Set(["winter", "winterGot", "hereStreak", "friendSearch", "socialState", "socialParty", "raid", "raidUlt", "notice", "humanCheck", "humanResult", "guardInfo", "partyBoard", "guildList", "ranked", "rankedMatch", "rankedBoard", "guildWar", "guildWarFoes", "tradeInvite", "tradeState", "tradeEnd", "joinRequest", "socialNotice", "ranking", "mail", "mailClaimed", "zoneMove", "soulGained", "lantern", "partyRally", "partyGotoCd", "potionCd", "ledger", "sealResult", "forgeResult", "pactResult", "inscribeResult", "infuseResult", "binderStarResult", "rerollResult", "bossMeter", "census", "pong", "cdSync", "gemex", "mapFull", "mapQueue", "channels", "marketGuide", "topupHistory", "intlOrder", "payOrder", "slipResult", "slipClaimToken", "history", "gemexResult", "loginReward", "hw99", "candy", "candyGot", "pets", "petPulled", "hunt", "accountState", "linkRequired", "appearanceResult", "nameRequired", "nameResult", "socialInvite", "debugState", "profile", "myLikes", "ach", "achUnlocked", "promoState", "promoResult", "likeResult", "killGain", "worldBossTop", "worldBossLast", "motherLode", "worldBoss", "hotWeek", "randomEvent", "econ", "gatherResult", "life", "craftTryResult", "lifeLevel", "craftResult", "salvaged", "autoForged", "autoSold", "sold", "bought", "bond", "bindResult", "market", "marketBoard", "marketItem", "commissions", "commissionResult", "crafterNames", "marketResult", "bank", "bankResult", "cardClearPlan", "inv", "repairResult", "refineResult", "pvpKill", "guildFeed", "pvpState", "autoRespawned", "ll", "llBoard", "deathPenalty", "youDied", "cardFound", "spiritGain", "gatherFailed", "pass", "shopResult", "builds", "classes", "gfxNotice", "promo", "welcomeBack", "hit", "castStart", "castCancel", "cast", "mobBolt", "mobBoltEnd", "mobSkill", "bossMech", "classFx", "ccFx", "bossPhase", "mobAttack", "basicAttack", "levelUp", "jobLevelUp", "fieldBosses", "warps", "dialog", "jobChanged", "projectile", "projectileHit", "zone", "died", "respawned", "chat", "chatBacklog", "dashMove", "maintenance", "patchPlan", "drain", "announcement", "chatTyping", "warp", "soulforge", "beacon", "beaconFloor", "beaconGave", "beaconStatues", "petUpgraded", "raidFinder", "roamMinis"]);
+const KNOWN_TYPES = new Set(["clash", "clashBoard", "clashMatch", "passBonusOpen", "winter", "winterGot", "hereStreak", "friendSearch", "socialState", "socialParty", "raid", "raidUlt", "notice", "humanCheck", "humanResult", "guardInfo", "partyBoard", "guildList", "ranked", "rankedMatch", "rankedBoard", "guildWar", "guildWarFoes", "tradeInvite", "tradeState", "tradeEnd", "joinRequest", "socialNotice", "ranking", "mail", "mailClaimed", "zoneMove", "soulGained", "lantern", "partyRally", "partyGotoCd", "potionCd", "ledger", "sealResult", "forgeResult", "pactResult", "inscribeResult", "infuseResult", "binderStarResult", "rerollResult", "bossMeter", "census", "pong", "cdSync", "gemex", "mapFull", "mapQueue", "channels", "marketGuide", "topupHistory", "intlOrder", "payOrder", "slipResult", "slipClaimToken", "history", "gemexResult", "loginReward", "hw99", "candy", "candyGot", "pets", "petPulled", "hunt", "accountState", "linkRequired", "appearanceResult", "nameRequired", "nameResult", "socialInvite", "debugState", "profile", "myLikes", "ach", "achUnlocked", "promoState", "promoResult", "likeResult", "killGain", "worldBossTop", "worldBossLast", "motherLode", "worldBoss", "hotWeek", "randomEvent", "econ", "gatherResult", "life", "craftTryResult", "lifeLevel", "craftResult", "salvaged", "autoForged", "autoSold", "sold", "bought", "bond", "bindResult", "market", "marketBoard", "marketItem", "commissions", "commissionResult", "crafterNames", "marketResult", "bank", "bankResult", "cardClearPlan", "inv", "repairResult", "refineResult", "pvpKill", "guildFeed", "pvpState", "autoRespawned", "ll", "llBoard", "deathPenalty", "youDied", "cardFound", "spiritGain", "gatherFailed", "pass", "shopResult", "builds", "classes", "gfxNotice", "promo", "welcomeBack", "hit", "castStart", "castCancel", "cast", "mobBolt", "mobBoltEnd", "mobSkill", "bossMech", "classFx", "ccFx", "bossPhase", "mobAttack", "basicAttack", "levelUp", "jobLevelUp", "fieldBosses", "warps", "dialog", "jobChanged", "projectile", "projectileHit", "zone", "died", "respawned", "chat", "chatBacklog", "dashMove", "maintenance", "patchPlan", "drain", "announcement", "chatTyping", "warp", "soulforge", "beacon", "beaconFloor", "beaconGave", "beaconStatues", "petUpgraded", "raidFinder", "roamMinis"]);
 
 // Battle Pass tasks (client tables): daily and weekly
 const PASS_DAILY = [
@@ -154,6 +155,14 @@ function marketPrice(guide, now = Date.now()) {
   if (sales.length) { const last = sales.reduce((b, x) => (x.t >= b.t ? x : b)); return { price: last.unit, basis: 'last', last: last.unit, lastAt: last.t, sales: sales.length, low, listed: listed.length }; }
   if (low) return { price: low, basis: 'listed', listed: listed.length, low };
   return null;
+}
+
+// Season Pass bonus boxes (build 20261212, game code): past the last tier every xpPerTier XP gives one box, free, until the season ends;
+// waiting = floor((xp - tiers x xpPerTier) / xpPerTier) - opened (state.bonusGot). Season 2 (to 11 Jan 2027): 50 tiers x 440 XP.
+const PASS_TIERS = 50; const PASS_XP_PER_TIER = 440;
+function passBonusBoxes(st) {
+  const xp = Number(st && st.xp) || 0;
+  return Math.max(0, Math.floor((xp - PASS_TIERS * PASS_XP_PER_TIER) / PASS_XP_PER_TIER) - (Number(st && st.bonusGot) || 0));
 }
 
 // The NPC shop's potions (from the client's vendor table, Silver, before the economy index)
@@ -501,7 +510,7 @@ class BinderTownAdapter {
           return { ...d, prog: p, claimed: (done || []).includes(d.id), ready: p >= d.goal && !(done || []).includes(d.id) };
         });
         if (typeof e.premiumUntil === 'number') out.push({ type: 'premium', until: e.premiumUntil, t: at });
-        if (e.state) out.push({ type: 'pass', t: at, day: st.day || '', daily: rows(PASS_DAILY, st.daily, st.dailyDone), weekly: rows(PASS_WEEKLY, st.weekly, st.weeklyDone) });
+        if (e.state) out.push({ type: 'pass', t: at, day: st.day || '', bonus: passBonusBoxes(st), daily: rows(PASS_DAILY, st.daily, st.dailyDone), weekly: rows(PASS_WEEKLY, st.weekly, st.weeklyDone) });
         break;
       }
       case 'mail':
@@ -706,4 +715,4 @@ class BinderTownAdapter {
   }
 }
 
-module.exports = { pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };
+module.exports = { passBonusBoxes, pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };

@@ -164,7 +164,7 @@ class AccountData {
         if (ev.id) this.itemPrices.set(ev.id, { price: ev.price, basis: ev.basis, low: ev.low || 0, last: ev.last || 0, stock: ev.stock || 0, vol7: ev.vol7 || 0, key: ev.key || '', name: ev.item, at: t });
         break;
       case 'premium': this.premiumUntil = ev.until; break;
-      case 'pass': this.checklist.pass = { day: ev.day, daily: ev.daily, weekly: ev.weekly, at: t }; break;
+      case 'pass': this.checklist.pass = { day: ev.day, daily: ev.daily, weekly: ev.weekly, bonus: ev.bonus || 0, at: t }; break;
       case 'mail': this.checklist.mail = { gifts: ev.gifts, titles: ev.titles, unread: ev.unread, at: t }; break;
       case 'hunt': this.checklist.hunt = { claimed: ev.claimed, active: ev.active, at: t }; break;
       case 'rareDrop': this.log('loot', `✨ ดรอปหายาก: ${ev.item}`, t); break;
@@ -282,7 +282,7 @@ class AccountData {
   // rewards waiting to be collected: pass tasks done but not claimed + mails with gifts
   rewardsWaiting() {
     const c = this.checklist;
-    const pass = c.pass ? [...c.pass.daily, ...c.pass.weekly].filter((x) => x.ready).length : 0;
+    const pass = c.pass ? [...c.pass.daily, ...c.pass.weekly].filter((x) => x.ready).length + (c.pass.bonus > 0 ? 1 : 0) : 0; // + the Pass bonus boxes (one claim opens all)
     return { pass, mail: c.mail ? c.mail.gifts : 0, total: pass + (c.mail ? c.mail.gifts : 0) };
   }
 
