@@ -16,6 +16,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 require(path.join(__dirname, '..', 'src', 'features', 'motion'));
 require(path.join(__dirname, '..', 'src', 'features', 'reconnect'));
 require(path.join(__dirname, '..', 'src', 'features', 'refine'));
+require(path.join(__dirname, '..', 'src', 'features', 'bank'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
 
@@ -555,6 +556,7 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('สถานะจอ 2'), ['/acc 2']);
   assert.deepStrictEqual(c('เกิดใหม่ทุกจอ'), ['/respawn all']);
   assert.deepStrictEqual(c('ฝากของจอ 1'), ['/bank 1']);
+  assert.deepStrictEqual(c('ขายขยะทุกจอ'), ['/junk all']); assert.deepStrictEqual(c('ขายขยะจอ 2'), ['/junk 2']);
   assert.deepStrictEqual(c('ปิดค่าหัวจอ 3'), ['/bounty off 3']);
   assert.deepStrictEqual(c('หยุดตีบวกจอ 1'), ['/refine 1 stop']);
   assert.deepStrictEqual(c('ไปแมพ 4 จอ 2'), ['/go 2 4']);
@@ -597,5 +599,34 @@ t('game AUTO sell risk only when on, Rare/Epic ticked and "has Inscription" not 
   assert.strictEqual(HUB.gameSellRisk({ on: true, equip: ['normal', 'magic'], keep: null }), false);
   assert.strictEqual(HUB.gameSellRisk({ on: false, equip: ['rare'], keep: null }), false);
   assert.strictEqual(HUB.gameSellRisk({ saved: false }), false); assert.strictEqual(HUB.gameSellRisk(null), false);
+});
+// ---- monster junk to the NPC (since 10 Dec the Gold of the kills): Premium sells where it stands, gear untouched ----
+const junkAcc = (over = {}) => ({ inGame: true, status: 'online', win: { isDestroyed: () => false }, data: { stats: { weightPct: 72, level: 50 } },
+  adapter: { inv: new Map([['drop_sprout', 40], ['drop_storm_petrel', 3], ['sword_t10#a', 1], ['deep_stone', 2]]), locks: new Set() }, ...over });
+const junkEnv = (g, premium, answer) => {
+  const keep = { games: HUB.games, openGames: HUB.openGames, isPremium: HUB.isPremium, sendInput: HUB.sendInput, mapOf: HUB.mapOf, inRaid: HUB.inRaid, WORLD_ARENAS: HUB.WORLD_ARENAS, sleep: HUB.sleep, pretty: HUB.pretty, baseOf: HUB.baseOf };
+  const sent = [];
+  Object.assign(HUB, { games: new Map([[1, g]]), openGames: () => [[1, g]], isPremium: () => premium, mapOf: () => 'southvale_field', inRaid: () => false, WORLD_ARENAS: new Set(), sleep: async () => {}, pretty: (x) => x, baseOf: (x) => String(x).split('#')[0],
+    sendInput: async (id, m) => { sent.push(m); answer(m); return true; } });
+  return { sent, restore: () => Object.assign(HUB, keep) };
+};
+t('junk: Premium sells every junk stack where it stands, nothing else', async () => {
+  const g = junkAcc(); const e = junkEnv(g, true, (m) => { g.adapter.inv.delete(m.itemId); g.soldSilver = (g.soldSilver || 0) + 100; });
+  HUB.store.data.settings = {}; await HUB.junkTick();
+  assert.deepStrictEqual(e.sent.map((m) => [m.type, m.itemId, m.qty]), [['sell', 'drop_sprout', 40], ['sell', 'drop_storm_petrel', 3]]);
+  assert.ok(g.adapter.inv.has('sword_t10#a') && g.adapter.inv.has('deep_stone')); assert.ok(g.sysJunk.ok && /43 ชิ้น/.test(g.sysJunk.why), g.sysJunk.why);
+  e.restore();
+});
+t('junk: waits under junkSellAt, and leaves non-Premium to the bag-full trip', async () => {
+  const g1 = junkAcc({ data: { stats: { weightPct: 40 } } }); let e = junkEnv(g1, true, () => {}); await HUB.junkTick(); assert.strictEqual(e.sent.length, 0); e.restore();
+  const g2 = junkAcc(); e = junkEnv(g2, false, () => {}); await HUB.junkTick(); assert.strictEqual(e.sent.length, 0); e.restore();
+});
+t('junk: a "Premium only" refusal stops remote selling for 6 h', async () => {
+  const g = junkAcc(); const e = junkEnv(g, true, () => { g.lastNotice = { at: Date.now(), text: 'ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium' }; });
+  await HUB.junkTick(); assert.strictEqual(e.sent.length, 1); assert.ok(g.junkRemoteNoUntil > Date.now() + 5 * 3600000); assert.ok(!g.sysJunk.ok);
+  g.junkNextAt = 0; await HUB.junkTick(); assert.strictEqual(e.sent.length, 1, 'no retry'); e.restore();
+});
+t('junk: switched off = nothing', async () => {
+  const g = junkAcc(); const e = junkEnv(g, true, () => {}); HUB.store.data.settings = { autoJunk: false }; await HUB.junkTick(); assert.strictEqual(e.sent.length, 0); HUB.store.data.settings = {}; e.restore();
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

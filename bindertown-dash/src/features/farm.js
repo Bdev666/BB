@@ -24,6 +24,7 @@ HUB.farmEvent = function farmEvent(id, g, ev) {
   // what a kill is worth = its Gold + its junk: since the 10 Dec patch monsters drop no Gold, the Gold is in the junk (same total as before)
   else if (ev.type === 'loot' && ev.value > 0 && /^drop_/.test(ev.id || '')) { L.etc += ev.value; L.kill += ev.value; (g.etcPrice || (g.etcPrice = {}))[HUB.baseOf(ev.id)] = ev.value / (ev.qty || 1); }
   else if (ev.type === 'sold' && ev.auto) { const p = g.etcPrice && g.etcPrice[HUB.baseOf(ev.id || '')]; if (p) L.etc -= p * (ev.qty || 1); else if (/^drop_/.test(ev.id || '')) L.kill += ev.silver || 0; } // junk sold before it was seen: the kills' Gold // ETC sold by the game: the balance has it now
+  else if (ev.type === 'sold' && !ev.auto && /^drop_/.test(ev.id || '') && g.etcPrice && g.etcPrice[HUB.baseOf(ev.id)]) L.etc -= g.etcPrice[HUB.baseOf(ev.id)] * (ev.qty || 1); // junk sold (counted when picked up): Gold in, junk out
   else if (ev.type === 'sold' && !ev.auto) L.dirty = true; // a sale from the sell window (old loot) is not this minute's farming
 };
 HUB.farmBalance = function farmBalance(g) {

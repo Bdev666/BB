@@ -31,7 +31,7 @@ const farmHere = (id, g) => { try { return HUB.farmSummary(id, g.data.stats.leve
 const ALERT_TH = { disconnect: 'หลุดจากเซิร์ฟเวอร์', reconnectLimit: 'หลุดนาน กำลังลองต่อ', idle: 'AUTO ไม่ทำงาน', death: 'ตาย', potion: 'ยาใกล้หมด', item: 'ของใกล้หมด', weight: 'กระเป๋าหนัก', weightFull: 'กระเป๋าเต็ม', premium: 'Premium ใกล้หมด', login: 'ต้องล็อกอินใหม่', elsewhere: 'ถูกเปิดที่อื่น', staff: 'ถูกทีมงานตัดการเชื่อมต่อ', maintenance: 'เกมปิดปรับปรุง', crash: 'หน้าเกมค้าง/ดับ', uiMissing: 'ปุ่มเกมบางปุ่มหาไม่เจอ' };
 // /set: the automations worth switching from a phone: [setting, what it does]
 const SWITCH = {
-  ขาย: ['autoSell', 'ขายอุปกรณ์ราคาถูกให้ร้าน NPC ตอนกระเป๋าเต็ม'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ราคาสูงตอนกระเป๋าเต็ม'],
+  ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC อัตโนมัติ'], ขาย: ['autoSell', 'ขายอุปกรณ์ราคาถูกให้ร้าน NPC ตอนกระเป๋าเต็ม'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ราคาสูงตอนกระเป๋าเต็ม'],
   คลัง: ['bankTrip', 'ฝากของเข้าคลังตอนกระเป๋าเต็ม'], ซื้อคลัง: ['bankBuyVault', 'เปิดคลัง 2-5 ด้วย Gold เมื่อคลังเต็ม'],
   ย้ายแมพ: ['deathAutoMove', 'ตายบ่อยแล้วย้ายแมพเอง'], อัปเดต: ['autoUpdateAway', 'ติดตั้งอัปเดตเองตอนไม่อยู่จอ'],
   บอสโลก: ['worldBossAuto', 'ส่งทุกบัญชีไปตีบอสโลก'], กลับหลังบอส: ['worldBossReturn', 'ตีบอสโลกเสร็จแล้วกลับจุดฟาร์ม'], ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
@@ -88,6 +88,7 @@ const HELP = [
   '/maps 1 — แมพที่เคยฟาร์ม (เรียงตามเงิน)',
   '/go 1 2 — บัญชี 1 ไปแมพที่ 2 ในรายการ',
   '/claim all — รับของ Pass / จดหมาย',
+  '/junk all — ขายขยะมอนให้ NPC ตอนนี้ (Premium ขายตรงจุดที่ยืน)',
   '/reload 1 · /open 1 · /close 1 · /show 1 — หน้าเกม',
   '',
   'ℹ ข้อมูลเกม',
@@ -121,7 +122,7 @@ const HELP = [
 // the "/" menu in Telegram
 const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc', 'ละเอียดบัญชี เช่น /acc 1'], ['money', 'รายได้'], ['alerts', 'ปัญหาที่ค้างอยู่'], ['shot', 'ภาพหน้าจอเกม เช่น /shot 1'],
   ['bag', 'กระเป๋า/คลัง'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['bank', 'ขาย/ลงตลาด/ฝาก เช่น /bank 1'], ['maps', 'แมพที่เคยฟาร์ม'],
-  ['go', 'ย้ายแมพ เช่น /go 1 2'], ['claim', 'รับของ /claim all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
+  ['go', 'ย้ายแมพ เช่น /go 1 2'], ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
   ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['wb', 'ไปบอสโลก'], ['bounty', 'ค่าหัว /bounty on all'], ['finder', 'หาแมพฟาร์ม /finder on 1'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
   ['refine', 'ตีบวก /refine 1'], ['say', 'แชทในเกม /say 1 ข้อความ'], ['guard', 'ของในกระเป๋าจะไปไหน'], ['watch', 'ราคาตลาดที่ติดตาม'], ['listings', 'ของที่ลงขาย'], ['report', 'รายได้ย้อนหลัง /report 7'],
@@ -180,6 +181,7 @@ function naturalToCommands(text) {
   if (/เปิดเกม|เปิดไอดี|เข้าเกม/.test(t)) return [`/open ${acc || 'all'}`];
   if (/ไปแมพ|ย้ายแมพ|ไปฟาร์ม/.test(t)) { const n = numsOut(t)[0]; return n ? [`/go ${(acc || '1').split(' ')[0]} ${n}`] : each('/maps'); }
   if (/แมพ|map/i.test(t)) return each('/maps');
+  if (/ขายขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
   if (/ฝาก|เข้าคลัง|ขายของ|เคลียร์กระเป๋า|ล้างกระเป๋า/.test(t)) return [`/bank ${acc || 'all'}`];
   if (/รับของ|รับรางวัล|เคลม|claim/i.test(t)) return [`/claim ${acc || 'all'}`];
   if (/ของในกระเป๋า|จะไปไหน|คุ้มกัน|guard/i.test(t)) return ['/guard'];
@@ -399,6 +401,15 @@ async function remoteCommand(text) {
       if (!map) return 'ไม่มีแมพเลขนี้ · พิมพ์ /maps ' + n + ' ก่อน';
       const r = await HUB.farmGo(id, map);
       return r.ok ? `✔ กำลังไปฟาร์มที่ ${HUB.mapName(map)}` : `✖ ${r.error}`;
+    }
+    case '/junk': {
+      const out = [];
+      for (const id of pickAccounts(arg)) {
+        const g = HUB.rt(id); if (!g.inGame) continue;
+        const r = await HUB.junkSellNow(id); // eslint-disable-line no-await-in-loop
+        out.push(`${r.ok ? '🪙' : '–'} ${g.data.stats.name || HUB.account(id).name}: ${r.ok ? `ขายขยะ ${r.n} ชิ้น ได้ ${shortNum(r.gold || 0)} G` : r.error}`);
+      }
+      return out.join('\n') || 'ไม่มีบัญชีในเกม';
     }
     case '/claim': {
       const out = [];

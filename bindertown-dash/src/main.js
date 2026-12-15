@@ -1266,7 +1266,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'bankTrip', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix', 'autoSell', 'autoList', 'bankBuyVault', 'autoUpdateAway', 'deathAutoMove']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'bankTrip', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix', 'autoJunk', 'autoSell', 'autoList', 'bankBuyVault', 'autoUpdateAway', 'deathAutoMove']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.crowdPlayers !== undefined) s.crowdPlayers = Math.max(1, Math.min(30, Number(patch.crowdPlayers) || 3));
     if (patch.crowdMinutes !== undefined) s.crowdMinutes = Math.max(1, Math.min(30, Number(patch.crowdMinutes) || 2));
@@ -1276,7 +1276,7 @@ function registerIpc() {
     if (patch.salvageMaxPrice !== undefined) s.salvageMaxPrice = Math.max(0, Number(patch.salvageMaxPrice) || 0);
     if (patch.salvageUnknownOk !== undefined) s.salvageUnknownOk = !!patch.salvageUnknownOk;
     if (patch.guardMode !== undefined && ['observe', 'lock', 'full'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
-    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400], ['bankAt', 60, 100], ['bankTo', 20, 95], ['sellBelow', 0, 100000000], ['listMin', 10000, 10000000000], ['goldKeep', 0, 10000000000]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
+    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400], ['bankAt', 60, 100], ['bankTo', 20, 95], ['junkSellAt', 20, 95], ['sellBelow', 0, 100000000], ['listMin', 10000, 10000000000], ['goldKeep', 0, 10000000000]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
     if (patch.salvageKeepTide !== undefined) s.salvageKeepTide = !!patch.salvageKeepTide;
     if (patch.salvageKeepVol !== undefined) s.salvageKeepVol = Math.max(0, Number(patch.salvageKeepVol) || 0);
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
@@ -1679,6 +1679,7 @@ app.whenReady().then(() => {
     ['farm: ledger, stuck AUTO, way back, finder', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],
     ['bag full: bank trip', HUB.bankTick, 60000, 90000],
+    ['junk: sell to the NPC (Premium)', HUB.junkTick, 60000, 75000],
     ['crowded channel', HUB.crowdTick, 20000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['remember the open accounts (reopened after a PC restart)', () => { const ids = HUB.openGames().filter(([, g]) => !g.demo).map(([id]) => id); if (JSON.stringify(ids) !== JSON.stringify(HUB.store.data.openAtExit || [])) { HUB.store.data.openAtExit = ids; HUB.store.save(); } }, 60000, 60000],

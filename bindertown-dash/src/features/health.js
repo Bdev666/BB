@@ -32,6 +32,12 @@ HUB.sysHealth = function sysHealth(id, g) {
   // the item guard
   const gm = s.guardMode || 'observe';
   add('กันของมีค่า', gm === 'observe' ? 'idle' : 'ok', `${gm === 'observe' ? 'สังเกตการณ์' : gm === 'lock' ? 'ล็อก' : 'เต็ม'}${g.guardNote ? ' · ' + g.guardNote : ''}`);
+  // monster junk -> the NPC shop (since 10 Dec the Gold of the kills)
+  const jk = g.sysJunk;
+  if (s.autoJunk === false) add('ขายขยะมอน', 'off', 'ปิดอยู่');
+  else if (g.junkBusy) add('ขายขยะมอน', 'ok', 'กำลังขาย');
+  else if (jk) add('ขายขยะมอน', jk.ok ? 'ok' : 'warn', `${jk.why} (${ago(jk.at)})`);
+  else add('ขายขยะมอน', 'idle', HUB.isPremium && HUB.isPremium(id, g) ? `Premium: ขายที่จุดยืนเมื่อกระเป๋าถึง ${s.junkSellAt ?? 60}%` : `ไม่มี Premium: ขายที่ร้านค้าตอนกระเป๋าถึง ${s.bankAt ?? 95}%`);
   // bag full -> bank
   const bk = g.sysBank;
   if (s.bankTrip === false) add('ฝากของเข้าคลัง', 'off', 'ปิดอยู่');

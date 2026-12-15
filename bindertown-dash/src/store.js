@@ -23,6 +23,7 @@ const DEFAULTS = {
     guardDigestHour: 8,
     bankTrip: true,          // bag at bankAt % while farming unattended: put the valuable gear into the bank (town keeper), back to the spot
     bankAt: 95, bankTo: 70,
+    autoJunk: true, junkSellAt: 60, // since 10 Dec a kill pays in junk: sell it to the NPC (Premium: where it stands from junkSellAt %; else on the bag-full trip)
     autoSell: true, sellBelow: 100000, // bag full: gear with a known market price under this goes to the NPC shop first
     autoList: true, listMin: 1000000,   // ... gear at or over this goes on the central market at its known price (Premium)
     bankBuyVault: true, goldKeep: 500000, // ... every vault full: vaults 2-5 for Gold (30k-60k), never below goldKeep in hand

@@ -78,6 +78,11 @@ HUB.adviseFor = function adviseFor(id, g) {
   const dead = (g.deathLog || []).filter((t) => now - t < 3600000).length;
   if (dead >= 20 && info && info.kind === 'field') add('deaths', 1, `ตาย ${dead} ครั้งในชั่วโมงที่แล้วที่ ${info.name}`, `ค่าเกิดที่เดิม ~${fmt(dead * 5000)} G/ชม. (5,000 G ต่อครั้ง)${info.min && info.min > lv + 5 ? ` · มอนแมพนี้ Lv ${info.min}–${info.max} สูงกว่าคุณเกิน 5 เลเวล (เกมทำให้มอนโหดขึ้นเมื่อห่างเกิน 5: แพตช์ 19 พ.ย.)` : ''}`, 'measured');
   else if (info && info.kind === 'field' && info.min && info.min > lv + 5) add('mapHigh', 2, `มอน ${info.name} สูงกว่าคุณเกิน 5 เลเวล`, `มอน Lv ${info.min}–${info.max} · คุณ Lv ${lv} · เกมทำให้มอนโหดขึ้นเมื่อห่างเกิน 5 (แพตช์ 19 พ.ย.)`, 'data');
+  // monster junk piling up on an account the app cannot sell for (no Premium: no HUD sell and no warp to the merchant)
+  if (HUB.isPremium && !HUB.isPremium(id, g) && HUB.junkStacks && s.autoJunk !== false && Number(st.weightPct) >= 70) {
+    const j = HUB.junkStacks(g); const n = j.reduce((t, x) => t + x.qty, 0);
+    if (n >= 100) add('junkManual', 1, `ขยะมอนค้างในกระเป๋า ${fmt(n)} ชิ้น (กระเป๋า ${Math.round(Number(st.weightPct))}%)`, 'ไม่มี Premium: เกมไม่ให้ขายจากที่ไหนก็ได้และวาร์ปเข้าเมืองไม่ได้ โปรแกรมจึงขายให้ไม่ได้ · เดินไปขายที่ร้านค้าในเมืองเอง (กระเป๋าเต็ม = เก็บขยะเพิ่มไม่ได้ = รายได้หยุด) หรือเปิด Premium แล้วโปรแกรมจะขายให้เองตรงจุดที่ยืน', 'game');
+  }
   // the game's own AUTO sell would sell Rare / Epic pieces with an Inscription (patch 10 Dec), which this app's guard keeps
   if (HUB.gameSellRisk(g.gameSell)) add('gameSellIns', 1, 'AUTO ขายของเกมจะขายของ Rare/Epic ที่มี Inscription ทิ้ง', `ตั้งขาย ${g.gameSell.equip.join(' / ')} ไว้ แต่ "เก็บไว้เสมอ" ไม่ได้ติ๊ก "มี Inscription" · ตั้งแต่ 10 ธ.ค. เกมขายชิ้น Rare/Epic ที่มี Inscription ด้วย → หน้า AUTO ของเกม › ขายอัตโนมัติ › เก็บไว้เสมอ › ติ๊ก "มี Inscription"`, 'game');
   // what the player hid stays hidden (7 days)

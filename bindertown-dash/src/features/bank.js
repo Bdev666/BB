@@ -39,6 +39,8 @@ const byVerdict = (g, act) => {
   }
   return out;
 };
+// monster junk (drop_*) in the bag: since the 10 Dec patch the whole Gold of the kills, 1 weight each (game code: junk sold to the NPC)
+HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !(g.adapter.locks && g.adapter.locks.has(k))).map(([id, qty]) => ({ id, qty, label: HUB.pretty(HUB.baseOf(id)) }));
 HUB.sellCandidates = (g) => byVerdict(g, 'sell').sort((a, b) => a.price - b.price);
 HUB.listCandidates = (g) => byVerdict(g, 'list').sort((a, b) => b.price - a.price);
 // vaults 2-5 cost Gold (game code: 30k + (n-2) x 10k, at most 5 with Gold; more cost diamonds: never bought)
@@ -76,8 +78,9 @@ HUB.bankTrip = async function bankTrip(id, why = 'auto') {
   if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'บัญชีนี้ยังไม่ได้เข้าเกม' };
   if (g.bankBusy) return { ok: false, error: 'กำลังไปฝากของอยู่' };
   const toSell = s.autoSell === false ? [] : HUB.sellCandidates(g);
+  const junk = s.autoJunk === false ? [] : HUB.junkStacks(g);
   const toList = s.autoList === false || !HUB.isPremium(id, g) ? [] : HUB.listCandidates(g);
-  if (!toSell.length && !toList.length && !HUB.bankCandidates(g).length) return { ok: false, error: 'ไม่มีอุปกรณ์ที่ควรขาย/ลงตลาด/ฝาก (ของที่เหลือเป็นยา/วัตถุดิบ หรือของที่ระบบย่อยจะย่อย)' };
+  if (!junk.length && !toSell.length && !toList.length && !HUB.bankCandidates(g).length) return { ok: false, error: 'ไม่มีอุปกรณ์ที่ควรขาย/ลงตลาด/ฝาก (ของที่เหลือเป็นยา/วัตถุดิบ หรือของที่ระบบย่อยจะย่อย)' };
   g.bankBusy = { at: Date.now(), phase: 'start' }; g.bankLeft = null;
   const map0 = HUB.mapOf(g); const self = (g.data.world && g.data.world.self) || {};
   const from = HUB.isFieldMap(map0) ? { map: map0, x: self.x != null ? Math.round(self.x) : null, y: self.y != null ? Math.round(self.y) : null } : g.farmSpot ? { ...g.farmSpot } : null;
@@ -86,15 +89,29 @@ HUB.bankTrip = async function bankTrip(id, why = 'auto') {
   const done = []; const sold = []; const listed = []; let note = ''; let moved = false; let vaultsBought = 0;
   const abort = () => !g.win || g.win.isDestroyed() || g.status !== 'online' || g.bossTrip || HUB.WORLD_ARENAS.has(HUB.mapOf(g)) || HUB.inRaid(g);
   const go = async (act) => { g.bankBusy.phase = 'go'; moved = true; const r = await HUB.goToNpc(id, g, { act, stop: abort }); if (!r.ok) note = abort() ? 'มีงานที่สำคัญกว่าเข้ามา (บอส/Raid) · หยุดไว้ก่อน' : r.error; return r.ok; };
+  let atShop = false; let junkSold = 0; g.soldSilver = 0;
   try {
+    // 0) the monster junk first (the kills' Gold, and most of the weight): all of it, from where it stands with Premium, else at the merchant
+    if (junk.length) {
+      g.bankBusy.phase = 'junk';
+      for (const it of junk) {
+        if (abort()) break;
+        const qty = g.adapter.inv.get(it.id) || 0; if (!(qty > 0)) continue;
+        let r = await sellOne(id, g, it.id, qty); // eslint-disable-line no-await-in-loop
+        if (!r.ok && r.premium && !atShop) { if (!(await go('sell'))) break; atShop = true; r = await sellOne(id, g, it.id, qty); } // eslint-disable-line no-await-in-loop
+        if (!r.ok) { note = r.why || 'ขายขยะไม่สำเร็จ'; break; }
+        junkSold += qty;
+        await HUB.sleep(150); // eslint-disable-line no-await-in-loop
+      }
+      if (junkSold) { sold.push(`ขยะมอน ${junkSold} ชิ้น`); HUB.log.info(`acc ${id}: sold ${junkSold} monster junk to the NPC shop for ${g.soldSilver || 0} G`); }
+    }
     // 1) cheap gear to the NPC shop: from where it stands with Premium, else at the merchant
     if (toSell.length) {
-      g.bankBusy.phase = 'sell'; g.soldSilver = 0;
-      let atShop = false;
+      g.bankBusy.phase = 'sell';
       for (const it of toSell) {
         if (abort() || light()) break;
         if (!g.adapter.inv.has(it.id)) continue;
-        let r = await sellOne(id, g, it.id, it.qty); // eslint-disable-line no-await-in-loop
+        let r = await sellOne(id, g, it.id, it.qty); // eslint-disable-line no-await-in-loop // eslint-disable-line no-await-in-loop
         if (!r.ok && r.premium && !atShop) { if (!(await go('sell'))) break; atShop = true; r = await sellOne(id, g, it.id, it.qty); } // eslint-disable-line no-await-in-loop
         if (!r.ok) { note = r.why || 'ขายไม่สำเร็จ'; break; }
         sold.push(it.label);
@@ -183,6 +200,51 @@ HUB.bankTrip = async function bankTrip(id, why = 'auto') {
     if (moved && from && from.map && !HUB.inRaid(g)) g.loopBack = { map: from.map, x: from.x, y: from.y, at: Date.now(), done: false, why: 'bank' };
     else if (moved) await HUB.setAuto(id, true);
     g.bankBusy = null; HUB.pushState();
+  }
+};
+
+// sell every junk stack where the character stands (the game's HUD sell: Premium only; a refusal stops remote tries for 6 h)
+async function sellJunkHere(id, g, w = Number(g.data.stats.weightPct)) {
+  const junk = HUB.junkStacks(g); if (!junk.length) return { ok: false, error: 'ไม่มีขยะมอนในกระเป๋า' };
+  g.junkBusy = true; g.soldSilver = 0;
+  let n = 0; let why = '';
+  try {
+    for (const it of junk) {
+      const qty = g.adapter.inv.get(it.id) || 0; if (!(qty > 0)) continue;
+      const r = await sellOne(id, g, it.id, qty); // eslint-disable-line no-await-in-loop
+      if (!r.ok) { why = r.why || 'ขายไม่สำเร็จ'; if (r.premium) g.junkRemoteNoUntil = Date.now() + 6 * 3600000; break; }
+      n += qty; await HUB.sleep(150); // eslint-disable-line no-await-in-loop
+    }
+  } finally { g.junkBusy = false; }
+  const gold = g.soldSilver || 0;
+  if (n) { g.sysJunk = { ok: true, why: `ขายขยะมอน ${n} ชิ้น ได้ ${gold.toLocaleString('en-US')} G`, at: Date.now() }; HUB.log.info(`acc ${id}: junk: sold ${n} piece(s) where it stands for ${gold} G (bag ${w}%)`); if (HUB.selftest && HUB.selftest.count) HUB.selftest.count(id, 'junkSold', n); }
+  else if (why) { g.sysJunk = { ok: false, why, at: Date.now() }; HUB.log.info(`acc ${id}: junk: not sold (${why})`); }
+  HUB.pushState();
+  return n ? { ok: true, n, gold, partial: !!why } : { ok: false, error: why || 'ไม่ได้ขาย' };
+}
+// the player asked (Telegram / dashboard): Premium sells where it stands; without Premium the merchant is the only way
+HUB.junkSellNow = async function junkSellNow(id) {
+  const g = HUB.games.get(id); if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
+  if (g.junkBusy || g.bankBusy) return { ok: false, error: 'กำลังขาย/ฝากของอยู่' };
+  if (!HUB.isPremium(id, g)) return { ok: false, error: 'ไม่มี Premium: เกมให้ขายที่ร้านค้าในเมืองเท่านั้น (วาร์ปเข้าเมืองต้อง Premium)' };
+  return sellJunkHere(id, g);
+};
+
+// every minute: a Premium account farming with the bag at junkSellAt % or more sells its monster junk where it stands (the game's own
+// HUD sell, Premium only: no travel, AUTO keeps fighting). Without Premium the bag-full trip sells it at the merchant (step 0 above).
+HUB.junkTick = async function junkTick() {
+  const s = HUB.store.data.settings; if (s.autoJunk === false) return;
+  const now = Date.now();
+  for (const [id, g] of HUB.openGames()) {
+    if (!g.inGame || g.demo || g.status !== 'online' || g.bankBusy || g.junkBusy || g.data.stats.dead) continue;
+    if (!HUB.isPremium(id, g) || (g.junkRemoteNoUntil && now < g.junkRemoteNoUntil)) continue;
+    const w = Number(g.data.stats.weightPct); if (!Number.isFinite(w) || w < (s.junkSellAt ?? 60)) continue;
+    if (g.junkNextAt && now < g.junkNextAt) continue;
+    if (HUB.WORLD_ARENAS.has(HUB.mapOf(g)) || HUB.inRaid(g) || g.bossTrip) continue;
+    const junk = HUB.junkStacks(g); if (!junk.length) continue;
+    g.junkNextAt = now + 10 * 60000;
+    await sellJunkHere(id, g, w);
+    HUB.pushState();
   }
 };
 
