@@ -619,6 +619,7 @@ function handleEvents(id, events) {
       case 'newType':
         HUB.log.info(`acc ${id}: new server message type from the game: ${ev.name} (fields: ${ev.fields.join(', ') || '-'})`);
         break;
+      case 'beacon': HUB.beacon = { stage: ev.stage, goal: ev.goal, total: ev.total, buffUntil: ev.buffUntil, at: Date.now() }; break;
       case 'pass':
       case 'mail': {
         if (ev.type === 'mail') g.mailSeen = { giftIds: ev.giftIds || [], at: Date.now() };
@@ -819,7 +820,7 @@ HUB.eventsView = function eventsView() {
   return [...worldEvents.values()].flatMap((e) => [
     e.active && (!e.active.endsAt || e.active.endsAt > now) ? { name: e.active.name, perks: e.active.perks, endsInMs: e.active.endsAt ? r5(e.active.endsAt - now) : 0, live: true } : null,
     e.next && e.next.startsAt > now ? { name: e.next.name, perks: [], startsInMs: r5(e.next.startsAt - now), live: false } : null,
-  ]).filter(Boolean);
+  ]).filter(Boolean).concat(HUB.beacon && HUB.beacon.buffUntil > now ? [{ name: 'บัฟ Tidewatch Beacon (ทั้งเซิร์ฟ)', perks: ['EXP / Job EXP +25%', 'ขยะมอน +25%'], endsInMs: r5(HUB.beacon.buffUntil - now), live: true }] : []);
 };
 
 // gear that may go on the market: not locked, not bound
@@ -1481,7 +1482,13 @@ function registerIpc() {
     return out;
   };
   HUB.dropValues = () => dropValues();
-  handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ ...withAdj(p), drops: dropValues(), junkGold: true })})`));
+  // each monster's spawn level range per map (wiki homes, from the game code), for the Lab's map ranking
+  HUB.mobLevels = () => { const out = {}; for (const [map, rows] of Object.entries(require('./game-names').homes || {})) { out[map] = {}; for (const [mob, a, b] of rows) if (a > 0 && b > 0) out[map][mob] = [a, b]; } return out; };
+// Tidewatch Beacon (game code, build 20261212): a finished floor gives every player EXP / Job EXP x1.25 and monster junk x1.25 for 3 days
+// (stacks to 7). The game asks for the beacon only while its window is open or when a floor finishes; the advice tick asks every 6 h.
+HUB.BEACON_BUFF = { xp: 1.25, junk: 1.25 };
+HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BEACON_BUFF.junk : 1);
+  handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ ...withAdj(p), drops: dropValues(), mobLevels: HUB.mobLevels(), junkGold: true, beaconJunk: HUB.beaconJunk() })})`));
   handle('lab-cards', (p) => HUB.labCall(`window.__bdLab.cards(${JSON.stringify(withAdj(p))})`));
   const labMe = async (id) => {
     const g = HUB.games.get(id);

@@ -94,8 +94,11 @@ const GAME_SELL_JS = `(() => { try { const k = Object.keys(localStorage).find((x
 HUB.gameSellRisk = (gs) => !!(gs && gs.on && gs.equip.some((r) => r === 'rare' || r === 'epic') && !(gs.keep || ['edition', 'look']).includes('ins'));
 // every 5 minutes: refresh the advice; the character sheet (a page read) at most every 30 minutes
 HUB.adviseTick = async function adviseTick() {
+  let askedBeacon = false;
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online') continue;
+    // the server-wide Beacon buff: ask once every 6 h (one account is enough: it is the same for everyone)
+    if (!askedBeacon && (!HUB.beacon || Date.now() - HUB.beacon.at > 6 * 3600000) && (!HUB.beaconAskedAt || Date.now() - HUB.beaconAskedAt > 10 * 60000)) { askedBeacon = true; HUB.beaconAskedAt = Date.now(); HUB.sendInput(id, { type: 'beaconQuery' }); }
     if ((!g.adviseMeAt || Date.now() - g.adviseMeAt > 30 * 60000) && HUB.labMeRef) {
       g.adviseMeAt = Date.now(); try { g.adviseMe = await HUB.labMeRef(id); } catch { /* keep the last one */ } // eslint-disable-line no-await-in-loop
       try { g.gameSell = await HUB.pageRun(g, GAME_SELL_JS, 'GAME_SELL_JS'); } catch { /* keep the last one */ } // eslint-disable-line no-await-in-loop

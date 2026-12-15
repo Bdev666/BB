@@ -1328,7 +1328,13 @@ L.maps = async (p) => {
     for (const [type, count] of Object.entries(camps)) {
       const mi = mobInfo(type);
       if (!mi || mi.role === 'boss' || mi.worldEvent) continue;
-      b.calc = { ...b.calc, target: type, targetLevel: mi.level || p.level };
+      // the level the monster spawns at on THIS map: the game spawns by the map, not the monster's base level (wiki homes, from the
+      // game code: gloom_skitter is Lv 6 in its table but Lv 90-98 on Throne of the Warden). No range known: the base level, kept
+      // inside the map's band (sub-maps such as Warden's Seat have no homes rows)
+      const hr = p.mobLevels && p.mobLevels[map.id] && p.mobLevels[map.id][type];
+      const band = Array.isArray(map.levelBand) ? map.levelBand : null;
+      const lvl = hr ? Math.round((hr[0] + hr[1]) / 2) : (band && mi.level ? Math.min(Math.max(mi.level, band[0]), band[1]) : (mi.level || p.level));
+      b.calc = { ...b.calc, target: type, targetLevel: lvl };
       let r; try { r = calc(b); evals++; } catch { continue; }
       const rot = r.rotation || { dps: 0, share: [] };
       let eff = 0; for (const s of rot.share) eff += s.dmg * (s.key === 'basic' ? 1 : targetsOf(s.key, b.skills[s.key] || 1, b.evo[s.key], Math.min(q.pack, count))); eff /= rot.seconds || 60;
@@ -1343,11 +1349,12 @@ L.maps = async (p) => {
       killsCap += count * 3600000 / Math.max(3000, mi.respawnMs || 15000);
       worst = Math.min(worst, (r.defense && r.defense.hitsToDie) || Infinity);
       gold = (r.album && r.album.gold) || 0;
-      mobs.push({ type, count, level: mi.level, ttk: Math.round(ttk * 10) / 10, silver: Math.round(sv) });
+      mobs.push({ type, count, level: lvl, ttk: Math.round(ttk * 10) / 10, silver: Math.round(sv) });
     }
     if (!n || !time) continue;
     const killsHr = Math.min(3600 * n / time, killsCap);
-    const perKill = silver / n * (1 + gold / 100);
+    // the Tidewatch Beacon buff (x1.25 junk while a finished floor's buff runs) is passed in by the app
+    const perKill = silver / n * (1 + gold / 100) * (p.junkGold && p.beaconJunk > 1 ? p.beaconJunk : 1);
     rows.push({ id: map.id, name: map.name || map.id, band: map.levelBand, danger: map.danger, killsHr: Math.round(killsHr), perKill: Math.round(perKill), silverHr: Math.round(killsHr * perKill), expKill: Math.round(xp / n), expHr: Math.round(killsHr * xp / n), jobHr: Math.round(killsHr * jobXp / n), partHr: Math.round(killsHr * partV / n), valHr: Math.round(killsHr * valV / n), totalHr: Math.round(killsHr * perKill + killsHr * (partV + valV) / n), hitsToDie: worst === Infinity ? null : Math.round(worst * 10) / 10, mobs });
     if (rows.length % 10 === 0) await new Promise((r) => setTimeout(r, 0));
   }

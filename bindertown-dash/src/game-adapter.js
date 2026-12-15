@@ -502,6 +502,11 @@ class BinderTownAdapter {
         out.push({ type: 'market', id: e.itemId, item: pretty(e.itemId), ...(p || { price: null }), t: at });
         break;
       }
+      case 'beacon': { // the Tidewatch Beacon view (answer to beaconQuery): a finished floor = a server-wide buff until buffUntil
+        const v = e.view || {};
+        out.push({ type: 'beacon', live: !!v.live, stage: Number(v.stage) || 0, goal: Number(v.goal) || 0, total: Number(v.total) || 0, buffUntil: Number(v.buffUntil) || 0, t: at });
+        break;
+      }
       case 'pass': {
         const st = e.state || {};
         this.remoteBankUntil = Number(e.remoteBankUntil) || 0; // the diamond-shop remote bank bag: the bank opens anywhere until then

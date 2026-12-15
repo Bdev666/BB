@@ -315,6 +315,11 @@ assert.strictEqual(ev[1].price, 300);
   assert.ok(a.locks.has('cat_ears#abc') && !a.locks.has('beanie#def'));
 }
 
+// the Tidewatch Beacon view: stage, progress and the server-wide buff's end (live 15 Dec: floor 2 at 36,034M of 90,000M)
+{
+  const b = ad.incoming(frame('server', [{ type: 'beacon', view: { live: true, stage: 2, goal: 9e10, total: 36034e6, mine: 0, top: [], buffUntil: 1796878680429 } }])).find((e) => e.type === 'beacon');
+  assert.deepStrictEqual([b.stage, b.goal, b.total, b.buffUntil], [2, 9e10, 36034e6, 1796878680429]);
+}
 // Season Pass bonus boxes past tier 50 (game code, build 20261212): 50 x 440 XP, minus the boxes already opened
 {
   const { passBonusBoxes } = require('./game-adapter');

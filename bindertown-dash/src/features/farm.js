@@ -300,7 +300,7 @@ HUB.finderStart = async function finderStart(id, on) {
   let sim = null;
   try {
     sim = await HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ job: me.job, level: me.level, jobLevel: me.jobLevel, stats: me.stats, basics: me.skills, guild: me.guildLevel || 0, c2Job: (me.c2info && me.c2info.jobLevel) || 50,
-      loadout: { ...(me.loadout || {}), wRefine: me.wRefine, sRefine: me.sRefine }, build: { skills: me.skills, evo: me.evo, traits: me.traits, c2: me.c2, c2tr: me.c2tr }, pack: 3, top: 40, ...(HUB.dropValues ? { drops: HUB.dropValues(), junkGold: true } : {}) })})`);
+      loadout: { ...(me.loadout || {}), wRefine: me.wRefine, sRefine: me.sRefine }, build: { skills: me.skills, evo: me.evo, traits: me.traits, c2: me.c2, c2tr: me.c2tr }, pack: 3, top: 40, ...(HUB.dropValues ? { drops: HUB.dropValues(), mobLevels: HUB.mobLevels ? HUB.mobLevels() : undefined, junkGold: true, beaconJunk: HUB.beaconJunk ? HUB.beaconJunk() : 1 } : {}) })})`);
   } catch (e) { HUB.log.warn(`acc ${id}: farm finder maps: ${e.message}`); }
   const lv = me.level;
   const minutes = Math.max(5, Math.min(30, Number(HUB.store.data.settings.farmTrialMinutes) || 10));
