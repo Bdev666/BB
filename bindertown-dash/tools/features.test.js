@@ -260,14 +260,19 @@ t('guard: lock the special pieces, list the dear, sell the proven cheap, bank th
   assert.strictEqual(A('bow_t12|epic#troll'), 'bank', 'an ask alone is not listed'); assert.strictEqual(A('bell_t10|rare#mid'), 'bank'); assert.strictEqual(A('belt_t10|rare#askonly'), 'bank');
   assert.strictEqual(A('amulet_t10|rare#undercut'), 'bank');
   assert.strictEqual(A('robe_t10|a:1:1#x'), 'bank', 'Tier 10 alone is no reason to lock any more');
-  assert.strictEqual(A('robe_t12|epic#new'), 'lock', 'Epic with no price at all'); assert.strictEqual(A('sword_t10_tide|rare#a'), 'lock', 'Tidebound Rare'); assert.strictEqual(A('sword_t10_tide#a'), 'bank', 'a white Tide piece goes by its price (the game sells it since 10 Dec), unpriced = bank');
-  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('robe_t6^ins_x|rare#i'), 'lock', 'inscribed Rare'); assert.strictEqual(A('robe_t6^ins_x#w2'), 'bank', 'inscribed Normal, no price: banked, never salvaged'); assert.strictEqual(A('ring_t6#w'), 'lock', 'watch list');
+  assert.strictEqual(A('robe_t12|epic#new'), 'bank', 'Epic with no price: banked, not locked'); assert.strictEqual(A('sword_t10_tide|rare#a'), 'bank', 'Tidebound Rare, no price: banked, not locked');
+  assert.strictEqual(A('boots_t12!set_tinker~1|rare#rs'), 'bank', 'a Region Set / Fine drop is not locked'); assert.strictEqual(A('boots_t10!set_tinker~2#rs2'), 'bank', 'a marked white drop is never salvaged');
+  assert.strictEqual(A('sword_t4+3#r3'), 'bank', 'a small refine is no reason to lock'); assert.strictEqual(A('boots_t12$&20!set_tinker^ins_fault_line+15|agi:8:14#inv'), 'lock', 'sealed + starred + refined');
+  assert.strictEqual(A('ring_t8&5#s'), 'lock', 'Soul Seal'); assert.strictEqual(A('ring_t8$#st'), 'lock', 'Binder Star'); assert.strictEqual(A('ring_t8*#mw'), 'lock', 'Masterwork'); assert.strictEqual(A('ring_t8%#pa'), 'lock', 'Pact'); assert.strictEqual(A('ring_t8&0#s0'), 'bank', 'a seal at level 0 is nothing yet');
+  assert.ok(HUB.guardRules(g, 'sword_t12+17#d').why.some((w) => /II/.test(w)), 'refine 17 is named II'); assert.strictEqual(A('sword_t10_tide#a'), 'bank', 'a white Tide piece goes by its price (the game sells it since 10 Dec), unpriced = bank');
+  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('robe_t6^ins_x|rare#i'), 'bank', 'inscribed Rare, no price: banked'); assert.strictEqual(A('robe_t6^ins_x#w2'), 'bank', 'inscribed Normal, no price: banked, never salvaged'); assert.strictEqual(A('ring_t6#w'), 'lock', 'watch list');
   assert.strictEqual(A('chipped_blade#new'), 'salvage', 'Normal, low Tier, no price'); assert.strictEqual(A('staff_t9|a:1:2#m'), 'bank', 'Magic Tier 9, no price: bank');
   HUB.store.data.settings = { autoSell: false, autoList: false };
   assert.strictEqual(A('boots_t10|epic#cheap'), 'bank'); assert.strictEqual(A('axe_t12|rare#dear'), 'bank', 'with those off, it is banked');
   HUB.store.data.settings = {};
   const scan = HUB.guardScan({ data: { itemPrices: prices }, adapter: { inv: new Map([['boots_t10|epic#cheap', 1], ['axe_t12|rare#dear', 1], ['potion', 50], ['axe_t4#locked', 1], ['robe_t12|epic#new', 1]]), locks: new Set(['axe_t4#locked']) } });
-  assert.deepStrictEqual([scan.gear, scan.locked, scan.lock, scan.list, scan.sell, scan.bank, scan.salvage], [4, 1, 1, 1, 1, 0, 0]);
+  assert.deepStrictEqual([scan.gear, scan.locked, scan.lock, scan.list, scan.sell, scan.bank, scan.salvage], [4, 1, 0, 1, 1, 1, 0]);
+  assert.deepStrictEqual(scan.unlockable.map((x) => x.id), ['axe_t4#locked'], 'a locked piece that is not worth locking is offered for unlocking');
   Object.assign(HUB, keep);
 });
 // ---- item guard acting: lock mode locks only, full mode salvages proven junk when heavy, nothing with the player at the window ----
@@ -278,17 +283,34 @@ t('guard modes: observe does nothing, lock locks the special pieces, full also s
   const sent = []; const salv = [];
   HUB.sendInput = async (id, m) => { sent.push(m); g.adapter.locks.add(m.itemId); return true; };
   HUB.gameCommand = async (id, c, a) => { salv.push(...a.itemIds); for (const x of a.itemIds) g.adapter.inv.delete(x); g.data.stats.weightPct = 70; return { ok: true }; };
-  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv: new Map([['robe_t10|epic#v', 1], ['sword_t3#j', 1], ['bow_t2#k', 1]]), locks: new Set() }, data: { stats: { name: 'A', weightPct: 95 }, itemPrices: new Map([['amulet_t9#p', { price: 40, basis: 'last', last: 40, at: Date.now() }]]) } };
+  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv: new Map([['robe_t10+8|epic#v', 1], ['sword_t3#j', 1], ['bow_t2#k', 1]]), locks: new Set() }, data: { stats: { name: 'A', weightPct: 95 }, itemPrices: new Map([['amulet_t9#p', { price: 40, basis: 'last', last: 40, at: Date.now() }]]) } };
   HUB.openGames = () => [[1, g]];
   const settings = { guardMode: 'observe', valuableMinGold: 1e6, salvageMaxPrice: 1e6, salvageKeepVol: 3 };
   HUB.store = { data: { settings } };
   await HUB.guardRun(false, true); assert.deepStrictEqual([sent.length, salv.length], [0, 0], 'observe: nothing');
   settings.guardMode = 'lock'; await HUB.guardRun(false, true);
-  assert.deepStrictEqual(sent.map((m) => [m.type, m.itemId, m.locked]), [['lockItem', 'robe_t10|epic#v', true]]); assert.strictEqual(salv.length, 0, 'lock mode does not salvage');
+  assert.deepStrictEqual(sent.map((m) => [m.type, m.itemId, m.locked]), [['lockItem', 'robe_t10+8|epic#v', true]]); assert.strictEqual(salv.length, 0, 'lock mode does not salvage');
   settings.guardMode = 'full'; g.win.isFocused = () => true; await HUB.guardRun(false, true); assert.strictEqual(salv.length, 0, 'player at the window: nothing');
   g.win.isFocused = () => false; await HUB.guardRun(false, true);
-  assert.deepStrictEqual(salv, ['sword_t3#j', 'bow_t2#k'], 'only the unpriced low Tier (a priced cheap piece goes to the shop instead)'); assert.ok(g.adapter.inv.has('robe_t10|epic#v'), 'the valuable stays');
+  assert.deepStrictEqual(salv, ['sword_t3#j', 'bow_t2#k'], 'only the unpriced low Tier (a priced cheap piece goes to the shop instead)'); assert.ok(g.adapter.inv.has('robe_t10+8|epic#v'), 'the valuable stays');
   const rows = HUB.sysHealth ? true : false; assert.ok(rows);
+  Object.assign(HUB, keep);
+});
+// ---- unlocking: only the locked pieces the rules would not keep; a refined +8 stays locked ----
+t('guard unlock: unlocks the worthless locked pieces, keeps the invested ones, and remembers what it did', async () => {
+  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, games: HUB.games, sendInput: HUB.sendInput, sleep: HUB.sleep, account: HUB.account, log: HUB.log, isTidebound: HUB.isTidebound };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|rare/.test(id) ? 'rare' : 'normal'); HUB.isTidebound = () => false;
+  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.log = { info() {}, warn() {} };
+  const acc = {}; HUB.account = () => acc;
+  HUB.store = { data: { settings: {} }, save() {} };
+  const inv = new Map([['boots_t12!set_tinker~1|rare#a', 1], ['sword_t3#b', 1], ['robe_t10+8#c', 1], ['ring_t8&3#d', 1]]);
+  const g = { inGame: true, demo: false, status: 'online', adapter: { inv, locks: new Set(inv.keys()) }, data: { stats: {}, itemPrices: new Map() } };
+  HUB.games = new Map([[1, g]]); const sent = [];
+  HUB.sendInput = async (id, m) => { sent.push(m); if (m.locked === false) g.adapter.locks.delete(m.itemId); return true; };
+  assert.deepStrictEqual(HUB.guardScan(g).unlockable.map((x) => x.id).sort(), ['boots_t12!set_tinker~1|rare#a', 'sword_t3#b']);
+  const r = await HUB.guardUnlock(1);
+  assert.deepStrictEqual([r.ok, r.n], [true, 2]); assert.ok(g.adapter.locks.has('robe_t10+8#c') && g.adapter.locks.has('ring_t8&3#d'), 'invested pieces stay locked');
+  assert.ok(sent.every((m) => m.type === 'lockItem' && m.locked === false));
   Object.assign(HUB, keep);
 });
 // ---- advice: facts only, with the game's own wear levels ----
@@ -556,7 +578,7 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('สถานะจอ 2'), ['/acc 2']);
   assert.deepStrictEqual(c('เกิดใหม่ทุกจอ'), ['/respawn all']);
   assert.deepStrictEqual(c('ฝากของจอ 1'), ['/bank 1']);
-  assert.deepStrictEqual(c('ขายขยะทุกจอ'), ['/junk all']); assert.deepStrictEqual(c('ขายขยะจอ 2'), ['/junk 2']);
+  assert.deepStrictEqual(c('ขายขยะทุกจอ'), ['/junk all']); assert.deepStrictEqual(c('ปลดล็อกของจอ 2'), ['/unlock 2']); assert.deepStrictEqual(c('ปลดล็อค'), ['/unlock all']); assert.deepStrictEqual(c('ขายขยะจอ 2'), ['/junk 2']);
   assert.deepStrictEqual(c('ปิดค่าหัวจอ 3'), ['/bounty off 3']);
   assert.deepStrictEqual(c('หยุดตีบวกจอ 1'), ['/refine 1 stop']);
   assert.deepStrictEqual(c('ไปแมพ 4 จอ 2'), ['/go 2 4']);

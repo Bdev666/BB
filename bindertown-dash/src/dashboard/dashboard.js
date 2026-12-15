@@ -519,8 +519,11 @@ async function openGuard() {
   const mode = rep.mode || 'lock';
   body.replaceChildren(el('p', { class: 'hint' }, `อ่านเมื่อ ${hhmmss(rep.at)} · ${mode === 'observe' ? 'โหมดสังเกตการณ์: ยังไม่ล็อก/ย่อย' : mode === 'lock' ? 'ล็อกของพิเศษให้แล้ว' : 'ล็อกของพิเศษ + ย่อยของไร้ค่าเมื่อกระเป๋าหนัก'} · ขาย/ลงตลาด/ฝาก ทำตอนกระเป๋าเต็ม (ปิดแต่ละอย่างได้ในตั้งค่า)`),
     ...rep.accounts.map((a) => el('div', { class: 'acc-guard' }, el('b', {}, a.name), el('small', { class: 'hint' }, ` · ของ ${a.gear} ชิ้น (ล็อกอยู่แล้ว ${a.locked}) · 🔒 ${a.lock} · 🏷 ${a.list} · 💸 ${a.sell} · 🏦 ${a.bank} · 🔨 ${a.salvage}`),
-      sect(a, 'lock', '🔒 ล็อกไว้ (ของพิเศษ: Tidebound/ผนึก/ตีบวก/เฝ้าตลาด/Epic ไม่รู้ราคา)', 'keep'), sect(a, 'list', '🏷 ลงตลาด (ราคาตั้งแต่ที่ตั้งไว้)', 'keep'), sect(a, 'sell', '💸 ขายร้าน NPC (ขายจริงต่ำกว่าที่ตั้งไว้)', ''),
-      sect(a, 'bank', '🏦 ฝากคลัง (ราคากลางๆ / ยังไม่มีราคา)', 'keep'), sect(a, 'salvage', '🔨 ย่อย (Normal/Magic Tier ต่ำ ไม่มีราคา)', ''))));
+      a.unlockable && a.unlockable.length ? el('details', { open: '' }, el('summary', {}, `🔓 ล็อกอยู่แต่ไม่ควรล็อก ${a.unlockable.length}`),
+        ...a.unlockable.slice(0, 60).map((x) => el('div', { class: 'gearrow' }, el('span', { class: 'rar r-' + x.rarity }, x.rarity), el('span', { class: 'nm' }, x.label, el('small', {}, '→ ' + x.why.join(' · '))), el('small', { class: 'pr' }, x.price ? `${short(x.price)} G` : 'ไม่รู้ราคา'))),
+        el('button', { class: 'ctl', onclick: async (e) => { if (!confirm(`ปลดล็อก ${a.unlockable.length} ชิ้นของ ${a.name}? (ของที่ตีบวก +7 ขึ้นไป/ผนึก/Binder Star/Masterwork/Pact/เฝ้าตลาด ยังล็อกไว้)`)) return; e.target.disabled = true; const r = await dash.invoke('guard-unlock', a.id); e.target.textContent = `ปลดล็อกแล้ว ${(r[0] && r[0].n) || 0} ชิ้น`; } }, '🔓 ปลดล็อกทั้งหมด')) : null,
+      sect(a, 'lock', '🔒 ล็อกไว้ (ของที่ลงทุนแล้ว: ตีบวก +7 ขึ้นไป/ผนึกวิญญาณ/Binder Star/Masterwork/Pact/เฝ้าตลาด)', 'keep'), sect(a, 'list', '🏷 ลงตลาด (ราคาตั้งแต่ที่ตั้งไว้)', 'keep'), sect(a, 'sell', '💸 ขายร้าน NPC (ขายจริงต่ำกว่าที่ตั้งไว้)', ''),
+      sect(a, 'bank', '🏦 ฝากคลัง (ราคากลางๆ / ยังไม่มีราคา: Epic, Rare, Tide, Inscription, Region Set)', 'keep'), sect(a, 'salvage', '🔨 ย่อย (Normal/Magic Tier ต่ำ ไม่มีราคา)', ''))));
 }
 $('#all-btn').addEventListener('click', openAll);
 

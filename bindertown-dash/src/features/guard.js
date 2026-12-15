@@ -4,8 +4,9 @@ const HUB = require('../core/hub');
 // A log (29 Nov - 5 Dec, observe mode): it "would lock" 48 / 63 / 118 pieces of 98 / 107 / 145 and salvage 0, every night. Its rules
 // locked any Tier 10+ piece and anything that sold often, which is everything these characters pick up, and a locked piece is one the
 // game will not sell or list: the bag could only fill. The verdicts now follow what a piece is worth on the market:
-//   🔒 lock    the pieces to keep for good: Tidebound / sealed / inscribed / marked at Rare or Epic (the game's own rule since 10 Dec), refined, on the market watch list, and Epic with no
-//              price at all (a new boss drop looks like that). Locked = the game's own auto-sell and every sale here leave it alone.
+//   🔒 lock    only what the player put work into: refined +7 or more, Soul Seal, a Binder Star row, Masterwork, a Pact, and what is on
+//              the market watch list. Locked = the game's own auto-sell and every sale here leave it alone (15 Dec: drops are no longer
+//              locked for a mark or a grade - Region Set, Fine, Inscription, Tide, Epic with no price - they go by their price or to the bank).
 //   🏷 list    worth listMin (1M) or more: the central market at that price (Premium; otherwise it goes to the bank)
 //   💸 sell    a real sale (not just an ask) under sellBelow (100k): the NPC shop for Gold
 //   🏦 bank    everything in between, and what has no price yet
@@ -13,6 +14,7 @@ const HUB = require('../core/hub');
 // Prices: `last` = the last real sale, `low` = the cheapest listing. A listing alone can be a troll ask (bow_t12 epic "1,000,000,000",
 // a Rare bell at 103M while the Epic sold at 20M): a sale is the proof, a listing only a ceiling.
 const TIER_JUNK = 8; // under this a Normal / Magic piece is "low"
+const REFINE_LOCK = 7; // +1..+6 is cheap to redo; from +7 the refine is real work (and risk) that the player paid for
 HUB.gearValue = function gearValue(g, id) {
   const p = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
   if (!p) return { known: false, last: 0, low: 0, vol7: 0 };
@@ -29,26 +31,33 @@ HUB.guardRules = function guardRules(g, id) {
   const rar = HUB.rarityOf(id); const v = HUB.gearValue(g, id);
   const G = (n) => Math.round(n).toLocaleString('en-US');
   const lockWhy = [];
-  // the game's own auto-sell since the 10 Dec hotfixes (20261209-223136 / -232849): Tide and Inscription pieces are kept at Rare / Epic,
-  // white / green / blue ones are sold like any other piece. Here the same: Rare / Epic locked, the rest go by their market price
-  const high = rar === 'rare' || rar === 'epic';
-  const special = HUB.isTidebound(id) || /[*@^~$&!%]/.test(head);
-  if (high && HUB.isTidebound(id)) lockWhy.push(`Tidebound ${rar === 'epic' ? 'Epic' : 'Rare'}`);
-  if (high && /[*@^~$&!%]/.test(head)) lockWhy.push('ผนึก/Inscription/มีเครื่องหมายพิเศษ');
-  if (refine > 0) lockWhy.push(`ตีบวก +${refine}`);
+  // the marks in the id (game code, build 20261212): ^ins_* Inscription, !set_* Region Set, ~1/~2 Fine/Pristine, @ a crafter's sign
+  // come with drops; &N Soul Seal, $ Binder Star row, * Masterwork, % Pact and +N refine are what the PLAYER put into a piece.
+  // Locked = the game and this app never sell / list it, so only the player's own work is locked: a drop is worth what the market pays
+  // (15 Dec: every Rare / Epic drop with any mark - Region Set, Fine, Inscription - was locked, the bag kept filling with locked junk).
+  // Tide / Inscription drops stay safe from the game's AUTO sell by its own "always keep" chips (Tidebound kept by default).
+  const core = head.split('|')[0];
+  const special = HUB.isTidebound(id) || /\^/.test(core) || /!/.test(core);
+  const seal = +((/&(\d+)/.exec(core) || [])[1] || 0);
+  if (refine >= REFINE_LOCK) lockWhy.push(`ตีบวก ${refine > 15 ? ['I', 'II', 'III', 'IV', 'V'][Math.min(20, refine) - 16] : '+' + refine}`);
+  if (seal > 0) lockWhy.push(`ผนึกวิญญาณ ${seal}`);
+  if (/\$/.test(core)) lockWhy.push('ใช้ Binder Star แล้ว');
+  if (/\*/.test(core)) lockWhy.push('Masterwork');
+  if (/%/.test(core)) lockWhy.push('มี Pact');
   const watch = (HUB.mwList ? HUB.mwList() : []).some((w) => w.itemId === id || (w.itemId && HUB.baseOf(w.itemId) === base));
   if (watch) lockWhy.push('อยู่ในรายการเฝ้าตลาด');
-  if (!v.known && rar === 'epic') lockWhy.push('Epic ยังไม่มีราคาตลาด');
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
   const listMin = s.listMin ?? 1000000; const sellBelow = s.sellBelow ?? 100000;
   if (v.known) {
     const price = HUB.listPrice(v);
     // listed only with a real sale behind it (an ask alone - 200M for a T10 Rare in the log - would sit on the market unsold for 3 days)
     if (price >= listMin && v.last >= listMin * 0.7) return s.autoList === false ? { action: 'bank', why: [`ราคาตลาด ~${G(price)} G (ปิดการลงตลาดไว้)`], tier, price } : { action: 'list', why: [`ขายจริงล่าสุด ${G(v.last)} G · ตั้งขาย ~${G(price)} G`], tier, price };
+    // a refined piece is priced like a plain one: never sold to the NPC at that (the refine Gold would be thrown away)
+    if (v.last > 0 && v.last < sellBelow && refine > 0) return { action: 'bank', why: [`ตีบวก +${refine} ราคาตลาดของธรรมดา ${G(v.last)} G (ไม่ขาย NPC)`], tier, price: v.last };
     if (v.last > 0 && v.last < sellBelow && (!v.low || v.low < sellBelow * 3)) return s.autoSell === false ? { action: 'bank', why: [`ขายจริงล่าสุด ${G(v.last)} G (ปิดการขาย NPC ไว้)`], tier, price: v.last } : { action: 'sell', why: [`ขายจริงล่าสุด ${G(v.last)} G${v.low ? ` · ตั้งขายถูกสุด ${G(v.low)} G` : ''}`], tier, price: v.last };
     return { action: 'bank', why: [v.last ? `ขายจริงล่าสุด ${G(v.last)} G` : `มีแต่ราคาตั้งขาย ${G(v.low)} G (ยังไม่เคยขายออก)`], tier, price: v.last || v.low };
   }
-  if (special) return { action: 'bank', why: [`${HUB.isTidebound(id) ? 'Tide' : 'Inscription'} ${rar === 'magic' ? 'Magic' : 'Normal'} ยังไม่มีราคาตลาด`], unknown: true, tier, price: null }; // never salvaged unpriced
+  if (rar === 'epic' || rar === 'rare' || special || refine > 0) return { action: 'bank', why: [`${special ? (HUB.isTidebound(id) ? 'Tide ' : /\^/.test(core) ? 'Inscription ' : 'Region Set ') : ''}${rar === 'epic' ? 'Epic' : rar === 'rare' ? 'Rare' : rar === 'magic' ? 'Magic' : 'Normal'} ยังไม่มีราคาตลาด (เก็บคลัง ไม่ล็อก)`], unknown: true, tier, price: null }; // never salvaged unpriced
   if ((rar === 'normal' || rar === 'magic') && tier < TIER_JUNK) return { action: 'salvage', why: [`${rar === 'normal' ? 'Normal' : 'Magic'} Tier ${tier || 'ต่ำ'} ไม่มีราคา`], unknown: true, tier, price: null };
   return { action: 'bank', why: ['ยังไม่มีราคาตลาด'], unknown: true, tier, price: null };
 };
@@ -58,26 +67,53 @@ HUB.guardScan = function guardScan(g) {
   const gear = inv.filter((x) => x.includes('#'));
   const locked = gear.filter((x) => g.adapter.locks.has(x)).length;
   const items = gear.filter((x) => !g.adapter.locks.has(x)).map((x) => ({ id: x, label: `${HUB.pretty(HUB.baseOf(x))}${/\+(\d+)/.exec(String(x).split('#')[0].split('|')[0]) ? ' +' + /\+(\d+)/.exec(String(x).split('#')[0].split('|')[0])[1] : ''}`, rarity: HUB.rarityOf(x), ...HUB.guardRules(g, x) }));
+  // locked pieces the rules would not lock (old rules, or locked by hand): offered for unlocking, never unlocked without a word
+  const unlockable = gear.filter((x) => g.adapter.locks.has(x)).map((x) => ({ id: x, label: `${HUB.pretty(HUB.baseOf(x))}${/\+(\d+)/.exec(String(x).split('#')[0].split('|')[0]) ? ' +' + /\+(\d+)/.exec(String(x).split('#')[0].split('|')[0])[1] : ''}`, rarity: HUB.rarityOf(x), ...HUB.guardRules(g, x) })).filter((x) => x.action !== 'lock');
   const by = { lock: 0, list: 0, sell: 0, bank: 0, salvage: 0 }; let unknownSalvage = 0; const rules = {};
   for (const it of items) { by[it.action]++; if (it.unknown) unknownSalvage++; if (it.action === 'lock') for (const w of it.why) { const k = w.replace(/[\d,.+]+/g, 'N'); rules[k] = (rules[k] || 0) + 1; } }
-  return { gear: gear.length, locked, ...by, unknownSalvage, rules, items };
+  return { gear: gear.length, locked, ...by, unknownSalvage, rules, items, unlockable };
 };
 const dayKey = () => new Date().toDateString();
 HUB.guardDoneToday = function guardDoneToday(id) {
   const d = HUB.guardDone || (HUB.guardDone = {}); if (d.day !== dayKey()) { for (const k of Object.keys(d)) delete d[k]; d.day = dayKey(); }
   return d[id] || (d[id] = { locked: [], salvaged: [] });
 };
+// the pieces this guard locked (by the uuid after '#', which survives refines / seals), kept with the account
+const uuidOf = (id) => String(id).split('#').pop();
+function rememberLock(id, itemId, on) {
+  const a = HUB.account(id); if (!a) return;
+  const set = new Set(a.guardLocked || []); if (on) set.add(uuidOf(itemId)); else set.delete(uuidOf(itemId));
+  a.guardLocked = [...set].slice(-3000); HUB.store.save();
+}
+// the player asked (dashboard / Telegram): unlock the locked pieces the rules would not lock, whoever locked them
+HUB.guardUnlock = async function guardUnlock(id) {
+  const g = HUB.games.get(id); if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
+  const list = HUB.guardScan(g).unlockable; let n = 0;
+  for (const it of list) {
+    if (!(g.adapter.inv && g.adapter.inv.has(it.id)) || !g.adapter.locks.has(it.id)) continue;
+    if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: false })) { n++; rememberLock(id, it.id, false); } // eslint-disable-line no-await-in-loop
+    await HUB.sleep(250); // eslint-disable-line no-await-in-loop
+  }
+  HUB.log.info(`acc ${id}: guard: unlocked ${n} piece(s) the rules do not keep (asked by the player)`);
+  return { ok: true, n, of: list.length };
+};
 async function guardAct(id, g, scan) {
   const s = HUB.store.data.settings; const mode = s.guardMode || 'observe';
   if (mode === 'observe') return null;
   if (g.win && !g.win.isDestroyed() && g.win.isFocused()) { g.guardNote = 'ผู้เล่นอยู่หน้าเกม: ไม่ล็อก/ย่อย'; return null; }
   if (HUB.driverOf(g)) { g.guardNote = `รอ ${HUB.DRIVE_TH[HUB.driverOf(g)] || HUB.driverOf(g)}`; return null; }
-  const today = HUB.guardDoneToday(id); const run = { locked: [], salvaged: [] };
+  const today = HUB.guardDoneToday(id); const run = { locked: [], salvaged: [], unlocked: [] };
+  // 0) the guard's own locks that the rules no longer keep (a rule changed, the watch list dropped it): unlocked again
+  const mine = new Set(((HUB.account(id) || {}).guardLocked) || []);
+  for (const it of scan.unlockable.filter((x) => mine.has(uuidOf(x.id))).slice(0, 30)) {
+    if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: false })) { run.unlocked.push(it.label); rememberLock(id, it.id, false); } // eslint-disable-line no-await-in-loop
+    await HUB.sleep(300); // eslint-disable-line no-await-in-loop
+  }
   // 1) lock what it protects (a cap per run and per day: a bag of 300 pieces goes over several runs)
   const toLock = scan.items.filter((x) => x.action === 'lock').slice(0, Math.max(0, Math.min(s.guardLockCap ?? 30, 300 - today.locked.length)));
   for (const it of toLock) {
     if (!(g.adapter.inv && g.adapter.inv.has(it.id)) || g.adapter.locks.has(it.id)) continue;
-    if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: true })) { run.locked.push(it.label); today.locked.push(`${it.label} (${it.why[0]})`); } // eslint-disable-line no-await-in-loop
+    if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: true })) { run.locked.push(it.label); today.locked.push(`${it.label} (${it.why[0]})`); rememberLock(id, it.id, true); } // eslint-disable-line no-await-in-loop
     await HUB.sleep(300); // eslint-disable-line no-await-in-loop
   }
   // 2) full mode, bag heavy: salvage proven junk, known low prices first, then the unpriced low-Tier ones; never when the market has not
@@ -98,9 +134,10 @@ async function guardAct(id, g, scan) {
       if (Number(g.data.stats.weightPct) < (s.guardSalvageTo ?? 75)) break;
     }
   }
-  if (run.locked.length || run.salvaged.length) {
+  if (run.unlocked.length) HUB.log.info(`acc ${id}: guard unlocked ${run.unlocked.length} of its own old lock(s) [${run.unlocked.slice(0, 5).join(', ')}]`);
+  if (run.locked.length || run.salvaged.length || run.unlocked.length) {
     HUB.log.info(`acc ${id}: guard (${mode}) locked ${run.locked.length}${run.locked.length ? ' [' + run.locked.slice(0, 5).join(', ') + ']' : ''} · salvaged ${run.salvaged.length}${run.salvaged.length ? ' [' + run.salvaged.slice(0, 5).join(', ') + ']' : ''} · weight ${Number.isFinite(w) ? Math.round(w) + '%' : '?'}`);
-    g.guardNote = `ล่าสุด: ล็อก ${run.locked.length} · ย่อย ${run.salvaged.length}`;
+    g.guardNote = `ล่าสุด: ล็อก ${run.locked.length} · ย่อย ${run.salvaged.length}${run.unlocked.length ? ` · ปลดล็อก ${run.unlocked.length}` : ''}`;
     return run;
   }
   g.guardNote = 'ไม่มีอะไรต้องทำ';

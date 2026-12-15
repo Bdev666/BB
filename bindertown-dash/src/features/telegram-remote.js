@@ -96,6 +96,7 @@ const HELP = [
   '',
   '/respawn all — เกิดใหม่บัญชีที่ตาย',
   '/salvage all — ย่อยของไร้ค่า (ดูก่อน แล้วยืนยัน)',
+  '/unlock all — ปลดล็อกอุปกรณ์ที่ไม่ควรล็อก (ดูก่อน แล้วยืนยัน)',
   '/buy 1 — ซื้อยาร้าน NPC (ไม่ใส่เลข = ดูรายการ)',
   '/wb — ส่งทุกบัญชีไปบอสโลก',
   '/bounty on|off all — ค่าหัวรายวัน',
@@ -181,6 +182,7 @@ function naturalToCommands(text) {
   if (/เปิดเกม|เปิดไอดี|เข้าเกม/.test(t)) return [`/open ${acc || 'all'}`];
   if (/ไปแมพ|ย้ายแมพ|ไปฟาร์ม/.test(t)) { const n = numsOut(t)[0]; return n ? [`/go ${(acc || '1').split(' ')[0]} ${n}`] : each('/maps'); }
   if (/แมพ|map/i.test(t)) return each('/maps');
+  if (/ปลดล็อก|ปลดล็อค|เลิกล็อก|unlock/i.test(t)) return [`/unlock ${acc || 'all'}`];
   if (/ขายขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
   if (/ฝาก|เข้าคลัง|ขายของ|เคลียร์กระเป๋า|ล้างกระเป๋า/.test(t)) return [`/bank ${acc || 'all'}`];
   if (/รับของ|รับรางวัล|เคลม|claim/i.test(t)) return [`/claim ${acc || 'all'}`];
@@ -223,7 +225,7 @@ async function naturalCommand(text) {
   const out = [];
   for (const c of r) {
     const res = await remoteCommand(c); // eslint-disable-line no-await-in-loop
-    if (/^\/(salvage|restart)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
+    if (/^\/(salvage|restart|unlock)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
     if (res) out.push(res);
   }
   return out.join('\n\n');
@@ -401,6 +403,18 @@ async function remoteCommand(text) {
       if (!map) return 'ไม่มีแมพเลขนี้ · พิมพ์ /maps ' + n + ' ก่อน';
       const r = await HUB.farmGo(id, map);
       return r.ok ? `✔ กำลังไปฟาร์มที่ ${HUB.mapName(map)}` : `✖ ${r.error}`;
+    }
+    case '/unlock': {
+      const go = /\byes$/.test(arg); const ids = pickAccounts(arg.replace(/\s*yes$/, '') || 'all'); const out = []; let total = 0;
+      for (const id of ids) {
+        const g = HUB.rt(id); if (!g.inGame) continue; const name = g.data.stats.name || HUB.account(id).name;
+        if (!go) { const list = HUB.guardScan(g).unlockable; total += list.length; out.push(`🔓 ${name}: ล็อกอยู่แต่ไม่ควรล็อก ${list.length} ชิ้น${list.length ? ` (${list.slice(0, 4).map((x) => `${x.label} → ${x.why[0]}`).join(', ')}${list.length > 4 ? ' …' : ''})` : ''}`); continue; }
+        const r = await HUB.guardUnlock(id); // eslint-disable-line no-await-in-loop
+        out.push(`${r.ok && r.n ? '✔' : '–'} ${name}: ${r.ok ? `ปลดล็อกแล้ว ${r.n} ชิ้น` : r.error}`);
+      }
+      if (!out.length) return 'ไม่มีบัญชีที่เลือก';
+      if (!go) return `${out.join('\n')}\n${total ? 'ปลดล็อกแล้วชิ้นพวกนี้จะไปตามราคาตลาด (ขาย/ลงตลาด/ฝากคลัง) · ของที่ตีบวก +7 ขึ้นไป/ผนึก/Binder Star/Masterwork/Pact/เฝ้าตลาด ยังล็อกไว้ · พิมพ์ "ยืนยัน" เพื่อปลดล็อก (ภายใน 2 นาที)' : 'ไม่มีอะไรต้องปลดล็อก'}`;
+      return out.join('\n');
     }
     case '/junk': {
       const out = [];
