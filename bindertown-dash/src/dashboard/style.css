@@ -616,3 +616,15 @@ body.sleeping-view .layout, body.sleeping-view .topbar, body.sleeping-view foote
 .modal-box label.bot-sw { margin: 2px 0; font-size: 13px; }
 .bot-kpi { font-size: 13px; }
 .bot-char { border-top: 1px dashed var(--line); padding: 6px 0; }
+.bot-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 4px; }
+.bot-tbl td { padding: 3px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.bot-tbl td.num { text-align: right; white-space: nowrap; }
+.bot-tbl tr.v-no td:first-child { color: var(--bad); } .bot-tbl tr.v-sell td:first-child { color: var(--ok); } .bot-tbl tr.v-slow td:first-child { color: var(--warn); }
+.bot-card h3 .tiny { margin-left: 8px; font-size: 12px; }
+.bot-tbl { table-layout: fixed; }
+.modal-box .bot-tbl td { overflow-wrap: anywhere; white-space: normal; padding: 4px 6px; }
+.modal-box .bot-tbl td.num { white-space: nowrap; }
+.bot-tbl td:nth-child(1) { width: 84px; } .bot-tbl td:nth-child(2) { width: 30%; } .bot-tbl td:nth-child(3) { width: 112px; } .bot-tbl td:nth-child(5) { width: 54px; }
+.modal-box .bot-tbl td:nth-child(1), .modal-box .bot-tbl td:nth-child(5) { white-space: nowrap; overflow-wrap: normal; }
+.bot-tbl td .tiny { padding: 1px 8px; }
+.bots, .bot-card { min-width: 0; }

@@ -616,7 +616,8 @@ async function remoteCommand(text) {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name; const m = g.myListings;
         if (!m) return `– ${name}: ยังไม่รู้ (ระบบจะเช็คเองหลังลงขาย)`;
         const pend = (g.pending || []).filter((p) => p.state === 'waiting').length;
-        return `🏷 ${name}: ลงขายอยู่ ${m.list.length} ชิ้น (เช็ค ${clock(m.at)})${pend ? ` · รอขึ้นตลาด ${pend}` : ''}\n${m.list.slice(0, 10).map((x) => `   ${HUB.pretty(HUB.baseOf(x.itemId))}${x.qty > 1 ? ` ×${x.qty}` : ''} — ${shortNum(x.price)} G`).join('\n')}${m.list.length > 10 ? `\n   …อีก ${m.list.length - 10}` : ''}`;
+        const lc = HUB.listingLine ? HUB.listingLine(g) : '';
+        return `🏷 ${name}: ลงขายอยู่ ${m.list.length} ชิ้น (เช็ค ${clock(m.at)})${pend ? ` · รอขึ้นตลาด ${pend}` : ''}${lc ? `\n   ${lc}` : ''}\n${m.list.slice(0, 10).map((x) => { const r = g.listingCheck && g.listingCheck.rows.find((y) => y.id === x.id); const ic = r ? { sell: '✅', slow: '🕒', no: '❌', unknown: '❔' }[r.verdict] + ' ' : ''; return `   ${ic}${HUB.pretty(HUB.baseOf(x.itemId))}${x.qty > 1 ? ` ×${x.qty}` : ''} — ${shortNum(x.price)} G${r && r.verdict !== 'sell' ? ` (${r.why})` : ''}`; }).join('\n')}${m.list.length > 10 ? `\n   …อีก ${m.list.length - 10}` : ''}`;
       }).join('\n') + botLine() || 'ไม่มีบัญชีที่เลือก';
     }
     case '/premium': {

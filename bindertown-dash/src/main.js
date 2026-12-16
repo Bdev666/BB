@@ -910,6 +910,7 @@ require('./features/price-check');
 require('./features/market-bot');
 require('./features/auditor');
 require('./features/keeper');
+require('./features/listing-check');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1344,6 +1345,8 @@ function registerIpc() {
   handle('spam-slots', (id) => HUB.spamSlots(id));
   handle('claim-rewards', (id) => HUB.claimRewards(id));
   handle('bots-info', () => HUB.botsInfo());
+  handle('listing-check', async (id) => { const ids = id ? [id] : HUB.openGames().map(([i]) => i); const out = []; for (const i of ids) out.push({ id: i, ...(await HUB.listingCheckNow(i).catch((e) => ({ ok: false, error: e.message }))) }); return out; }); // eslint-disable-line no-await-in-loop
+  handle('listing-cancel', (a) => HUB.listingCancel(a && a.id, a && a.listingId));
   handle('farm-maps', (id) => { const g = HUB.games.get(id); return { rows: HUB.farmSummary(id, (g && g.data.stats.level) || 0), level: (g && g.data.stats.level) || 0, here: g ? HUB.mapOf(g) : '' }; });
   handle('ab-start', (id, phase, minutes, label) => HUB.abStart(id, phase, minutes, label));
   handle('ab-get', (id) => { const g = HUB.games.get(id); return g ? HUB.abResult(g) : null; });

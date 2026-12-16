@@ -181,15 +181,39 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     HUB.log.info(`acc ${id}: market: collected ${out.collected} G from sales (${m.soldToday || 0} sold today)`);
     g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${out.collected.toLocaleString('en-US')} G`);
   }
-  if (HUB.store.data.settings.autoList === false) return out;
-  for (const x of HUB.staleListings(id, g).slice(0, 5)) {
+  const gone = new Set();
+  for (const x of HUB.store.data.settings.autoList === false ? [] : HUB.staleListings(id, g).slice(0, 5)) {
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break; // eslint-disable-line no-await-in-loop
-    out.cancelled++; HUB.bagLedger(id).relisted++; try { HUB.marketMiss(x.itemId); } catch (e) { HUB.log.warn(`market miss: ${e.message}`); }
+    out.cancelled++; gone.add(x.id); HUB.bagLedger(id).relisted++; try { HUB.marketMiss(x.itemId); } catch (e) { HUB.log.warn(`market miss: ${e.message}`); }
     HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, unsold for 24 h) -> salvage`);
     g.data.log('other', `🏷 ${HUB.pretty(HUB.baseOf(x.itemId))} ขายไม่ออกใน 24 ชม. → ถอนกลับมาย่อย`);
     await HUB.sleep(600); // eslint-disable-line no-await-in-loop
   }
+  // then every listing left is judged on its kind's real sales: BinderDash's own that will not sell come down (listing-check.js)
+  if (gone.size) g.myListings.list = g.myListings.list.filter((x) => !gone.has(x.id));
+  if (HUB.listingCheck) { try { const c = await HUB.listingCheck(id, g); if (c) out.cancelled += c.taken; } catch (e) { HUB.log.warn(`acc ${id}: listings check: ${e.message}`); } }
   return out;
+};
+// the 🤖 panel's "check now": a fresh list of this account's listings, then the check
+HUB.listingCheckNow = async function listingCheckNow(id) {
+  const g = HUB.games.get(id);
+  if (!g || !g.inGame || g.status !== 'online') return { ok: false, error: 'บัญชีนี้ยังไม่ได้เข้าเกม' };
+  if (!HUB.isPremium(id, g)) return { ok: false, error: 'ไม่มี Premium: ดูตลาดผ่าน HUD ไม่ได้' };
+  const t0 = Date.now();
+  await HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
+  for (let i = 0; i < 25 && !(g.myListings && g.myListings.at >= t0); i++) await HUB.sleep(200); // eslint-disable-line no-await-in-loop
+  if (!g.myListings || g.myListings.at < t0) return { ok: false, error: 'ตลาดไม่ตอบ' };
+  return { ok: true, check: await HUB.listingCheck(id, g) };
+};
+// the player's own click on one listing (the 🤖 panel): back into the bag
+HUB.listingCancel = async function listingCancel(id, listingId) {
+  const g = HUB.games.get(id); if (!g || !g.myListings) return { ok: false, error: 'ยังไม่รู้รายการประกาศ' };
+  const l = g.myListings.list.find((x) => x.id === listingId); if (!l) return { ok: false, error: 'ไม่พบประกาศนี้ (อาจขายไปแล้ว)' };
+  if (!(await HUB.sendInput(id, { type: 'marketCancel', id: l.id }))) return { ok: false, error: 'ส่งคำสั่งไม่ได้' };
+  HUB.log.info(`acc ${id}: listing ${l.itemId} taken down by the player (bots panel)`);
+  g.myListings.list = g.myListings.list.filter((x) => x.id !== listingId);
+  if (g.listingCheck) { g.listingCheck.rows = g.listingCheck.rows.filter((r) => r.id !== listingId); g.listingCheck.used = g.myListings.list.length; }
+  return { ok: true };
 };
 // the player asked (Telegram /recall): every listing of this account back into the bag (marketCancel, game code 20261212)
 HUB.marketRecall = async function marketRecall(id, g, go) {

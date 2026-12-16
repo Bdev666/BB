@@ -980,7 +980,28 @@ async function openBots() {
       (a.blocked || []).length ? el('div', {}, el('b', { class: 'bot-lbl' }, '⛔ ที่บล็อกไว้'), el('ul', { class: 'bot-log' }, ...a.blocked.slice(-10).reverse().map((b) => el('li', {}, `${b.at ? clock(b.at) + ' ' : ''}${DONE[b.type] || b.type}${b.item ? ` ${b.item}` : ''}: ${b.why}${b.n > 1 ? ` (×${b.n})` : ''}`)))) : null,
       (a.findings || []).length ? el('div', {}, el('b', { class: 'bot-lbl' }, '⚠ ที่ตรวจพบ'), el('ul', { class: 'bot-log' }, ...a.findings.slice(-10).reverse().map((f) => el('li', {}, `${f.at ? clock(f.at) + ' ' : ''}${f.text}`)))) : el('p', { class: 'hint' }, '✅ วันนี้ยังไม่พบอะไรผิดปกติ'),
     ]);
-    body.replaceChildren(market, keeper, audit, el('p', { class: 'hint' }, 'อัปเดตเองทุก 5 วินาที · ดูผ่าน Telegram ได้ด้วย: /keeper, /review, /listings'));
+    // 🏷 the listings check: of what is on the market, what really sells (listing-check.js)
+    const VI = { sell: ['✅', 'ขายออก'], slow: ['🕒', 'ช้า'], no: ['❌', 'ไม่ออก'], unknown: ['❔', 'ยังไม่รู้'] };
+    const checkBtn = el('button', { class: 'tiny', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'กำลังตรวจ…'; await dash.invoke('listing-check').catch(() => null); draw(); } }, '🔍 ตรวจตอนนี้');
+    const lists = info.chars.filter((c) => c.listings);
+    const listing = el('section', { class: 'bot-card' },
+      el('h3', {}, '🏷 ตรวจประกาศในตลาด ', checkBtn),
+      el('div', { class: 'bot-can' }, el('b', { class: 'bot-lbl' }, 'ทำอะไรได้'), el('ul', {},
+        el('li', {}, 'ทุก 10 นาที ดูประกาศที่ลงอยู่ทุกชิ้น เทียบกับประวัติขายจริงของชนิด+เกรดเดียวกัน (ถามตลาดเอง ไม่ต้องมีของในกระเป๋า)'),
+        el('li', {}, '✅ ขายออก = คิวที่ถูกกว่า/เท่าเราหมดภายใน 1 วัน มีคนซื้อใน 48 ชม. · 🕒 ช้า = น่าจะออกก่อนหมดเวลา · ❌ ไม่ออก = 7 วันไม่มีคนซื้อ / แพงเกินราคาจริง 1.5 เท่า / คิวยาวเกินเวลาที่เหลือ'),
+        el('li', {}, 'ชิ้นที่โปรแกรมลงเองแล้ว ❌ → ถอนคืนช่องให้อัตโนมัติ (กลับมาย่อย ชนิดนั้นพัก 7 วัน) · ชิ้นที่คุณลงเอง → แค่บอก ถอนเมื่อคุณกดปุ่ม "ถอน" เท่านั้น'))),
+      el('div', { class: 'bot-rep' }, el('b', { class: 'bot-lbl' }, 'รายงานผล'), ...(lists.length ? lists.map((c) => {
+        const L = c.listings;
+        return el('div', { class: 'bot-char' },
+          el('div', {}, el('b', {}, c.name), ` · ช่อง ${L.used}/${L.max} · ✅ ${L.sell} · 🕒 ${L.slow} · ❌ ${L.no}${L.unknown ? ` · ❔ ${L.unknown}` : ''}${L.taken ? ` · ถอนให้แล้ว ${L.taken}` : ''}`, el('span', { class: 'hint' }, ` · ตรวจ ${ago(L.at)}`)),
+          el('table', { class: 'bot-tbl' }, ...L.rows.filter((r) => !r.taken).map((r) => el('tr', { class: `v-${r.verdict}` },
+            el('td', {}, `${VI[r.verdict][0]} ${VI[r.verdict][1]}`),
+            el('td', { title: r.itemId }, `${r.label} (${r.rarity})${r.qty > 1 ? ` ×${r.qty}` : ''}`),
+            el('td', { class: 'num' }, `${num(r.unit)} G`),
+            el('td', { class: 'hint' }, `${r.why}${r.own ? ' · 🤖 โปรแกรมลง' : ' · ลงเอง'}`),
+            el('td', {}, r.verdict === 'sell' && !r.cheap ? '' : el('button', { class: 'tiny', title: 'ถอนประกาศนี้กลับเข้ากระเป๋า', onclick: async (e) => { e.target.disabled = true; const x = await dash.invoke('listing-cancel', { id: c.id, listingId: r.id }).catch((er) => ({ ok: false, error: er.message })); if (!x || !x.ok) { e.target.disabled = false; e.target.textContent = (x && x.error) || 'ไม่สำเร็จ'; } else draw(); } }, 'ถอน'))))));
+      }) : [el('p', { class: 'hint' }, 'ยังไม่ได้ตรวจ (ตรวจเองทุก 10 นาทีสำหรับบัญชี Premium หรือกด "ตรวจตอนนี้")')])));
+    body.replaceChildren(market, listing, keeper, audit, el('p', { class: 'hint' }, 'อัปเดตเองทุก 5 วินาที · ดูผ่าน Telegram ได้ด้วย: /keeper, /review, /listings'));
   }
   $('#modal').classList.add('wide');
   openModal('🤖 บอท AI ในโปรแกรม', [body]);

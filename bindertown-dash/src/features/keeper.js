@@ -133,7 +133,7 @@ HUB.botsInfo = function botsInfo() {
     return {
       id, name: g.data.stats.name || (HUB.account(id) || {}).name || String(id), state: k.state || 'ok', note: k.note || 'รอรอบแรก',
       map: HUB.mapName(map), learned: here || null, home: L.home && L.home !== map ? HUB.mapName(L.home) : '',
-      premium: !!HUB.isPremium(id, g), fixes: (k.fixes || []).filter((f) => now - f.at < 6 * 3600000).slice(-10).reverse(),
+      premium: !!HUB.isPremium(id, g), listings: g.listingCheck ? { ...g.listingCheck, rows: g.listingCheck.rows.slice(0, 60) } : null, fixes: (k.fixes || []).filter((f) => now - f.at < 6 * 3600000).slice(-10).reverse(),
     };
   });
   return { switches: sw, listMin: s.listMin, market: HUB.marketBotStats(), chars, audit: HUB.auditToday() };
