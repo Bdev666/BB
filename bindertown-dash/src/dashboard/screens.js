@@ -20,6 +20,7 @@ function closeScreens() {
   $('#screens').hidden = true; document.body.classList.remove('screens-view'); $('#screens-btn').classList.remove('on');
   scrSend();
   $('#scr-grid').dataset.key = '';
+  render(); refreshDetail(); // the character page catches up
 }
 function scrToggle(id) {
   if (scrIds.includes(id)) scrIds = scrIds.filter((x) => x !== id);

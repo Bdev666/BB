@@ -17,6 +17,17 @@ function budget() { const n = watched.size; return { every: n <= 1 ? 33 : n === 
 function start(id) {
   const g = HUB.games.get(id); if (!g || !g.win || g.win.isDestroyed()) return false;
   const wc = g.win.webContents; const w = { wc, at: 0, frames: 0, encMs: 8 };
+  // a still page paints nothing new (the game's sleep screen): one plain capture after a second without a frame, so the screen never stays black
+  w.poll = setInterval(() => {
+    if (!watched.has(id) || !dashboardShown() || wc.isDestroyed() || Date.now() - w.at < 1000) return;
+    w.at = Date.now();
+    wc.capturePage().then((img) => {
+      if (!watched.has(id) || img.isEmpty()) return;
+      const { width } = budget(); const sz = img.getSize(); const small = sz.width > width ? img.resize({ width, quality: 'good' }) : img; const s2 = small.getSize();
+      if (dashboardShown()) HUB.dashboard.webContents.send('dash:frame', { id, jpg: small.toJPEG(68), w: s2.width, h: s2.height });
+      w.frames++;
+    }).catch(() => {});
+  }, 1000);
   g.screenOn = true; if (g.setBackground) g.setBackground(false); if (HUB.syncVisibility) HUB.syncVisibility(g); // the game draws at its full rate while it is watched
   watched.set(id, w);
   try {
@@ -39,6 +50,7 @@ function start(id) {
 }
 function stop(id) {
   const w = watched.get(id); watched.delete(id);
+  if (w && w.poll) clearInterval(w.poll);
   if (w && w.wc && !w.wc.isDestroyed()) { try { w.wc.endFrameSubscription(); } catch { /* */ } }
   const g = HUB.games.get(id); if (!g) return;
   g.screenOn = false;

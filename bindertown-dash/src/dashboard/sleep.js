@@ -53,5 +53,5 @@ function setSleep(on) {
   sleepOn = on; $('#sleep').hidden = !on; document.body.classList.toggle('sleeping-view', on);
   dash.invoke('sleep-mode', on);
   clearInterval(sleepClock);
-  if (on) { renderSleep(); sleepClock = setInterval(renderSleep, 1000); }
+  if (on) { renderSleep(); sleepClock = setInterval(renderSleep, 1000); } else { render(); refreshDetail(); } // the character page catches up
 }

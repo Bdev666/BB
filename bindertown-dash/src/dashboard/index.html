@@ -7,6 +7,11 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="sleep" class="sleep" hidden>
+    <div class="sl-head"><div class="sl-clock" id="sl-clock">--:--</div><div class="sl-sub" id="sl-sub"></div></div>
+    <div class="sl-grid" id="sl-grid"></div>
+    <div class="sl-foot"><button id="sl-exit" class="primary">☀ กลับ Dashboard</button><small>หน้าต่างเกมที่ซ่อนไว้จะกลับมาเอง · กด Esc ก็ได้</small></div>
+  </div>
   <nav class="rail" aria-label="เมนู">
     <img src="../assets/logo-64.png" alt="BinderDash" class="rail-logo" title="BinderDash">
     <button id="screens-btn" class="ri" title="จอเกมในโปรแกรม: ดูและเล่นได้พร้อมกัน 3 จอ ไม่ต้องเปิดหน้าต่างแยก"><span>📺</span><small>จอเกม</small></button>
@@ -38,11 +43,6 @@
     </div>
   </header>
 
-  <div id="sleep" class="sleep" hidden>
-    <div class="sl-head"><div class="sl-clock" id="sl-clock">--:--</div><div class="sl-sub" id="sl-sub"></div></div>
-    <div class="sl-grid" id="sl-grid"></div>
-    <div class="sl-foot"><button id="sl-exit" class="primary">☀ กลับ Dashboard</button><small>หน้าต่างเกมที่ซ่อนไว้จะกลับมาเอง · กด Esc ก็ได้</small></div>
-  </div>
   <div id="events" class="events" hidden></div>
   <div id="banner" class="banner" hidden></div>
 

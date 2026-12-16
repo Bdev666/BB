@@ -214,12 +214,25 @@ function chips(container, list, current, onPick) {
     color(el('button', { class: 'chip' + (current === k ? ' on' : ''), onclick: () => onPick(k) }, label), c)));
 }
 
-function fillLines(box, rows) {
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
-  const key = rows.length + ':' + (rows.length ? rows[rows.length - 1].t : 0) + ':' + evFilter + chatFilter;
+// The event / chat lists: nothing is built when nothing changed (it used to build every line, hundreds of nodes, 2-4 times a second:
+// 8-9 ms of every render), and new lines are appended to what is there instead of the whole list being made again.
+const lineId = (x) => `${x.t}|${String(x.text || '').slice(0, 24)}|${x.from || ''}`;
+function fillLines(box, items, make) {
+  const f = evFilter + '/' + chatFilter;
+  const key = items.length + ':' + (items.length ? lineId(items[items.length - 1]) : '') + ':' + f;
   if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  box.replaceChildren(...(rows.length ? rows.map((r) => r.node) : [el('div', { class: 'empty' }, 'ยังไม่มีข้อมูล')]));
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  const prevLast = box.dataset.last; const same = box.dataset.f === f && box.dataset.key;
+  box.dataset.key = key; box.dataset.f = f; box.dataset.last = items.length ? lineId(items[items.length - 1]) : '';
+  let from = -1;
+  if (same && prevLast) for (let i = items.length - 1; i >= 0; i--) if (lineId(items[i]) === prevLast) { from = i; break; }
+  if (from >= 0 && box.firstElementChild && !box.firstElementChild.classList.contains('empty')) {
+    const add = items.slice(from + 1).map(make);
+    if (add.length) box.append(...add);
+    while (box.childElementCount > items.length) box.firstElementChild.remove(); // the oldest ones the list dropped
+  } else {
+    box.replaceChildren(...(items.length ? items.map(make) : [el('div', { class: 'empty' }, 'ยังไม่มีข้อมูล')]));
+  }
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
@@ -228,17 +241,17 @@ function renderLogs() {
   chips($('#ev-chips'), EV_KINDS, evFilter, (k) => { evFilter = k; renderLogs(); });
   chips($('#chat-chips'), CHAT_CH, chatFilter, (k) => { chatFilter = k; renderLogs(); });
   const kinds = Object.fromEntries(EV_KINDS.map((k) => [k[0], k]));
-  fillLines($('#ev-lines'), d.events.filter((e) => evFilter === 'all' || e.kind === evFilter).map((e) => {
+  fillLines($('#ev-lines'), d.events.filter((e) => evFilter === 'all' || e.kind === evFilter), (e) => {
     const k = kinds[e.kind] || kinds.other;
-    return { t: e.t, node: color(el('div', { class: 'line' }, el('time', {}, hhmmss(e.t)), el('span', { class: 'k' }, k[3]), el('span', {}, e.text)), k[2]) };
-  }));
+    return color(el('div', { class: 'line' }, el('time', {}, hhmmss(e.t)), el('span', { class: 'k' }, k[3]), el('span', {}, e.text)), k[2]);
+  });
   const chans = Object.fromEntries(CHAT_CH.map((c) => [c[0], c]));
-  fillLines($('#chat-lines'), d.chat.filter((c) => chatFilter === 'all' || c.channel === chatFilter).map((c) => {
+  fillLines($('#chat-lines'), d.chat.filter((c) => chatFilter === 'all' || c.channel === chatFilter), (c) => {
     const ch = chans[c.channel] || ['', c.channel, 'var(--muted)'];
-    return { t: c.t, node: color(el('div', { class: 'line' }, el('time', {}, hhmmss(c.t)),
+    return color(el('div', { class: 'line' }, el('time', {}, hhmmss(c.t)),
       el('span', { class: 'from' }, ch[1]),
-      el('span', {}, c.guild ? el('span', { class: 'guild' }, `[${c.guild}] `) : null, c.from ? el('b', {}, c.from + ': ') : null, c.text)), ch[2]) };
-  }));
+      el('span', {}, c.guild ? el('span', { class: 'guild' }, `[${c.guild}] `) : null, c.from ? el('b', {}, c.from + ': ') : null, c.text)), ch[2]);
+  });
 }
 
 const MAP_IMG = 'https://wiki.bindertowngame.com/img/gen/map/';
@@ -820,6 +833,9 @@ function renderNow() {
 
   const a = state.accounts.find((x) => x.id === selected);
   $('#detail').hidden = !a;
+  renderEvents();
+  // the 📺 game screens or the all-accounts view cover the character page: nothing under them is built (it is when they close)
+  if ((typeof scrOn !== 'undefined' && scrOn) || (typeof sleepOn !== 'undefined' && sleepOn)) return;
   if (a) {
     renderCompat(a);
     renderProfile(a);
@@ -831,8 +847,6 @@ function renderNow() {
   }
   renderBosses();
   renderHighValue();
-  renderEvents();
-
 }
 
 async function refreshDetail() {
@@ -953,6 +967,7 @@ initScreens();
 dash.invoke('state').then((s) => { state = s; render(); refreshDetail(); });
 setInterval(() => {
   if (typeof sleepOn !== 'undefined' && sleepOn) return;
+  if (typeof scrOn !== 'undefined' && scrOn) return; // the game screens need no character detail
   if (!document.hasFocus() && Date.now() - lastDetailAt < 3000) return;
   lastDetailAt = Date.now(); refreshDetail();
 }, 1000);
