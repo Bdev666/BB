@@ -47,6 +47,8 @@ HUB.guardRules = function guardRules(g, id) {
   if (/%/.test(core)) lockWhy.push('มี Pact');
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
   const listMin = s.listMin ?? 100000;
+  // listed once already and back in the bag = it did not sell: salvaged, never put on the market again
+  if (HUB.listedOnce && HUB.listedOnce(id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
   const q = v.q;
   if (q && q.sellable && q.src === 'sales' && q.ask >= listMin) {

@@ -139,7 +139,15 @@ async function listGear(id, g) {
 
 // the pieces BinderDash itself put on the market (by the '#uuid'): only those are ever taken down again, never the player's own listings
 const uuidOf = (x) => String(x).split('#').pop();
-function rememberListed(id, itemId) { const a = HUB.account(id); if (!a) return; const set = new Set(a.bdListed || []); set.add(uuidOf(itemId)); a.bdListed = [...set].slice(-200); HUB.store.save(); }
+function rememberListed(id, itemId) {
+  const a = HUB.account(id); if (!a) return; const u = uuidOf(itemId);
+  const set = new Set(a.bdListed || []); set.add(u); a.bdListed = [...set].slice(-200);
+  const once = new Set(a.bdOnce || []); once.add(u); a.bdOnce = [...once].slice(-500); // listed from 1.8.9 on: one chance only
+  HUB.store.save();
+}
+// a piece BinderDash listed once (1.8.9+) that is back in the bag did not sell (taken down after 24 h, or mailed back after 3 days):
+// it is never listed again, it is salvaged (16 Dec, the player: "if it doesn't sell, salvage it")
+HUB.listedOnce = (itemId) => { if (!String(itemId).includes('#')) return false; const u = uuidOf(itemId); return (HUB.store.data.accounts || []).some((a) => (a.bdOnce || []).includes(u)); };
 HUB.isOwnListing = (id, itemId) => { const a = HUB.account(id) || {}; return String(itemId).includes('#') && (a.bdListed || []).includes(uuidOf(itemId)); };
 
 // ---------- the market upkeep (Premium: the market works from the HUD), every 10 minutes ----------
@@ -148,15 +156,10 @@ HUB.isOwnListing = (id, itemId) => { const a = HUB.account(id) || {}; return Str
 //      the next bag run lists it again at the new price, or salvages it when that is under listMin. A listing lives 3 days, then the game
 //      mails it back (game code 20261212); the 1% listing fee is paid again on a relist, so at most once a day per piece.
 HUB.STALE_LISTING_MS = 24 * 3600000;
+// one chance (16 Dec, the player): a piece BinderDash listed that did not sell in 24 h comes back and is salvaged, never relisted
 HUB.staleListings = function staleListings(id, g, now = Date.now()) {
   const mine = (g.myListings && g.myListings.list) || [];
-  return mine.filter((m) => {
-    if (!m.at || now - m.at < HUB.STALE_LISTING_MS || !HUB.isOwnListing(id, m.itemId)) return false;
-    const p = g.data.itemPrices && g.data.itemPrices.get(m.itemId); if (!p || !p.low) return false;
-    const unit = m.price / Math.max(1, m.qty || 1);
-    // somebody is cheaper (our own listing alone would make low == unit), or it asks far over what the piece really sells for
-    return p.low < unit || (p.q && p.q.fair > 0 && unit > p.q.fair * 1.5) || (p.q && !p.q.fair);
-  });
+  return mine.filter((m) => m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
 };
 HUB.marketUpkeep = async function marketUpkeep(id, g) {
   if (!HUB.isPremium(id, g) || g.bagBusy) return { collected: 0, cancelled: 0 };
@@ -174,13 +177,11 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${out.collected.toLocaleString('en-US')} G`);
   }
   if (HUB.store.data.settings.autoList === false) return out;
-  const old = m.list.filter((x) => x.at && t0 - x.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, x.itemId));
-  if (old.length) { try { await HUB.priceGear(id, old.slice(0, 5).map((x) => x.itemId)); } catch { /* no fresh price: left alone */ } }
   for (const x of HUB.staleListings(id, g).slice(0, 5)) {
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break; // eslint-disable-line no-await-in-loop
     out.cancelled++; HUB.bagLedger(id).relisted++;
-    const p = g.data.itemPrices.get(x.itemId);
-    HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, now ${p.low} G elsewhere, sells ~${(p.q && p.q.fair) || '-'} G) -> relist or salvage`);
+    HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, unsold for 24 h) -> salvage`);
+    g.data.log('other', `🏷 ${HUB.pretty(HUB.baseOf(x.itemId))} ขายไม่ออกใน 24 ชม. → ถอนกลับมาย่อย`);
     await HUB.sleep(600); // eslint-disable-line no-await-in-loop
   }
   return out;

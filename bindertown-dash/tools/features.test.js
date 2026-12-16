@@ -196,6 +196,8 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   const A = (id) => HUB.guardRules(g, id).action;
   assert.strictEqual(A('boots_t10|epic#cheap'), 'salvage', 'a real sale of 22k: salvaged'); assert.strictEqual(A('axe_t12|rare#dear'), 'list');
   assert.strictEqual(HUB.guardRules(g, 'axe_t12|rare#dear').price, 9900000, 'what it really sells for (the cheaper listing is not undercut upward)');
+  { const ks = HUB.store; HUB.store = { data: { settings: {}, accounts: [{ id: 1, bdOnce: ['dear'] }] } };
+    assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'listed once, came back unsold: salvaged, never listed again'); HUB.store = ks; }
   assert.strictEqual(A('cape_t12|epic#thin'), 'wait', 'one sale is no market: kept, not listed at 18.6M (1.8.3) and not salvaged');
   assert.strictEqual(A('helm_t12|rare#old'), 'wait', 'no sales history yet: asked again, not listed');
   assert.strictEqual(A('bell_t10|rare#mid'), 'list', '400k real sale is over the 100k default');
@@ -611,19 +613,20 @@ t('loot filter: Normal / Magic gear switched off in the game, only when one is s
   assert.strictEqual(HUB.lootNeedsOn({ saved: true, off: [['mat']] }), false, 'only Normal / Magic are ever touched');
   assert.strictEqual(HUB.lootNeedsOn({ saved: false }), false, "the game's defaults pick up everything");
 });
-t('market upkeep: sale Gold collected, an own listing undercut after 24 h taken down, the player\'s own listings never touched', async () => {
+t('market upkeep: sale Gold collected, an own listing unsold after 24 h taken down, the player\'s own listings never touched', async () => {
   const keep = { isPremium: HUB.isPremium, sendInput: HUB.sendInput, sleep: HUB.sleep, priceGear: HUB.priceGear, account: HUB.account, farmDirty: HUB.farmDirty, log: HUB.log, store: HUB.store };
   const acct = { bdListed: ['mine1', 'mine2'] }; const sent = [];
   const now = Date.now(); const day = 25 * 3600000;
   const g = { bagBusy: false, data: { stats: { silver: 1000 }, log() {}, itemPrices: new Map([['axe_t12|epic#mine1', { low: 4000000, last: 5000000, at: now }], ['bow_t12|epic#mine2', { low: 9000000, at: now }], ['ring_t10|rare#player', { low: 1, at: now }]]) } };
   const board = { list: [{ id: 1, itemId: 'axe_t12|epic#mine1', qty: 1, price: 6000000, at: now - day }, { id: 2, itemId: 'bow_t12|epic#mine2', qty: 1, price: 9000000, at: now - day }, { id: 3, itemId: 'ring_t10|rare#player', qty: 1, price: 900000, at: now - day }], pending: 250000, soldToday: 1 };
-  Object.assign(HUB, { isPremium: () => true, sleep: async () => {}, priceGear: async () => 0, account: () => acct, farmDirty: () => {}, log: { info() {}, warn() {} }, store: { data: { settings: { autoList: true }, bagLedger: {} }, save() {} },
+  keep.baseOf = HUB.baseOf; keep.pretty = HUB.pretty;
+  Object.assign(HUB, { baseOf: (x) => String(x).split(/[|#]/)[0], pretty: (x) => x, isPremium: () => true, sleep: async () => {}, priceGear: async () => 0, account: () => acct, farmDirty: () => {}, log: { info() {}, warn() {} }, store: { data: { settings: { autoList: true }, bagLedger: {} }, save() {} },
     sendInput: async (id, m) => { sent.push(m); if (m.type === 'marketQuery') g.myListings = { ...board, at: Date.now() }; if (m.type === 'marketCollect') g.data.stats.silver += 250000; return true; } });
   try {
     const r = await HUB.marketUpkeep(1, g);
     assert.strictEqual(r.collected, 250000);
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [1], 'only the own axe that someone undercuts (the bow is the cheapest itself, the ring is the player\'s)');
-    const L = HUB.bagLedger(1); assert.strictEqual(L.soldGold, 250000); assert.strictEqual(L.relisted, 1);
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [1, 2], 'every own listing unsold for 24 h comes back; the ring is the player\'s own: never touched');
+    const L = HUB.bagLedger(1); assert.strictEqual(L.soldGold, 250000); assert.strictEqual(L.relisted, 2);
   } finally { Object.assign(HUB, keep); }
 });
 t('bag ledger: salvage Gold / Essences / kits measured from the bag, listing fee 1% (min 100)', async () => {
