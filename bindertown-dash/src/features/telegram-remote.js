@@ -33,6 +33,9 @@ const ALERT_TH = { disconnect: 'หลุดจากเซิร์ฟเวอ
 const botLine = () => { if (!HUB.marketBotStats) return ''; const b = HUB.marketBotStats(); return `\n🤖 บอทตลาด: ถามตลาด ${b.asked} ครั้ง · ใช้คำตอบเดิมของชนิด+เกรดเดียวกัน ${b.served + b.shared} ชิ้น · ลงขายเอง ${b.listed} ชิ้น (ตั้งแต่ ${clock(b.since)})`; };
 // /set: the automations worth switching from a phone: [setting, what it does]
 const SWITCH = {
+  บอทตลาด: ['marketBot', 'บอทตลาด: ถามราคา/แชร์ราคาแทนทุกบัญชี'], ผู้คุม: ['keeper', 'ผู้คุมตัวละคร (ทั้งหมด)'],
+  ผู้คุมเกิด: ['keeperRespawn', 'ผู้คุม: กดเกิดเมื่อตายค้าง'], ผู้คุมรีเซ็ต: ['keeperKick', 'ผู้คุม: รีเซ็ต AUTO เมื่อฟาร์มช้า'],
+  ผู้คุมแจ้ง: ['keeperTell', 'ผู้คุม: แจ้งเตือน'], ตรวจย้อน: ['auditReview', 'ผู้ตรวจ: ตรวจย้อนทุก 10 นาที'],
   จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'ย่อยอุปกรณ์ที่ขายไม่ได้'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ที่ขายออกจริง'],
   อัปเดต: ['autoUpdateAway', 'ติดตั้งอัปเดตเองตอนไม่อยู่จอ'],
   ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],

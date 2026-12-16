@@ -17,8 +17,10 @@ const ASK_PER_TICK = 4;       // kinds asked per bot round (each ask = the board
 const LIST_EVERY_MS = 5 * 60000; // listing at most every 5 minutes per account
 
 const kinds = new Map(); // kind + grade -> { guide: last sell-guide answer, at, askedAt }
-const stats = { asked: 0, served: 0, shared: 0, listed: 0, since: Date.now() };
-HUB.marketBotStats = () => ({ ...stats, kinds: kinds.size });
+const stats = { asked: 0, served: 0, shared: 0, listed: 0, since: Date.now(), lastAt: 0 };
+const events = []; // what the bot did, newest last (the 🤖 panel)
+const event = (text) => { events.push({ at: Date.now(), text }); if (events.length > 30) events.shift(); };
+HUB.marketBotStats = () => ({ ...stats, kinds: kinds.size, events: events.slice(-15) });
 
 // the market's own key for a piece: base id + grade ("ring_t10|epic"); the grade comes from the piece's affix rows (rarityOf)
 HUB.marketKeyOf = (id) => `${HUB.baseOf(id)}|${HUB.rarityOf(id)}`;
@@ -62,8 +64,10 @@ const fresh = (g, x) => { const p = g.data.itemPrices.get(x); return p && p.q &&
 // one round: ask a few unpriced kinds, then let each account list what really sells
 HUB.marketBotTick = async function marketBotTick() {
   const s = HUB.store.data.settings;
+  if (s.marketBot === false) return;
   const accs = HUB.openGames().filter(([, g]) => online(g));
   if (!accs.length) return;
+  stats.lastAt = Date.now();
   // 1) what no account has a fresh price for: one piece per kind + grade, from whichever bag holds it
   const want = new Map();
   for (const [id, g] of accs) {
@@ -77,7 +81,7 @@ HUB.marketBotTick = async function marketBotTick() {
     await HUB.requestPrice(id, x, true); // eslint-disable-line no-await-in-loop
     await HUB.sleep(1500); // eslint-disable-line no-await-in-loop
   }
-  if (todo.length) await HUB.sleep(2500);
+  if (todo.length) { event(`ถามราคา ${todo.length} แบบ: ${todo.map(([, x]) => `${HUB.pretty ? HUB.pretty(HUB.baseOf(x)) : HUB.baseOf(x)} (${HUB.rarityOf(x)})`).join(', ')}`); await HUB.sleep(2500); }
   // 2) list what really sells, now (not only when the bag is heavy)
   if (s.autoList === false) return;
   for (const [id, g] of accs) {
@@ -90,6 +94,7 @@ HUB.marketBotTick = async function marketBotTick() {
     const r = await HUB.listNow(id).catch((e) => ({ ok: false, error: e.message })); // eslint-disable-line no-await-in-loop
     if (r && r.listed && r.listed.length) {
       stats.listed += r.listed.length;
+      event(`${g.data.stats.name || id}: ลงขาย ${r.listed.length} ชิ้น · ${r.listed.join(' · ')} G`);
       HUB.notify(id, 'bag', `🏷 บอทตลาดลงขาย ${r.listed.length} ชิ้น: ${r.listed.join(' · ')} G`);
     }
   }

@@ -735,6 +735,12 @@ t('program reviewer: the player\'s rules are checked on every outgoing message, 
     const a = HUB.auditToday(); assert.ok(a.blocked.length >= 2); assert.strictEqual(a.done.marketList, 40); assert.ok(/กันไว้/.test(HUB.auditText()));
   } finally { Object.assign(HUB, keep); }
 });
+t('market bot switched off in the 🤖 panel: no ask, no listing', async () => {
+  const keep = { store: HUB.store, openGames: HUB.openGames, requestPrice: HUB.requestPrice, listNow: HUB.listNow };
+  let calls = 0; HUB.store = { data: { settings: { marketBot: false } } }; HUB.openGames = () => { calls++; return []; };
+  HUB.requestPrice = async () => { calls++; }; HUB.listNow = async () => { calls++; };
+  try { await HUB.marketBotTick(); assert.strictEqual(calls, 0); } finally { Object.assign(HUB, keep); }
+});
 t('character keeper: learns the usual kill rate per map, kicks AUTO only when far under it, never while still learning', async () => {
   const keep = { store: HUB.store, mapOf: HUB.mapOf, isFieldMap: HUB.isFieldMap, driverOf: HUB.driverOf, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, setAuto: HUB.setAuto, sleep: HUB.sleep, notify: HUB.notify, lastAction: HUB.lastAction, mapName: HUB.mapName, log: HUB.log };
   const m = Math.floor(Date.now() / 60000);
@@ -754,6 +760,19 @@ t('character keeper: learns the usual kill rate per map, kicks AUTO only when fa
     map = 'field_b'; sent.length = 0; await HUB.keeperCheck(3, g); assert.strictEqual(g.keeper.state, 'learn'); assert.strictEqual(sent.length, 0, 'a map it has not learned yet: hands off');
     g.data.stats.dead = true; g.keeper.deadSince = Date.now() - 120000; let resp = 0; const rc = HUB.runCommand; HUB.runCommand = async (i, c) => { if (c === 'respawn') resp++; return { ok: true }; };
     await HUB.keeperCheck(3, g); HUB.runCommand = rc; assert.strictEqual(resp, 1, 'dead over a minute: respawn');
+    // the 🤖 panel switches: respawn off -> no respawn; the whole keeper off -> hands off, said so
+    HUB.runCommand = async (i, c) => { if (c === 'respawn') resp++; return { ok: true }; }; g.keeper.respawnAt = 0;
+    HUB.store.data.settings.keeperRespawn = false; await HUB.keeperCheck(3, g); assert.strictEqual(resp, 1, 'respawn switched off');
+    HUB.store.data.settings.keeper = false; g.data.stats.dead = false; await HUB.keeperCheck(3, g); HUB.runCommand = rc;
+    assert.strictEqual(g.keeper.state, 'off'); assert.strictEqual(resp, 1);
+    const kp = { openGames: HUB.openGames, account: HUB.account, mapName: HUB.mapName, isPremium: HUB.isPremium, marketBotStats: HUB.marketBotStats };
+    Object.assign(HUB, { openGames: () => [[3, g]], account: () => ({ name: 'A' }), mapName: (x) => `M:${x}`, isPremium: () => true });
+    try {
+      const info = HUB.botsInfo();
+      assert.strictEqual(info.switches.keeper, false); assert.strictEqual(info.switches.marketBot, true); assert.strictEqual(info.switches.keeperRespawn, false);
+      assert.strictEqual(info.chars[0].name, 'T'); assert.strictEqual(info.chars[0].state, 'off'); assert.ok(info.chars[0].fixes.some((f) => f.what === 'respawn'));
+      assert.ok(info.market && typeof info.market.asked === 'number' && Array.isArray(info.market.events)); assert.ok(info.audit && Array.isArray(info.audit.findings));
+    } finally { Object.assign(HUB, kp); }
   } finally { Object.assign(HUB, keep); }
 });
 t('sure to sell: listed only when it goes within a day; a kind that came back unsold rests 7 days', () => {

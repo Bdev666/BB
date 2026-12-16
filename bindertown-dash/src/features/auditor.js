@@ -103,6 +103,8 @@ function finding(id, key, text) {
 }
 HUB.auditReviewTick = function auditReviewTick() {
   roll();
+  if (HUB.store.data.settings.auditReview === false) return;
+  today.reviewAt = Date.now();
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || !g.adapter || !g.adapter.inv) continue;
     const name = g.data.stats.name || (HUB.account(id) || {}).name || id;
@@ -133,7 +135,7 @@ HUB.auditReviewTick = function auditReviewTick() {
 };
 
 // what the reviewer saw today (Telegram /review, the health panel)
-HUB.auditToday = () => { roll(); return { day: today.day, done: { ...today.done }, blocked: today.blocked.map(({ key, ...b }) => b), findings: today.findings.map(({ key, ...x }) => x) }; };
+HUB.auditToday = () => { roll(); return { day: today.day, reviewAt: today.reviewAt || 0, done: { ...today.done }, blocked: today.blocked.map(({ key, ...b }) => b), findings: today.findings.map(({ key, ...x }) => x) }; };
 HUB.auditText = function auditText() {
   const a = HUB.auditToday(); const T = { salvage: 'ย่อย', sell: 'ขาย NPC', marketList: 'ลงตลาด', marketCancel: 'ถอนประกาศ', marketCollect: 'รับเงินขาย', lockItem: 'ล็อก', refine: 'ตีบวก', vendorBuy: 'ซื้อยา', mailClaim: 'รับจดหมาย' };
   const done = Object.entries(a.done).map(([k, v]) => `${T[k] || k} ${v}`).join(' · ') || 'ยังไม่มี';

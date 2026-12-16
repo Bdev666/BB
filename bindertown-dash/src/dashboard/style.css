@@ -601,3 +601,18 @@ body.sleeping-view .layout, body.sleeping-view .topbar, body.sleeping-view foote
 .advice .arow { padding: 3px 0 3px 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .advice .arow.p1 b { color: #ffb347; }
 .advice .arow small { flex: 1 1 260px; }
+
+/* 🤖 bots panel */
+.bots { display: grid; gap: 12px; }
+.bot-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.bot-card.off { opacity: .75; }
+.bot-card h3 { margin: 0 0 6px; font-size: 15px; }
+.bot-card h3 span { font-size: 12px; font-weight: normal; }
+.bot-card b.bot-lbl { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 2px; }
+.bot-can ul, .bot-log { margin: 2px 0; padding-left: 18px; font-size: 12.5px; }
+.bot-log { max-height: 150px; overflow: auto; color: var(--text); }
+.bot-sws { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.bot-sws b.bot-lbl { flex-basis: 100%; }
+.modal-box label.bot-sw { margin: 2px 0; font-size: 13px; }
+.bot-kpi { font-size: 13px; }
+.bot-char { border-top: 1px dashed var(--line); padding: 6px 0; }

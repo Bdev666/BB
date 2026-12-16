@@ -47,12 +47,14 @@ const atWindow = (g) => !!(g.win && !g.win.isDestroyed() && g.win.isFocused());
 HUB.keeperCheck = async function keeperCheck(id, g) {
   const k = K(g); const now = Date.now(); const st = g.data.stats;
   if (!g.inGame || g.demo) return;
+  const set = HUB.store.data.settings;
+  if (set.keeper === false) { k.state = 'off'; k.note = 'ปิดอยู่ (เปิดได้ที่หน้า 🤖 บอท)'; return; }
   if (g.status !== 'online') { k.state = 'wait'; k.note = 'รอเชื่อมต่อ (ระบบต่อใหม่ดูแลอยู่)'; return; }
   g.killTimes = (g.killTimes || []).filter((t) => now - t < 30 * 60000);
   // 1) dead and not up: the respawn button (the game's own Auto Respawn and respawn.js normally do it within seconds)
   if (st.dead) {
     if (!k.deadSince) k.deadSince = now;
-    if (now - k.deadSince > DEAD_MS && (!k.respawnAt || now - k.respawnAt > DEAD_MS)) {
+    if (set.keeperRespawn !== false && now - k.deadSince > DEAD_MS && (!k.respawnAt || now - k.respawnAt > DEAD_MS)) {
       k.respawnAt = now; fix(id, g, 'respawn', `ตายค้างเกิน 1 นาที · กดเกิดให้`);
       await HUB.runCommand(id, 'respawn', {}).catch(() => null);
     }
@@ -78,14 +80,14 @@ HUB.keeperCheck = async function keeperCheck(id, g) {
     const ui0 = await HUB.liveUi(id);
     if (ui0.mode === 'fish' || ui0.mode === 'gather') { k.state = 'ok'; k.note = ui0.mode === 'fish' ? 'กำลังตกปลา (AUTO)' : 'กำลังเก็บของ (AUTO)'; k.lowSince = 0; return; }
     if (ui0.sleeping) { k.state = 'ok'; k.note = 'หน้าจอพักอยู่'; return; }
-    if (!k.kickedAt || now - k.kickedAt > 30 * 60000) {
+    if (set.keeperKick !== false && (!k.kickedAt || now - k.kickedAt > 30 * 60000)) {
       k.kickedAt = now; g.kickAt = now; // the stuck fix waits too
       fix(id, g, 'autoKick', `ฆ่า ${kills10} ตัวใน ${LOW_MIN} นาที (ปกติที่นี่ ~${Math.round(want)}) · ปิด/เปิด AUTO ใหม่`);
       if (ui0.auto) { await HUB.gameCommand(id, 'auto', {}); await HUB.sleep(1500); }
       await HUB.setAuto(id, true);
       k.state = 'fix'; k.note = 'ฆ่าช้ากว่าปกติ · เพิ่งปิด/เปิด AUTO ใหม่'; return;
     }
-    if (now - k.kickedAt > 15 * 60000 && (!k.toldAt || now - k.toldAt > 2 * 3600000)) {
+    if (set.keeperTell !== false && now - (k.kickedAt || since) > 15 * 60000 && (!k.toldAt || now - k.toldAt > 2 * 3600000)) {
       k.toldAt = now;
       const w = Number(st.weightPct); const hints = [];
       if (deaths30 >= 3) hints.push(`ตาย ${deaths30} ครั้งใน 30 นาที`);
@@ -99,7 +101,7 @@ HUB.keeperCheck = async function keeperCheck(id, g) {
   }
   k.lowSince = 0;
   // 3) dying much more than it normally does here (respawning stays on: the player's rule)
-  if (deaths30 >= 6 && (!k.deathToldAt || now - k.deathToldAt > 2 * 3600000)) {
+  if (set.keeperTell !== false && deaths30 >= 6 && (!k.deathToldAt || now - k.deathToldAt > 2 * 3600000)) {
     k.deathToldAt = now;
     fix(id, g, 'tell', `ตาย ${deaths30} ครั้งใน 30 นาทีที่ ${HUB.mapName(map)}`);
     HUB.notify(id, 'deathRate', `🛡 ${st.name || id}: ตาย ${deaths30} ครั้งใน 30 นาทีที่ ${HUB.mapName(map)} (ค่าเกิด ~${(deaths30 * 5000).toLocaleString('en-US')} G) · เกิดที่เดิมยังเปิดอยู่ ลองดูของ/แมพ`);
@@ -114,10 +116,25 @@ HUB.keeperTick = async function keeperTick() {
   }
 };
 HUB.keeperText = function keeperText() {
-  const TH = { ok: '✅', learn: '📚', watch: '👀', fix: '🔧', wait: '⏳' };
+  const TH = { ok: '✅', learn: '📚', watch: '👀', fix: '🔧', wait: '⏳', off: '⏸' };
   const rows = HUB.openGames().filter(([, g]) => g.inGame && !g.demo).map(([id, g]) => {
     const k = K(g); const n = k.fixes.filter((f) => Date.now() - f.at < 3600000).length;
     return `${TH[k.state] || '•'} ${g.data.stats.name || id}: ${k.note || 'รอรอบแรก'}${n ? ` · แก้ไป ${n} ครั้งใน 1 ชม.` : ''}`;
   });
   return ['🛡 ผู้คุมตัวละคร', ...(rows.length ? rows : ['ไม่มีบัญชีที่อยู่ในเกม'])].join('\n');
+};
+
+// everything the 🤖 bots panel shows: switches, what each bot did, per character
+HUB.botsInfo = function botsInfo() {
+  const s = HUB.store.data.settings; const now = Date.now();
+  const sw = {}; for (const k of ['marketBot', 'autoList', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) sw[k] = s[k] !== false;
+  const chars = HUB.openGames().filter(([, g]) => g.inGame && !g.demo).map(([id, g]) => {
+    const k = K(g); const L = HUB.keeperLearned(id); const map = HUB.mapOf(g); const here = L.maps[map];
+    return {
+      id, name: g.data.stats.name || (HUB.account(id) || {}).name || String(id), state: k.state || 'ok', note: k.note || 'รอรอบแรก',
+      map: HUB.mapName(map), learned: here || null, home: L.home && L.home !== map ? HUB.mapName(L.home) : '',
+      premium: !!HUB.isPremium(id, g), fixes: (k.fixes || []).filter((f) => now - f.at < 6 * 3600000).slice(-10).reverse(),
+    };
+  });
+  return { switches: sw, listMin: s.listMin, market: HUB.marketBotStats(), chars, audit: HUB.auditToday() };
 };
