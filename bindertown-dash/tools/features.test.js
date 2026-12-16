@@ -572,4 +572,10 @@ t('16 Dec log: AUTO Gathering counts as activity (no AUTO off/on, no page reload
     assert.deepStrictEqual(cmds, [], 'Fishing waiting for a bite is left alone');
   } finally { Object.assign(HUB, keep); }
 });
+t('loot filter: Normal / Magic gear switched off in the game, only when one is still picked up', () => {
+  assert.strictEqual(HUB.lootNeedsOff({ saved: true, off: [['normal', 'magic']] }), false);
+  assert.strictEqual(HUB.lootNeedsOff({ saved: true, off: [['magic']] }), true, 'Normal still picked up');
+  assert.strictEqual(HUB.lootNeedsOff({ saved: false }), true, "the game's defaults pick up everything");
+  assert.strictEqual(HUB.lootNeedsOff(null), false, 'page not readable: do nothing');
+});
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

@@ -131,3 +131,39 @@ HUB.junkSellNow = async function junkSellNow(id) {
   g.bagBusy = true;
   try { const r = await sellJunk(id, g); return r.n ? { ok: true, n: r.n, gold: r.gold } : { ok: false, error: r.why || 'ไม่มีขยะมอนในกระเป๋า' }; } finally { g.bagBusy = false; HUB.pushState(); }
 };
+
+// ---------- the game's own AUTO loot filter: Normal / Magic gear is never picked up (the bag stays free for materials) ----------
+// Game code, build 20261212: AUTO Settings › "เก็บของ" has one button per kind ([data-lk] in #au-lootfilter: craft, use, valuable, ...,
+// normal, magic, rare, epic); a kind switched off is not walked to by AUTO, and with Premium it does not go into the bag by itself either.
+// A click goes through the game's own handler: it saves the setting (<slot>.pref.autoCfg) and sends {type:'lootFilter'} to the server.
+// Normal / Magic: worth ~100 G at the NPC, little on salvage, and they fill the bag (16 Dec: the player asked to stop picking them up).
+const LOOT_OFF = ['normal', 'magic'];
+const LOOT_READ_JS = `(() => { try { const k = Object.keys(localStorage).filter((x) => /\\.pref\\.autoCfg$/.test(x)); if (!k.length) return { saved: false };
+  return { saved: true, off: k.map((x) => { const c = JSON.parse(localStorage.getItem(x) || '{}'); return Array.isArray(c.lootOff) ? c.lootOff : []; }) }; } catch (e) { return null; } })()`;
+const LOOT_SET_JS = (kinds) => `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const was = win.style.display === 'block'; if (!was) open.click();
+  await wait(400);
+  const kinds = ${JSON.stringify(kinds)}; const changed = []; let seen = 0;
+  for (const k of kinds) { const b = document.querySelector('#au-lootfilter [data-lk="' + k + '"]'); if (!b) continue; seen++;
+    if (b.classList.contains('on')) { b.click(); changed.push(k); await wait(80); } }
+  if (!was) win.style.display = 'none';
+  return { ok: seen > 0, changed, why: seen ? '' : 'no loot buttons' }; })()`;
+HUB.lootNeedsOff = (read) => !!(read && read.saved !== undefined && (!read.saved || read.off.some((o) => LOOT_OFF.some((k) => !o.includes(k)))));
+HUB.lootTick = async function lootTick() {
+  const s = HUB.store.data.settings; if (s.lootGearOff === false) return;
+  const now = Date.now();
+  for (const [id, g] of HUB.openGames()) {
+    if (!g.inGame || g.demo || g.status !== 'online' || !g.win || g.win.isDestroyed()) continue;
+    if (g.lootSetAt && now - g.lootSetAt < 30 * 60000) continue; // at most every 30 min (the window opens for a moment)
+    if (g.win.isFocused()) continue; // the player is at the game: not under their hands
+    const read = await HUB.pageRun(g, LOOT_READ_JS, 'LOOT_READ_JS'); // eslint-disable-line no-await-in-loop
+    if (!HUB.lootNeedsOff(read)) continue;
+    g.lootSetAt = now;
+    let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF), true); } catch (e) { r = { ok: false, why: e.message }; } // eslint-disable-line no-await-in-loop
+    if (r && r.ok && r.changed.length) {
+      HUB.log.info(`acc ${id}: AUTO loot filter: stopped picking up ${r.changed.join(' + ')} gear`);
+      g.data.log('other', `🎒 ตั้ง AUTO ไม่เก็บอุปกรณ์ ${r.changed.map((k) => (k === 'normal' ? 'Normal' : 'Magic')).join(' / ')} แล้ว (เหลือที่ไว้เก็บวัตถุดิบ)`);
+    } else if (!r || !r.ok) HUB.log.info(`acc ${id}: AUTO loot filter: could not set (${(r && r.why) || '?'})`);
+  }
+};

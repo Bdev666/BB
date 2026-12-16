@@ -1266,7 +1266,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'autoJunk', 'autoSalvage', 'autoList', 'autoUpdateAway']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'autoUpdateAway']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
@@ -1674,6 +1674,7 @@ app.whenReady().then(() => {
     ['farm: ledger, stuck AUTO, town / death notes', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],
     ['bag: junk / salvage / market where it stands', HUB.bagTick, 60000, 75000],
+    ['loot: AUTO never picks up Normal / Magic gear', HUB.lootTick, 5 * 60000, 90000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['remember the open accounts (reopened after a PC restart)', () => { const ids = HUB.openGames().filter(([, g]) => !g.demo).map(([id]) => id); if (JSON.stringify(ids) !== JSON.stringify(HUB.store.data.openAtExit || [])) { HUB.store.data.openAtExit = ids; HUB.store.save(); } }, 60000, 60000],
     ['update while nobody is at the PC', HUB.awayUpdateTick, 5 * 60000, 10 * 60000],

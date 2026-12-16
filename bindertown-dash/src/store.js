@@ -21,7 +21,8 @@ const DEFAULTS = {
     guardLockCap: 30,
     guardDigest: true,       // the morning summary: where each account's gear goes (lock / market / salvage)
     guardDigestHour: 8,
-    bagAuto: true, bagAt: 60, // bag at bagAt %: cleared where the character stands (nothing walks to a bank / shop any more)
+    bagAuto: true, bagAt: 60, lootGearOff: true, // lootGearOff: the game's AUTO loot filter never picks up Normal / Magic gear
+    // bag at bagAt %: cleared where the character stands (nothing walks to a bank / shop any more)
     autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)
     autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
     autoList: true, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
