@@ -1,6 +1,7 @@
-// In-app updates from GitHub Releases (Bdev666/BB). Checks on start and every
-// 30 minutes, asks before downloading, then installs and restarts by itself with
-// the accounts that were open opened again.
+// In-app updates from GitHub Releases (Bdev666/BB). Checks on start and every 30 minutes and only SHOWS that a new version is out
+// (the ⬆ button). Nothing downloads or installs by itself (the player, 17 Dec: "no automatic updates, just let me jump versions"):
+// one click downloads the NEWEST release straight over whatever is installed (1.9.0 -> 2.0.1 in one go) and restarts with the
+// accounts that were open opened again.
 const { app } = require('electron');
 
 let autoUpdater = null;
@@ -73,7 +74,7 @@ function init(opts) {
   onAvailable = opts.onAvailable || onAvailable;
   if (!autoUpdater) return;
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = false; // closing the app installs nothing
   autoUpdater.on('update-available', (info) => {
     // the one already downloaded is still the newest: install it if the player asked, else keep waiting
     if (readyVersion && state.status === 'ready' && !newer(info.version, readyVersion)) { set({ checkedAt: Date.now() }); if (wantInstall) install(); return; }
@@ -81,8 +82,8 @@ function init(opts) {
     set({ status: 'available', version: info.version, notes: notesText(info), checkedAt: Date.now() });
     // the card once per version (it used to open the Dashboard on top of the game every 30 minutes for the same version)
     if (fresh) { state.shownVersion = info.version; askToDownload(); }
-    // fetch it in the background (no restart): the card then only asks "install now?"
-    if (!manualOnly) download();
+    // a click already waiting (the player pressed update): go on to the newest
+    if (wantInstall && !manualOnly) download();
   });
   autoUpdater.on('update-not-available', () => { if (state.status === 'ready') { if (wantInstall) install(); return; } set({ status: 'latest', checkedAt: Date.now() }); });
   autoUpdater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));

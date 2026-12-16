@@ -3,7 +3,7 @@ async function openBots() {
   const body = el('div', { class: 'bots' });
   // 👁 the watcher + talking to the program: built once (the 5-second refresh redraws only the timeline, never what is being typed)
   const feed = el('div', { class: 'bot-feed' }); const screens = el('div', { class: 'bot-screens' }); const wStat = el('span', { class: 'hint' }); const wSws = el('div', { class: 'bot-sws' });
-  const ask = el('input', { type: 'text', placeholder: 'ถามหรือสั่งโปรแกรม เช่น: ราคา แหวน · ของที่ลงขาย · เงิน · สถานะ · จัดกระเป๋า 1', class: 'bot-ask' });
+  const ask = el('input', { type: 'text', placeholder: 'สั่งได้ทุกอย่าง เช่น: ย่อยแหวนเหล็กทุกตัว · เก็บ แหวนผู้คุม · ทุกตัวเกิดใหม่ · จัดกระเป๋าจอ 1 · ราคา แหวน · ช่วย', class: 'bot-ask' });
   const send = async (text) => { const t = String(text || '').trim(); if (!t) return; ask.value = ''; ask.disabled = true; try { await dash.invoke('bot-ask', t); } finally { ask.disabled = false; ask.focus(); } draw(); };
   ask.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(ask.value); });
   const quick = [['👁 จอทุกตัว', 'เฝ้าจอ'], ['💰 ราคาของในกระเป๋า', 'ของในกระเป๋าจะไปไหน'], ['🏷 ของที่ลงขาย', 'ของที่ลงขาย'], ['📊 สถานะ', '/status'], ['💵 เงิน', 'เงิน'], ['🛡 ตัวละคร', '/keeper'], ['🔎 ตรวจโปรแกรม', '/review']];

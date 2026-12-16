@@ -2,13 +2,14 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: https://wiki.bindertowngame.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob: https://wiki.bindertowngame.com">
   <title>BinderDash</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <nav class="rail" aria-label="เมนู">
     <img src="../assets/logo-64.png" alt="BinderDash" class="rail-logo" title="BinderDash">
+    <button id="screens-btn" class="ri" title="จอเกมในโปรแกรม: ดูและเล่นได้พร้อมกัน 3 จอ ไม่ต้องเปิดหน้าต่างแยก"><span>📺</span><small>จอเกม</small></button>
     <button id="bots-btn" class="ri" title="ผู้ช่วย: ผู้เฝ้าจอ · คุยกับโปรแกรม · บอทตลาด · ผู้คุมตัวละคร · ผู้ตรวจโปรแกรม"><span>🤖</span><small>ผู้ช่วย</small></button>
     <button id="mkt-btn" class="ri" title="ติดตามราคาตลาดกลางแบบเรียลไทม์ · เช็คราคาไอเทมใดก็ได้"><span>📈</span><small>ตลาด</small></button>
     <button id="price-btn" class="ri" title="เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง"><span>🔍</span><small>เช็คราคา</small></button>
@@ -44,6 +45,16 @@
   </div>
   <div id="events" class="events" hidden></div>
   <div id="banner" class="banner" hidden></div>
+
+  <section id="screens" class="screens" hidden>
+    <div class="scr-head">
+      <b>📺 จอเกม</b>
+      <div class="chips scr-pick" id="scr-pick"></div>
+      <small class="hint">คลิกในจอเพื่อเล่น · จอที่มีกรอบฟ้ารับคีย์บอร์ด · ได้พร้อมกัน 3 จอ</small>
+      <button id="scr-close" class="tiny">✕ กลับ</button>
+    </div>
+    <div class="scr-grid" id="scr-grid"></div>
+  </section>
 
 
   <div class="layout">
@@ -157,6 +168,7 @@
   <script src="market.js"></script>
   <script src="sleep.js"></script>
   <script src="bots.js"></script>
+  <script src="screens.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

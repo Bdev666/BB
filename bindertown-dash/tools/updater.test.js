@@ -24,11 +24,11 @@ const wait = (ms) => new Promise((r) => realTimeout(r, ms));
 (async () => {
   assert.strictEqual(u.newer('1.7.10', '1.7.9'), true); assert.strictEqual(u.newer('1.7.5', '1.7.5'), false); assert.strictEqual(u.newer('1.8.0', '1.7.99'), true);
   u.init({});
-  u.check(false); await wait(40); // 1.7.5 found and fetched in the background
-  assert.strictEqual(u.state().status, 'ready'); assert.strictEqual(u.state().version, '1.7.5'); assert.strictEqual(installed, null, 'never installs without the click');
-  latest = '1.7.7'; // two releases later the player clicks
+  u.check(false); await wait(40); // 1.7.5 found: only shown, nothing downloads by itself (17 Dec: no automatic updates)
+  assert.strictEqual(u.state().status, 'available'); assert.strictEqual(u.state().version, '1.7.5'); assert.deepStrictEqual(downloads, [], 'nothing fetched without the click'); assert.strictEqual(installed, null);
+  latest = '1.7.7'; // two releases later the player clicks: straight to the newest (versions in between skipped)
   u.updateNow(); await wait(1000); // install() restarts 0.8 s after the save
-  assert.strictEqual(installed, '1.7.7', 'the click installs the newest, not the old download'); assert.deepStrictEqual(downloads, ['1.7.5', '1.7.7']);
+  assert.strictEqual(installed, '1.7.7', 'the click installs the newest'); assert.deepStrictEqual(downloads, ['1.7.7'], 'one download: the newest only');
   console.log('updater tests passed');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

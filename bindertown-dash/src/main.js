@@ -317,6 +317,7 @@ function openGame(id, opts = {}) {
   // drops to its own background frame rate — the same thing it does in a hidden browser
   // tab. AUTO keeps going; timers stay unthrottled by the app's switches.
   const background = (on) => {
+    on = on && !HUB.rt(id).screenOn; // shown in the Dashboard's game screens: the game draws at its full rate
     win.webContents.executeJavaScript(`(() => {
       if (!window.__bdVis) {
         window.__bdVis = { h: false };
@@ -333,6 +334,7 @@ function openGame(id, opts = {}) {
   win.on('hide', () => background(true));
   win.on('minimize', () => background(true));
   if (startHidden) background(true);
+  HUB.rt(id).setBackground = (on) => background(on === undefined ? !win.isVisible() || win.isMinimized() : on);
 
   const wc = win.webContents;
   wc.setWindowOpenHandler(({ url }) => {
@@ -916,6 +918,8 @@ require('./features/auditor');
 require('./features/keeper');
 require('./features/listing-check');
 require('./features/watcher');
+require('./features/screens');
+require('./features/by-name');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1117,7 +1121,9 @@ function createDashboard() {
       toggleDashboard(); e.preventDefault();
     }
   });
-  HUB.dashboard.on('closed', () => { HUB.dashboard = null; });
+  HUB.dashboard.on('closed', () => { HUB.dashboard = null; HUB.screensWatch([]); });
+  // the game screens stop with the Dashboard out of sight (the page sends its list again when it is seen)
+  for (const ev of ['hide', 'minimize']) HUB.dashboard.on(ev, () => HUB.screensWatch([]));
 }
 function toggleDashboard() {
   if (HUB.dashboard && !HUB.dashboard.isDestroyed() && HUB.dashboard.isVisible() && HUB.dashboard.isFocused()) HUB.dashboard.close();
@@ -1216,6 +1222,8 @@ function registerIpc() {
     return { warnFreeLimit: nonPremiumWarning };
   });
   handle('show', (id) => showGame(id));
+  handle('screens', (ids) => HUB.screensWatch(ids));
+  handle('screen-input', (id, ev) => HUB.screenInput(id, ev));
   handle('reload', (id) => { const g = HUB.rt(id); if (g.win && !g.win.isDestroyed()) g.win.webContents.reload(); });
   handle('toggle-all', () => toggleAllGames());
   // the Dashboard's sleep view: hide the game windows that are showing (they keep playing; a hidden window
@@ -1274,7 +1282,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'autoUpdateAway', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
@@ -1638,28 +1646,13 @@ app.whenReady().then(() => {
   toOpen.forEach((id, i) => setTimeout(() => openGame(id, { hidden: !!reopen || wasOpen.length > 0 }), i * 2000)); // staggered: smoother start
   updater.init({
     onChange: () => HUB.pushState(),
-    onAvailable: () => { createDashboard(); HUB.pushState(); }, // the dashboard shows its update card
+    onAvailable: () => HUB.pushState(), // only the ⬆ button on the rail: nothing opens or installs by itself
     beforeInstall: () => {
       HUB.store.data.reopenAfterUpdate = HUB.openGames().map(([id]) => id);
       HUB.store.save();
       quitting = true;
     },
   });
-  // ---------- an update waiting while nobody is at the PC: install it (the player's choice, 5 Dec: 7 days unattended) ----------
-  // A log (5 Dec): the PC ran 1.7.2 for a day while 1.7.4 sat downloaded. Installs only with the PC idle 20+ minutes (no mouse /
-  // keyboard), no account in a Raid / clearing its bag / on a bounty trip, and at most once in 6 hours; the open accounts come back by themselves.
-  HUB.awayUpdateTick = function awayUpdateTick() {
-    const s = HUB.store.data.settings; if (s.autoUpdateAway === false) return;
-    const st = updater.state(); if (st.status !== 'ready' || st.manualOnly) return;
-    let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch { return; }
-    if (idle < 20 * 60) return;
-    const busy = HUB.openGames().find(([, g]) => HUB.driverOf(g) || g.bagBusy || g.travelling || g.status === 'reconnecting');
-    if (busy) return;
-    if (HUB.awayUpdateAt && Date.now() - HUB.awayUpdateAt < 6 * 3600000) return;
-    HUB.awayUpdateAt = Date.now();
-    HUB.log.info(`update: ${st.version} ready and the PC idle ${Math.round(idle / 60)} min -> installing (the open accounts reopen after)`);
-    updater.updateNow();
-  };
   // ---------- everything that runs on a timer, in one place, most frequent first ----------
   // [what, function, every ms, first run after ms]. Each run is guarded: one failing never stops the others.
   const SCHEDULE = [
@@ -1684,7 +1677,6 @@ app.whenReady().then(() => {
     ['market: collect sale Gold, take down undercut listings', HUB.marketUpkeepTick, 10 * 60000, 120000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['remember the open accounts (reopened after a PC restart)', () => { const ids = HUB.openGames().filter(([, g]) => !g.demo).map(([id]) => id); if (JSON.stringify(ids) !== JSON.stringify(HUB.store.data.openAtExit || [])) { HUB.store.data.openAtExit = ids; HUB.store.save(); } }, 60000, 60000],
-    ['update while nobody is at the PC', HUB.awayUpdateTick, 5 * 60000, 10 * 60000],
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],
     ['health line per account', healthTick, 30 * 60000, 5 * 60000],
     ['guard: what would be locked / salvaged', () => HUB.guardTick(), 30 * 60000, 3 * 60000],

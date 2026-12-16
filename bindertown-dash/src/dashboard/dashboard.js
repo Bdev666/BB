@@ -79,7 +79,7 @@ function accountCard(a) {
   return el('div', {
     class: 'acc' + (a.id === selected ? ' sel' : '') + (a.alerts.length ? ' alert' : ''),
     'data-id': a.id,
-    title: 'คลิก = ดูบัญชีนี้ · ดับเบิลคลิก = ไปที่เกม · Ctrl+1–9 เลือกบัญชี',
+    title: 'คลิก = ดูบัญชีนี้ · ดับเบิลคลิก = ดูจอเกมในโปรแกรม · Ctrl+1–9 เลือกบัญชี',
   },
   el('div', { class: 'acc-top' }, el('span', { class: 'dot ' + a.status }), name),
   moneyLine(a, s, open),
@@ -127,9 +127,8 @@ function profileButtons(a) {
     } }, 'เปิดเกม'));
   } else {
     b.push(el('button', { title: 'โหลดหน้าเกมใหม่ (เหมือน Ctrl+R) ตอนเกมค้าง', onclick: () => dash.invoke('reload', a.id) }, '⟳ รีเฟรช'));
-    b.push(a.hidden
-      ? el('button', { title: 'ไปที่หน้าต่างเกมของบัญชีนี้', onclick: () => dash.invoke('show', a.id) }, '⧉ ไปที่เกม')
-      : el('button', { title: 'ซ่อนแล้วเกมยังเล่นต่อ เรียกกลับได้ที่นี่ หรือที่ไอคอน BinderDash มุมขวาล่าง', onclick: () => dash.invoke('hide', a.id) }, '◌ ซ่อนเกม'));
+    b.push(el('button', { class: 'primary', title: 'ดูและเล่นเกมของบัญชีนี้ในโปรแกรม ไม่ต้องเปิดหน้าต่างแยก', onclick: () => openScreens([a.id]) }, '📺 ดูจอ'));
+    if (!a.hidden) b.push(el('button', { title: 'ซ่อนหน้าต่างแยก (เกมยังเล่นต่อ ดูได้ที่ 📺 จอเกม)', onclick: () => dash.invoke('hide', a.id) }, '◌ ซ่อนหน้าต่าง'));
     b.push(el('button', { class: 'danger', title: 'ตัวละครออกจากเกม Auto Play หยุด (บัญชียังอยู่ในรายการ)', onclick: () => {
       if (confirm(`ปิดเกมของ ${a.name}? ตัวละครจะออกจากเกม`)) dash.invoke('close', a.id);
     } }, '✕ ปิดเกม'));
@@ -851,12 +850,13 @@ function showBanner(text) {
   showBanner.t = setTimeout(() => { b.hidden = true; }, 10000);
 }
 
-$('#update-btn').addEventListener('click', () => { updSkip = ''; renderUpdate((state && state.update) || {}); });
+$('#update-btn').addEventListener('click', () => { updOpen = true; renderUpdate((state && state.update) || {}); });
 // ---------- update card ----------
-let updSkip = (() => { try { return localStorage.getItem('upd-skip') || ''; } catch { return ''; } })();
+let updOpen = false; // the update card: only when the player opens it
 function renderUpdate(u) {
   const box = $('#upd');
-  const show = (u.status === 'available' || u.status === 'downloading' || u.status === 'ready' || u.status === 'installing') && updSkip !== u.version; // 'later' hides it for that version (it still installs when the app closes)
+  // shown only when the player opens it (the ⬆ button on the rail): no update pops up, downloads or installs by itself
+  const show = updOpen && (u.status === 'available' || u.status === 'downloading' || u.status === 'ready' || u.status === 'installing');
   box.hidden = !show;
   if (!show) return;
   $('#upd-cur').textContent = 'v' + (u.current || '');
@@ -866,14 +866,14 @@ function renderUpdate(u) {
   const busy = u.status === 'downloading' || u.status === 'installing';
   $('#upd-bar').hidden = !busy;
   $('#upd-fill').style.width = (u.status === 'ready' || u.status === 'installing' ? 100 : u.percent || 0) + '%';
-  $('#upd-status').textContent = u.status === 'downloading' ? `กำลังดาวน์โหลด ${u.percent || 0}%…` : u.status === 'ready' ? 'ดาวน์โหลดเสร็จแล้ว · กดติดตั้ง: เช็คอีกครั้งว่ามีเวอร์ชันใหม่กว่าไหม ถ้ามีจะโหลดตัวล่าสุดแทนแล้วติดตั้งทีเดียว (โปรแกรมเปิดใหม่ เกมทุกตัวเปิดกลับเองในราว 1 นาที) · ปล่อยไว้ก็ติดตั้งตอนปิดโปรแกรม' : 'อัปเดตแล้วโปรแกรมจะติดตั้งและเปิดใหม่เองในราว 1 นาที · บัญชีที่เปิดอยู่จะเปิดกลับให้';
+  $('#upd-status').textContent = u.status === 'downloading' ? `กำลังดาวน์โหลด ${u.percent || 0}%…` : u.status === 'ready' ? 'ดาวน์โหลดเสร็จแล้ว · กดติดตั้ง: เช็คอีกครั้งว่ามีเวอร์ชันใหม่กว่าไหม ถ้ามีจะโหลดตัวล่าสุดแทนแล้วติดตั้งทีเดียว (โปรแกรมเปิดใหม่ เกมทุกตัวเปิดกลับเองในราว 1 นาที) · ปิด "ภายหลัง" ไว้ก็ได้ ไม่ติดตั้งเอง' : 'กดแล้วโหลดเวอร์ชันล่าสุดทีเดียว (ข้ามเวอร์ชันได้ ไม่ต้องไล่ทีละตัว) ติดตั้งแล้วเปิดใหม่ในราว 1 นาที · บัญชีที่เปิดอยู่จะเปิดกลับให้';
   // clickable while downloading too: the click means "install as soon as the newest one is in" (the program looks once more first)
   $('#upd-go').disabled = u.status === 'installing'; $('#upd-later').disabled = u.status === 'installing';
   $('#upd-go').textContent = u.status === 'ready' ? '🔄 ติดตั้งเวอร์ชันล่าสุดเลย' : u.status === 'downloading' ? '⏩ ติดตั้งทันทีที่โหลดเสร็จ' : u.status === 'installing' ? 'กำลังติดตั้ง…' : 'อัปเดตเป็นเวอร์ชันล่าสุด';
   if (u.manualOnly) { $('#upd-status').textContent = 'macOS: กดแล้วจะเปิดหน้าดาวน์โหลด · โหลดไฟล์ .dmg ใหม่ ปิดโปรแกรม แล้วลาก BinderDash ทับของเดิมในโฟลเดอร์ Applications'; $('#upd-go').textContent = 'ดาวน์โหลด .dmg ใหม่'; }
 }
 $('#upd-go').addEventListener('click', () => dash.invoke('update-now'));
-$('#upd-later').addEventListener('click', () => { const v = state && state.update && state.update.version; updSkip = v || ''; try { localStorage.setItem('upd-skip', updSkip); } catch { /* */ } $('#upd').hidden = true; });
+$('#upd-later').addEventListener('click', () => { updOpen = false; $('#upd').hidden = true; });
 $('#upd-notes-link').addEventListener('click', () => dash.invoke('open-release'));
 // send chat from the Dashboard
 function syncChatTo() { $('#chat-to').hidden = $('#chat-ch').value !== 'whisper'; }
@@ -890,7 +890,7 @@ syncChatTo();
 $('#accounts').addEventListener('dblclick', (e) => {
   const card = e.target.closest('.acc');
   if (!card || e.target.closest('.acc-name')) return;
-  dash.invoke('show', Number(card.dataset.id));
+  openScreens([Number(card.dataset.id)]);
 });
 // Ctrl+1..9: pick an account
 addEventListener('keydown', (e) => {
@@ -948,7 +948,8 @@ for (const sec of document.querySelectorAll('[data-fold]')) {
 $('#toggle-all').addEventListener('click', () => dash.invoke('toggle-all'));
 $('#toggle-settings').addEventListener('click', () => dash.invoke('open-settings'));
 
-dash.onState((s) => { state = s; render(); if (sleepOn) renderSleep(); });
+dash.onState((s) => { state = s; render(); if (sleepOn) renderSleep(); if (scrOn) renderScreens(); });
+initScreens();
 dash.invoke('state').then((s) => { state = s; render(); refreshDetail(); });
 setInterval(() => {
   if (typeof sleepOn !== 'undefined' && sleepOn) return;

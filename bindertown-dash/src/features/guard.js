@@ -49,6 +49,8 @@ HUB.guardRules = function guardRules(g, id) {
   if (/\*/.test(core)) lockWhy.push('Masterwork');
   if (/%/.test(core)) lockWhy.push('มี Pact');
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
+  // the player said to keep this one by name ("เก็บ ..."): never sold, salvaged or listed
+  if (HUB.isKept && HUB.isKept(id)) return { action: 'wait', why: ['คุณสั่งเก็บไว้ (รายการเก็บ)'], tier, price: v.last || v.low || null };
   const listMin = s.listMin ?? 100000;
   // listed once already and back in the bag = it did not sell: salvaged, never put on the market again
   if (HUB.listedOnce && HUB.listedOnce(id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };

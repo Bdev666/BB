@@ -475,3 +475,25 @@ body.sleeping-view .stage, body.sleeping-view .rail { visibility: hidden; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- 📺 game screens inside the Dashboard ---------- */
+body.screens-view .layout { display: none; }
+.ri.on { background: var(--surface2); border-color: var(--accent); color: var(--accent); }
+.ri.on span { filter: none; }
+.screens { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; }
+.scr-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scr-head b { font-size: 15px; }
+.scr-head .hint { margin: 0 0 0 auto; }
+.scr-grid { flex: 1; min-height: 0; display: grid; gap: 10px; }
+.scr-grid.n1 { grid-template-columns: 1fr; }
+.scr-grid.n2 { grid-template-columns: 1fr 1fr; }
+.scr-grid.n3 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.scr-grid.n3 .scr-tile:first-child { grid-row: span 2; }
+.scr-tile { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.scr-tile.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.scr-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scr-bar .scr-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12.5px; }
+.scr-view { position: relative; flex: 1; min-height: 0; background: #000; cursor: crosshair; user-select: none; }
+.scr-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.scr-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 13px; }
+.scr-empty { margin: auto; }

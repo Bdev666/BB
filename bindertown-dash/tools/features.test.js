@@ -23,6 +23,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'auditor'));
 require(path.join(__dirname, '..', 'src', 'features', 'keeper'));
 require(path.join(__dirname, '..', 'src', 'features', 'listing-check'));
 require(path.join(__dirname, '..', 'src', 'features', 'watcher'));
+require(path.join(__dirname, '..', 'src', 'features', 'by-name'));
 require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -490,6 +491,12 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('หยุด knightx'), ['/auto off 2']);
   assert.deepStrictEqual(c('ย่อยของทุกจอ'), ['/salvage all']);
   assert.deepStrictEqual(c('ย่อยของ'), ['/salvage all']);
+  // by the item's name (17 Dec): salvage / keep what the player names, on every character or the ones named
+  assert.deepStrictEqual(c('ย่อยแหวนเหล็กทุกตัว'), ['/scrap all | แหวนเหล็ก']);
+  assert.deepStrictEqual(c('ย่อย ring_t3 จอ 2'), ['/scrap 2 | ring_t3']);
+  assert.deepStrictEqual(c('ย่อยของแหวนเหล็ก knightx'), ['/scrap 2 | แหวนเหล็ก']);
+  assert.deepStrictEqual(c('เก็บ แหวนผู้คุม'), ['/keep add แหวนผู้คุม']); assert.deepStrictEqual(c('ห้ามขายรองเท้าผู้คุมหุบเขา'), ['/keep add รองเท้าผู้คุมหุบเขา']);
+  assert.deepStrictEqual(c('เลิกเก็บ แหวนผู้คุม'), ['/keep del แหวนผู้คุม']); assert.deepStrictEqual(c('รายการเก็บ'), ['/keep']);
   assert.deepStrictEqual(c('เฝ้าจอ'), ['/eyes']); assert.deepStrictEqual(c('ตัวละครเป็นไง'), ['/eyes']); assert.ok(/shot/.test(String(c('ดูจอ 1'))), 'ดูจอ stays the screenshot');
   assert.deepStrictEqual(c('ภาพจอ 2'), ['/shot 2']);
   assert.deepStrictEqual(c('ขอดูจอทุกจอ'), ['/shot 1', '/shot 2', '/shot 3']);
@@ -885,6 +892,23 @@ t('16 Dec live: a Normal boot "sold" once at 500M is worth its cheapest listing;
     HUB.auditReviewTick();
     assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [11], 'only the listing BinderDash made comes down; the player\'s own is only reported');
     assert.ok(HUB.auditToday().findings.some((f) => /โปรแกรมลงไว้เอง/.test(f.text)) && HUB.auditToday().findings.some((f) => /ไม่แตะ/.test(f.text)));
+  } finally { Object.assign(HUB, keep); }
+});
+t('by name: salvage only what was named and is plain, never locked / marked / kept; the keep list stops sale and salvage', async () => {
+  const keep = { store: HUB.store, games: HUB.games, gameCommand: HUB.gameCommand, sleep: HUB.sleep, driverOf: HUB.driverOf, guardDoneToday: HUB.guardDoneToday, log: HUB.log };
+  const inv = new Map([['ring_t3#a', 1], ['ring_t3|rare#b', 1], ['ring_t3^ins_x#c', 1], ['ring_t3#d', 1], ['boots_t3#e', 1], ['drop_slime_gel', 5]]);
+  const g = { inGame: true, demo: false, status: 'online', adapter: { inv, locks: new Set(['ring_t3#d']) }, data: { stats: {} } };
+  const sent = [];
+  Object.assign(HUB, { store: { data: { settings: {} }, save() {} }, games: new Map([[1, g]]), gameCommand: async (i, c, a) => { sent.push(a.itemIds); for (const x of a.itemIds) inv.delete(x); return { ok: true }; }, sleep: async () => {}, driverOf: () => null, guardDoneToday: () => ({ salvaged: [] }), log: { ...HUB.log, info() {} } });
+  try {
+    const f = HUB.findByName(g, 'แหวนเหล็ก');
+    assert.deepStrictEqual(f.ok.map((x) => x.id).sort(), ['ring_t3#a', 'ring_t3|rare#b']);
+    assert.deepStrictEqual(f.no.map((x) => x.id).sort(), ['ring_t3#d', 'ring_t3^ins_x#c'], 'locked and Inscription: never');
+    HUB.keepAdd('ring_t3|rare'); assert.ok(HUB.isKept('ring_t3|rare#b')); assert.ok(!HUB.isKept('ring_t3#a'));
+    const r = await HUB.salvageByName(1, 'แหวนเหล็ก'); assert.strictEqual(r.done, 1); assert.deepStrictEqual(sent, [['ring_t3#a']]);
+    assert.ok(inv.has('boots_t3#e'), 'other names untouched');
+    HUB.keepAdd('slime'); assert.deepStrictEqual(HUB.junkStacks(g), [], 'a kept drop is not sold');
+    assert.ok(HUB.keepDel('slime')); assert.strictEqual(HUB.junkStacks(g).length, 1);
   } finally { Object.assign(HUB, keep); }
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

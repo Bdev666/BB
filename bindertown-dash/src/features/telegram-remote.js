@@ -38,7 +38,6 @@ const SWITCH = {
   ผู้คุมเกิด: ['keeperRespawn', 'ผู้คุม: กดเกิดเมื่อตายค้าง'], ผู้คุมรีเซ็ต: ['keeperKick', 'ผู้คุม: รีเซ็ต AUTO เมื่อฟาร์มช้า'],
   ผู้คุมแจ้ง: ['keeperTell', 'ผู้คุม: แจ้งเตือน'], ตรวจย้อน: ['auditReview', 'ผู้ตรวจ: ตรวจย้อนทุก 10 นาที'],
   จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'ย่อยอุปกรณ์ที่ขายไม่ได้'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ที่ขายออกจริง'],
-  อัปเดต: ['autoUpdateAway', 'ติดตั้งอัปเดตเองตอนไม่อยู่จอ'],
   ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
   เปิดต่อ: ['autoResume', 'เปิด AUTO ให้เองหลังเกิด/ต่อใหม่'], วนตาย: ['deathLoopGuard', 'กันตายวนซ้ำ'], รับค่าหัว: ['bountyAutoClaim', 'รับรางวัลค่าหัวที่ทำเสร็จเอง'],
   ตีเฉพาะเป้า: ['bountyOnlyTarget', 'ทำค่าหัวแล้วตีเฉพาะมอนเป้าหมาย'], ซื้อยา: ['autoBuy', 'ซื้อยาเองตอนใกล้หมด'],
@@ -145,6 +144,7 @@ const NATURAL_HELP = [
   'ตีมอนทุกจอ · ตั้งตีมอนจอ 2 · หยุดจอ 1 · พักจอทุกจอ',
   'ภาพจอ 1 · สถานะ · สถานะจอ 2 · รายได้ · ปัญหา · กระเป๋า',
   'ย่อยของทุกจอ (ถามยืนยันก่อน) · ฝากของจอ 1 · รับของทุกจอ',
+  'ตามชื่อของ: ย่อย แหวนเหล็ก ทุกตัว · เก็บ แหวนผู้คุม (ไม่ขาย/ไม่ย่อย) · เลิกเก็บ ... · รายการเก็บ',
   'เกิดใหม่ทุกจอ · ไปบอสโลก · บอส · ค่าหัวทุกจอ · ปิดค่าหัว',
   'แมพจอ 1 · ไปแมพ 2 จอ 1 · ตีบวกจอ 1 · ซื้อยา',
   'ซ่อนจอ · แสดงจอ · รีโหลดจอ 2 · เปิดเกมทุกจอ · ปิดเกมจอ 3',
@@ -163,13 +163,25 @@ function accountsIn(t) {
   return [...nums].sort((x, y) => x - y).join(' ');
 }
 const numsOut = (t) => (t.replace(/(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\s*\d+(?:[\s,และ]+\d+)*/gi, ' ').match(/\d+(?:\.\d+)?/g) || []);
+// the item name left in a message once the command word, the accounts and the filler are taken out ('' = none)
+function itemWords(t) {
+  let q = ` ${t} `.replace(/(?:ทุก|ทั้ง)\s*(?:จอ|ตัว|ไอดี|บัญชี)|ทั้งหมด|ทุกคน|\ball\b/gi, ' ').replace(/(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\s*\d+(?:[\s,และ]+\d+)*/gi, ' ');
+  for (const a of HUB.store.data.accounts) { const n = String((HUB.rt(a.id).data.stats || {}).name || ''); if (n.length >= 3) q = q.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' '); }
+  q = q.replace(/\s(ของ|ให้หน่อย|หน่อย|ที|ด้วย|ให้|ไว้|นะ|ครับ|ค่ะ|คับ|จ้า|ที่มี|ใน|กระเป๋า|ทุกชิ้น|ชิ้น)(?=\s)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^ของ(?=\S)/, '');
+  return q.length >= 2 ? q : '';
+}
 // a message -> one or more "/" commands, or a reply of its own
 function naturalToCommands(text) {
   const t = text.trim(); const acc = accountsIn(t); const off = /((?<!เ)ปิด|หยุด|เลิก|off|ไม่ต้อง)/i.test(t);
   const each = (cmd, def = '1') => pickAccounts(acc || def).map((id) => `${cmd} ${pickNo(id)}`);
   if (/^(ช่วย|help|เมนู|menu|คำสั่ง|สั่งอะไรได้|ทำอะไรได้|start|เริ่มต้น|สวัสดี|hi|hello)/i.test(t)) return { help: true };
   if (/^(เช็ค|เช็ก|ตรวจ)ราคา/.test(t)) return [`/price ${t.replace(/^(เช็ค|เช็ก|ตรวจ)ราคา\s*/, '')}`.trim()];
-  if (/ย่อย/.test(t)) return [`/salvage ${acc || 'all'}`];
+  // by the item's name: "เก็บ แหวนผู้คุม" (never sold / salvaged / listed), "เลิกเก็บ ...", "ย่อย แหวนเหล็ก ทุกตัว"
+  const named = (re) => itemWords(t.replace(re, ' '));
+  if (/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/.test(t)) { const q = named(/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/); return [q ? `/keep del ${q}` : '/keep']; }
+  if (/^(รายการเก็บ|ของที่เก็บ|เก็บอะไรไว้|ของที่สั่งเก็บ)/.test(t)) return ['/keep'];
+  if (/^(เก็บ|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/.test(t)) { const q = named(/^(เก็บ(ไว้)?|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/); return [q ? `/keep add ${q}` : '/keep']; }
+  if (/ย่อย/.test(t)) { const q = named(/ย่อย/); return q ? [`/scrap ${acc || 'all'} | ${q}`] : [`/salvage ${acc || 'all'}`]; }
   if (/รีสตาร์ท|restart|เปิดโปรแกรมใหม่/i.test(t)) return ['/restart'];
   if (/บอส/.test(t)) return ['/bosses'];
   if (/ค่าหัว|bounty/i.test(t)) return [`/bounty ${off ? 'off' : 'on'} ${acc || 'all'}`];
@@ -233,7 +245,7 @@ async function naturalCommand(text) {
   const out = [];
   for (const c of r) {
     const res = await remoteCommand(c); // eslint-disable-line no-await-in-loop
-    if (/^\/(salvage|restart|recall)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
+    if (/^\/(salvage|scrap|restart|recall)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
     if (res) out.push(res);
   }
   return out.join('\n\n');
@@ -481,6 +493,32 @@ async function remoteCommand(text) {
       if (!out.length) return 'ไม่มีบัญชีที่เลือก';
       if (!go) return `${out.join('\n')}\n${total ? `ย่อยเฉพาะของ Normal/Magic Tier ต่ำที่ไม่มีราคาตลาด (ของล็อก/มีราคาไม่โดน) · พิมพ์ "ยืนยัน" เพื่อย่อย (หรือ /salvage ${target || 'all'} yes)` : 'ไม่มีของที่ควรย่อย'}`;
       return out.join('\n');
+    }
+    case '/scrap': {
+      // salvage by name: "/scrap 1 2 | แหวนเหล็ก" shows what it would take, "... yes" does it. Locked / marked / kept pieces never.
+      const m = /^(.*?)\|\s*(.+?)(\s+yes)?$/i.exec(arg); if (!m) return 'ใช้: /scrap <จอ|all> | <ชื่อของ> เช่น /scrap all | แหวนเหล็ก';
+      const q = m[2].trim(); const go = !!m[3]; const out = []; let total = 0;
+      for (const id of pickAccounts(m[1].trim() || 'all')) {
+        const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
+        if (!HUB.playing(g) || !g.adapter || !g.adapter.inv) continue;
+        if (!go) {
+          const { ok, no } = HUB.findByName(g, q); total += ok.length;
+          if (ok.length || no.length) out.push(`🔨 ${name}: ย่อย ${ok.length} ชิ้น${ok.length ? ` (${ok.slice(0, 5).map((x) => x.label).join(', ')}${ok.length > 5 ? ' …' : ''})` : ''}${no.length ? `\n   ไม่แตะ ${no.length} ชิ้น: ${[...new Set(no.map((x) => x.why))].join(' · ')}` : ''}`);
+          continue;
+        }
+        const r = await HUB.salvageByName(id, q); // eslint-disable-line no-await-in-loop
+        out.push(r.ok ? `${r.done ? '✔' : '–'} ${name}: ย่อย "${q}" แล้ว ${r.done} ชิ้น` : `– ${name}: ${r.error}`);
+      }
+      if (!out.length) return `ไม่เจอ "${q}" ในกระเป๋าของบัญชีที่อยู่ในเกม`;
+      return go ? out.join('\n') : `${out.join('\n')}${total ? `\nพิมพ์ "ยืนยัน" ภายใน 2 นาทีเพื่อย่อย ${total} ชิ้น · "ยกเลิก" เพื่อไม่ทำ` : '\nไม่มีชิ้นที่ย่อยได้'}`;
+    }
+    case '/keep': {
+      // the keep list: names the program never sells, salvages or lists
+      const [sub, ...more] = arg.split(/\s+/); const q = more.join(' ').trim();
+      if (sub === 'add' && q) { HUB.keepAdd(q); return `📌 เก็บ "${q}" ไว้แล้ว: โปรแกรมจะไม่ขาย ไม่ย่อย ไม่ลงตลาดของที่ชื่อมีคำนี้\nรายการเก็บ: ${HUB.keepNames().join(' · ')}`; }
+      if (sub === 'del' && q) return HUB.keepDel(q) ? `เอา "${q}" ออกจากรายการเก็บแล้ว` : `ไม่มี "${q}" ในรายการเก็บ`;
+      const k = HUB.keepNames();
+      return k.length ? `📌 รายการเก็บ (${k.length}): ${k.join(' · ')}\nเพิ่ม: "เก็บ <ชื่อของ>" · เอาออก: "เลิกเก็บ <ชื่อของ>"` : 'ยังไม่มีรายการเก็บ · พิมพ์ "เก็บ <ชื่อของ>" เช่น "เก็บ แหวนผู้คุม"';
     }
     case '/price': {
       // the price checker: one piece read part by part (Inscription / Set / affixes) and priced from the market's own data
