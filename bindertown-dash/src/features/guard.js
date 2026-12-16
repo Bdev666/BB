@@ -3,8 +3,9 @@ const HUB = require('../core/hub');
 // ---------- the item guard: one verdict per gear piece, the same one the bag pipeline (bag.js) acts on ----------
 // Everything happens where the character stands: nothing walks to a bank, a shop or a smith (16 Dec: the bank only filled with worthless
 // gear and the trips pulled characters off their farm spot).
-//   🔒 lock     only what the player put work into: refined +7 or more, Soul Seal, a Binder Star row, Masterwork, a Pact, and what is on
-//               the market watch list. Locked = the game's own auto-sell and every sale / salvage here leave it alone.
+//   🔒 lock     only what the player put work into: refined +7 or more, Soul Seal, a Binder Star row, Masterwork, a Pact. Locked = the
+//               game's own auto-sell and every sale / salvage here leave it alone. (16 Dec: the market watch list is a price feed by base
+//               + grade, and "on the watch list" locked every piece of that base, any grade: every white boots_t12 for one watched Epic.)
 //   🏷 list     a real market sale (not just an ask) at listMin (100k) or more: the central market at that price (Premium)
 //   🔨 salvage  everything else: Gold + a chance of Essence (materials) per affix row, an Inscription goes into the Codex
 //   ⏳ wait     not asked on the market yet (Rare / Epic / marked / Tier 8+): asked first, then list or salvage
@@ -41,8 +42,6 @@ HUB.guardRules = function guardRules(g, id) {
   if (/\$/.test(core)) lockWhy.push('ใช้ Binder Star แล้ว');
   if (/\*/.test(core)) lockWhy.push('Masterwork');
   if (/%/.test(core)) lockWhy.push('มี Pact');
-  const watch = (HUB.mwList ? HUB.mwList() : []).some((w) => w.itemId === id || (w.itemId && HUB.baseOf(w.itemId) === base));
-  if (watch) lockWhy.push('อยู่ในรายการเฝ้าตลาด');
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
   const listMin = s.listMin ?? 100000;
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
@@ -102,9 +101,13 @@ async function guardAct(id, g, scan) {
   if (g.win && !g.win.isDestroyed() && g.win.isFocused()) { g.guardNote = 'ผู้เล่นอยู่หน้าเกม: ไม่ล็อก'; return null; }
   if (HUB.driverOf(g)) { g.guardNote = `รอ ${HUB.DRIVE_TH[HUB.driverOf(g)] || HUB.driverOf(g)}`; return null; }
   const today = HUB.guardDoneToday(id); const run = { locked: [], salvaged: [], unlocked: [] };
-  // 0) the guard's own locks that the rules no longer keep (a rule changed, the watch list dropped it): unlocked again
-  const mine = new Set(((HUB.account(id) || {}).guardLocked) || []);
-  for (const it of scan.unlockable.filter((x) => mine.has(uuidOf(x.id))).slice(0, 30)) {
+  // 0) locks the rules do not keep: the guard's own (a rule changed), and once per account every lock made before 16 Dec (the old rules
+  //    locked Tide / Inscription / Region Set / unpriced Epic / watched bases; those stayed locked and blocked every sale and salvage:
+  //    the player's call, 16 Dec, "the lock system is a mess"). Pieces the player invested in are never in this list.
+  const acct = HUB.account(id) || {}; const mine = new Set(acct.guardLocked || []);
+  const reset = !acct.guardReset1;
+  const toUnlock = scan.unlockable.filter((x) => reset || mine.has(uuidOf(x.id))).slice(0, reset ? 60 : 30);
+  for (const it of toUnlock) {
     if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: false })) { run.unlocked.push(it.label); rememberLock(id, it.id, false); } // eslint-disable-line no-await-in-loop
     await HUB.sleep(300); // eslint-disable-line no-await-in-loop
   }
@@ -116,7 +119,11 @@ async function guardAct(id, g, scan) {
     await HUB.sleep(300); // eslint-disable-line no-await-in-loop
   }
   const w = Number(g.data.stats.weightPct);
-  if (run.unlocked.length) HUB.log.info(`acc ${id}: guard unlocked ${run.unlocked.length} of its own old lock(s) [${run.unlocked.slice(0, 5).join(', ')}]`);
+  if (reset && run.unlocked.length === scan.unlockable.length) { acct.guardReset1 = true; HUB.store.save(); } // all done: from now on only its own
+  if (run.unlocked.length) {
+    HUB.log.info(`acc ${id}: guard unlocked ${run.unlocked.length} lock(s) the rules do not keep${reset ? ' (one-time clean-up of the old rules)' : ''} [${run.unlocked.slice(0, 5).join(', ')}]`);
+    if (reset) HUB.notify(id, 'guard', `🔓 ปลดล็อกอุปกรณ์ที่ล็อกไว้ตามกฎเก่า ${run.unlocked.length} ชิ้น (${run.unlocked.slice(0, 4).join(', ')}${run.unlocked.length > 4 ? ' …' : ''}) · ยังล็อกเฉพาะของที่ตีบวก +7 ขึ้นไป/ผนึก/Binder Star/Masterwork/Pact`);
+  }
   if (run.locked.length || run.salvaged.length || run.unlocked.length) {
     HUB.log.info(`acc ${id}: guard (${mode}) locked ${run.locked.length}${run.locked.length ? ' [' + run.locked.slice(0, 5).join(', ') + ']' : ''} · salvaged ${run.salvaged.length}${run.salvaged.length ? ' [' + run.salvaged.slice(0, 5).join(', ') + ']' : ''} · weight ${Number.isFinite(w) ? Math.round(w) + '%' : '?'}`);
     g.guardNote = `ล่าสุด: ล็อก ${run.locked.length}${run.unlocked.length ? ` · ปลดล็อก ${run.unlocked.length}` : ''}`;

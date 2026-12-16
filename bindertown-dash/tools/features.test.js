@@ -176,7 +176,7 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty };
   HUB.baseOf = (id) => String(id).replace(/^cash:/, '').split(/[|#+^*~@$&!%]/)[0];
   HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : /\|rare/.test(id) ? 'rare' : /\|magic|\|a:/.test(id) ? 'magic' : 'normal');
-  HUB.mwList = () => [{ itemId: 'ring_t6#w' }]; HUB.pretty = (x) => x;
+  HUB.mwList = () => [{ itemId: 'ring_t6|epic', base: 'ring_t6' }, { itemId: 'boots_t12|epic', base: 'boots_t12' }]; HUB.pretty = (x) => x;
   HUB.store = { data: { settings: {} } };
   const prices = new Map([
     ['boots_t10|epic#cheap', { price: 22275, basis: 'last', last: 22275, low: 30000 }], // an Epic that really sells for 22k
@@ -200,7 +200,7 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   assert.strictEqual(A('sword_t4+3#r3'), 'wait', 'a small refine is no reason to lock'); assert.strictEqual(A('boots_t12$&20!set_tinker^ins_fault_line+15|agi:8:14#inv'), 'lock', 'sealed + starred + refined');
   assert.strictEqual(A('ring_t8&5#s'), 'lock', 'Soul Seal'); assert.strictEqual(A('ring_t8$#st'), 'lock', 'Binder Star'); assert.strictEqual(A('ring_t8*#mw'), 'lock', 'Masterwork'); assert.strictEqual(A('ring_t8%#pa'), 'lock', 'Pact'); assert.strictEqual(A('ring_t8&0#s0'), 'wait', 'a seal at level 0 is nothing yet');
   assert.ok(HUB.guardRules(g, 'sword_t12+17#d').why.some((w) => /II/.test(w)), 'refine 17 is named II');
-  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('ring_t6#w'), 'lock', 'watch list');
+  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.notStrictEqual(A('ring_t6#w'), 'lock', 'a watched price is no reason to lock'); assert.strictEqual(A('boots_t12#white'), 'wait', 'a white piece of a watched Epic base is not locked (16 Dec bug)');
   assert.strictEqual(A('chipped_blade#new'), 'salvage', 'Normal, low Tier: no need to ask'); assert.strictEqual(A('staff_t3|a:1:2#m'), 'salvage', 'Magic Tier 3');
   HUB.store.data.settings = { autoList: false };
   assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'listing off: salvaged');
@@ -258,6 +258,23 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   const r = await HUB.bagRun(1, 'telegram');
   assert.ok(r.ok && r.salvaged === 1 && r.junk === 0, JSON.stringify(r)); assert.ok(inv.has('drop_x'));
   HUB.store.data.settings.bagAuto = false; g.bagNextAt = 0; inv.set('sword_t1#d', 1); await HUB.bagTick(); assert.ok(inv.has('sword_t1#d'), 'switched off');
+  Object.assign(HUB, keep);
+});
+// ---- 16 Dec: every lock of the old rules is undone once per account, then only the guard's own ----
+t('guard: once per account the old locks are undone (invested pieces stay), after that a hand lock is left alone', async () => {
+  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, openGames: HUB.openGames, sendInput: HUB.sendInput, sleep: HUB.sleep, driverOf: HUB.driverOf, tradableGear: HUB.tradableGear, account: HUB.account, log: HUB.log, notify: HUB.notify, isTidebound: HUB.isTidebound };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : /\|rare/.test(id) ? 'rare' : 'normal'); HUB.isTidebound = (x) => /_tide/.test(x);
+  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.driverOf = () => null; HUB.tradableGear = () => []; HUB.log = { info() {}, warn() {} };
+  const notes = []; HUB.notify = (i, k, t) => notes.push(t);
+  const acct = {}; HUB.account = () => acct;
+  const inv = new Map([['sword_t10_tide|rare#a', 1], ['robe_t6^ins_x|rare#b', 1], ['boots_t12!set_tinker~1|epic#c', 1], ['axe_t3#d', 1], ['robe_t10+9#e', 1], ['ring_t8&4#f', 1]]);
+  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new Set(inv.keys()) }, data: { stats: { name: 'A' }, itemPrices: new Map() } };
+  HUB.openGames = () => [[1, g]]; HUB.store = { data: { settings: { guardMode: 'lock' } }, save() {} };
+  HUB.sendInput = async (id, m) => { if (m.locked === false) g.adapter.locks.delete(m.itemId); else g.adapter.locks.add(m.itemId); return true; };
+  await HUB.guardRun(false, true);
+  assert.deepStrictEqual([...g.adapter.locks].sort(), ['ring_t8&4#f', 'robe_t10+9#e'], 'only the invested pieces stay locked');
+  assert.ok(acct.guardReset1 && notes.length === 1 && /4 ชิ้น/.test(notes[0]), notes.join('|'));
+  g.adapter.locks.add('axe_t3#d'); await HUB.guardRun(false, true); assert.ok(g.adapter.locks.has('axe_t3#d'), 'a lock the player makes later is left alone');
   Object.assign(HUB, keep);
 });
 // ---- unlocking: only the locked pieces the rules would not keep; a refined +8 stays locked ----
