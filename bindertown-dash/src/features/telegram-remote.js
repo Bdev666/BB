@@ -94,6 +94,7 @@ const HELP = [
   '',
   '/respawn all — เกิดใหม่บัญชีที่ตาย',
   '/salvage all — ย่อยของไร้ค่า (ดูก่อน แล้วยืนยัน)',
+  '/recall 1 — ถอนของทุกชิ้นที่วางขายในตลาดกลับเข้ากระเป๋า (ดูก่อน แล้วยืนยัน, Premium)',
   '/buy 1 — ซื้อยาร้าน NPC (ไม่ใส่เลข = ดูรายการ)',
   '/bounty on|off all — ค่าหัวรายวัน',
   '/spam 1 on 1,2,3 300 — กดสกิลเอง',
@@ -175,6 +176,7 @@ function naturalToCommands(text) {
   if (/เปิดเกม|เปิดไอดี|เข้าเกม/.test(t)) return [`/open ${acc || 'all'}`];
   if (/แมพ|map/i.test(t)) return each('/maps');
   if (/ปลดล็อก|ปลดล็อค|เลิกล็อก|unlock/i.test(t)) return ['/unlock'];
+  if (/ถอน(ของ)?(จาก)?ตลาด|เอาของ(ใน)?ตลาดคืน|ยกเลิก(การ)?(วาง)?ขาย/.test(t)) return [`/recall ${acc || 'all'}`];
   if (/ขายขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
   if (/จัดกระเป๋า|เคลียร์กระเป๋า|ล้างกระเป๋า|ขายของ|แยกชิ้น/.test(t) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc || 'all'}`];
   if (/รับของ|รับรางวัล|เคลม|claim/i.test(t)) return [`/claim ${acc || 'all'}`];
@@ -217,7 +219,7 @@ async function naturalCommand(text) {
   const out = [];
   for (const c of r) {
     const res = await remoteCommand(c); // eslint-disable-line no-await-in-loop
-    if (/^\/(salvage|restart)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
+    if (/^\/(salvage|restart|recall)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
     if (res) out.push(res);
   }
   return out.join('\n\n');
@@ -444,7 +446,7 @@ async function remoteCommand(text) {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
         if (!g.inGame || g.status !== 'online' || !g.adapter || !g.adapter.inv) { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
         const marketOk = [...g.data.itemPrices.values()].some((p) => p && p.at && Date.now() - p.at < 60 * 60000);
-        const junk = HUB.guardScan(g).items.filter((x) => x.action === 'salvage' && (marketOk || !x.unknown));
+        const junk = HUB.guardScan(g).items.filter((x) => x.action === 'salvage' && (marketOk || !x.unknown) && HUB.safeToSalvage(x.id));
         total += junk.length;
         if (!go) { out.push(`🔨 ${name}: ย่อยได้ ${junk.length} ชิ้น${junk.length ? ` (${junk.slice(0, 4).map((x) => x.label).join(', ')}${junk.length > 4 ? ' …' : ''})` : ''}`); continue; }
         if (HUB.driverOf(g)) { out.push(`– ${name}: รอก่อน กำลัง${HUB.DRIVE_TH[HUB.driverOf(g)] || HUB.driverOf(g)}`); continue; }
@@ -462,6 +464,21 @@ async function remoteCommand(text) {
       }
       if (!out.length) return 'ไม่มีบัญชีที่เลือก';
       if (!go) return `${out.join('\n')}\n${total ? `ย่อยเฉพาะของ Normal/Magic Tier ต่ำที่ไม่มีราคาตลาด (ของล็อก/มีราคาไม่โดน) · พิมพ์ "ยืนยัน" เพื่อย่อย (หรือ /salvage ${target || 'all'} yes)` : 'ไม่มีของที่ควรย่อย'}`;
+      return out.join('\n');
+    }
+    case '/recall': {
+      // 16 Dec: 1.8.3 listed pieces the player wanted kept; take every listing of the account down (back into the bag)
+      const m = /^(.*?)\s*\b(yes)$/i.exec(arg); const go = !!m; const target = go ? m[1] : arg;
+      if (!target) return 'ใช้แบบนี้: /recall 1 (หรือ /recall all) · ถอนของทุกชิ้นที่วางขายในตลาดกลับเข้ากระเป๋า';
+      const out = []; let total = 0;
+      for (const id of pickAccounts(target)) {
+        const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
+        if (!g.inGame || g.status !== 'online') { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
+        const r = await HUB.marketRecall(id, g, go); // eslint-disable-line no-await-in-loop
+        total += r.n || 0;
+        out.push(r.ok ? `${go ? (r.n ? '✔' : '–') : '🏷'} ${name}: ${go ? `ถอนกลับกระเป๋าแล้ว ${r.n} ชิ้น` : `วางขายอยู่ ${r.n} ชิ้น${r.names.length ? ` (${r.names.slice(0, 5).join(', ')}${r.n > 5 ? ' …' : ''})` : ''}`}` : `✖ ${name}: ${r.error}`);
+      }
+      if (!go) return `${out.join('\n')}\n${total ? `พิมพ์ "ยืนยัน" เพื่อถอนทั้งหมดกลับกระเป๋า (หรือ /recall ${target} yes) · ค่าธรรมเนียมลงขายที่จ่ายไปแล้วไม่คืน` : 'ไม่มีของวางขาย'}`;
       return out.join('\n');
     }
     case '/bounty': {

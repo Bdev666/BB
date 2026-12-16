@@ -24,8 +24,8 @@ const DEFAULTS = {
     bagAuto: true, bagAt: 60, lootGearOff: true, // lootGearOff: the game's AUTO loot filter never picks up Normal / Magic gear
     // bag at bagAt %: cleared where the character stands (nothing walks to a bank / shop any more)
     autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)
-    autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
-    autoList: true, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
+    autoSalvage: false, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
+    autoList: false, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
     autoUpdateAway: true,               // an update downloaded: install it once the PC has been idle 20 minutes (accounts reopen)
     autoResume: true,        // AUTO found off on a farm map with nobody at the game window for 10 min: put back on
     stopNoPotion: false,     // opt-in: AUTO off when the HP potions are gone, can not be bought and the character keeps dying; back on when potions are there
@@ -123,6 +123,9 @@ class Store {
         delete this.data.bossTowns;
         st.inPlace1 = true;
       }
+      // 16 Dec 14:50, the player's log: 1.8.3 unlocked 96 locked pieces (a one-time "old rules" clean-up that also took the player's own
+      // locks) and the bag run then salvaged / listed them. Salvage and listing are off for everyone until the player turns them on again.
+      if (!this.data.settings.safeBag1) { const st = this.data.settings; st.autoSalvage = false; st.autoList = false; st.safeBag1 = true; }
     } catch { /* keep defaults */ }
     { const tg = this.data.settings.telegram; const C = Store.secretCodec;
       if (tg.tokenEnc) { let t = null; try { t = C ? C.dec(tg.tokenEnc) : null; } catch { t = null; } if (t) tg.token = t; else if (!tg.token) this.tokenLost = true; }

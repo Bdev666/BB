@@ -198,8 +198,10 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
     case 'salvage': {
       // one or more gear pieces from the bag; locked ones are skipped like in the game
       const ids = (Array.isArray(arg.itemIds) ? arg.itemIds : [arg.itemId]).filter((x) => typeof x === 'string' && x.includes('#'));
-      const usable = ids.filter((x) => !g.adapter.locks.has(x) && g.adapter.inv && g.adapter.inv.has(x));
-      if (!usable.length) return { ok: false, error: 'ไม่มีของที่ย่อยได้ (ของที่ล็อกไว้จะไม่ถูกย่อย)' };
+      // the last gate for every salvage in the app: never a locked piece, and only a plain Normal / Magic piece (16 Dec: Tidebound and
+      // Inscription pieces were salvaged after 1.8.3 unlocked them)
+      const usable = ids.filter((x) => !g.adapter.locks.has(x) && g.adapter.inv && g.adapter.inv.has(x) && (!HUB.safeToSalvage || HUB.safeToSalvage(x)));
+      if (!usable.length) return { ok: false, error: 'ไม่มีของที่ย่อยได้ (ย่อยเฉพาะอุปกรณ์ Normal/Magic ธรรมดาที่ไม่ได้ล็อก)' };
       for (const itemId of usable) {
         // eslint-disable-next-line no-await-in-loop
         ok = (await HUB.sendInput(id, { type: 'salvage', itemId })) || ok;

@@ -22,7 +22,15 @@ const byVerdict = (g, act) => {
 };
 // monster junk (drop_*) in the bag: since the 10 Dec patch the whole Gold of the kills, 1 weight each
 HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !(g.adapter.locks && g.adapter.locks.has(k))).map(([id, qty]) => ({ id, qty }));
-HUB.salvageCandidates = (g) => byVerdict(g, 'salvage').sort((a, b) => (a.price || 0) - (b.price || 0));
+// what may ever be salvaged, whatever the verdict or the setting: a plain Normal / Magic piece with nothing on it. Never Rare / Epic,
+// Tidebound, an Inscription (^), a Region Set (!), Fine / Pristine (~), a sign (@), a refine, a seal, a Star, Masterwork or a Pact
+// (16 Dec: Tidebound and Inscription pieces the player had locked were unlocked by 1.8.3 and salvaged).
+HUB.safeToSalvage = (id) => {
+  const core = String(id).replace(/^cash:/, '').split('#')[0].split('|')[0];
+  const rar = require('../game-adapter').rarityOf(id); // the real one, never a stub
+  return (rar === 'normal' || rar === 'magic') && !/[~^!@&$*%+=]/.test(core) && !/_tide\b|_tide_/.test(core) && !(HUB.isTidebound && HUB.isTidebound(id));
+};
+HUB.salvageCandidates = (g) => byVerdict(g, 'salvage').filter((x) => HUB.safeToSalvage(x.id)).sort((a, b) => (a.price || 0) - (b.price || 0));
 HUB.listCandidates = (g) => byVerdict(g, 'list').sort((a, b) => b.price - a.price);
 
 // ---------- what the bag work brought in, per account and day (the player, 16 Dec: "is the lock / sell system any use yet?") ----------
@@ -88,7 +96,7 @@ async function sellJunk(id, g) {
 async function salvageGear(id, g, cap) {
   const todo = HUB.salvageCandidates(g); const done = []; const today = HUB.guardDoneToday(id);
   for (let i = 0; i < todo.length && done.length < cap; i += 10) {
-    const batch = todo.slice(i, i + 10).filter((x) => free(g, x.id) && HUB.guardRules(g, x.id).action === 'salvage').slice(0, cap - done.length);
+    const batch = todo.slice(i, i + 10).filter((x) => free(g, x.id) && HUB.safeToSalvage(x.id) && HUB.guardRules(g, x.id).action === 'salvage').slice(0, cap - done.length);
     if (!batch.length) continue;
     // the game answers a salvage with a notice of what it gave, so gameCommand's "a notice came = refused" does not apply: what counts
     // is the piece leaving the bag (live, 16 Dec)
@@ -160,6 +168,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     HUB.log.info(`acc ${id}: market: collected ${out.collected} G from sales (${m.soldToday || 0} sold today)`);
     g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${out.collected.toLocaleString('en-US')} G`);
   }
+  if (HUB.store.data.settings.autoList !== true) return out;
   const old = m.list.filter((x) => x.at && t0 - x.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, x.itemId));
   if (old.length) { try { await HUB.priceGear(id, old.slice(0, 5).map((x) => x.itemId)); } catch { /* no fresh price: left alone */ } }
   for (const x of HUB.staleListings(id, g).slice(0, 5)) {
@@ -171,8 +180,25 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
   }
   return out;
 };
+// the player asked (Telegram /recall): every listing of this account back into the bag (marketCancel, game code 20261212)
+HUB.marketRecall = async function marketRecall(id, g, go) {
+  if (!HUB.isPremium(id, g)) return { ok: false, error: 'ไม่มี Premium: ตลาดผ่าน HUD ใช้ไม่ได้ ถอนในเกมที่ตลาดในเมือง' };
+  const t0 = Date.now();
+  await HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
+  for (let i = 0; i < 25 && !(g.myListings && g.myListings.at >= t0); i++) await HUB.sleep(200); // eslint-disable-line no-await-in-loop
+  const m = g.myListings; if (!m || m.at < t0) return { ok: false, error: 'ตลาดไม่ตอบ' };
+  const names = m.list.map((x) => HUB.pretty(HUB.baseOf(x.itemId)));
+  if (!go) return { ok: true, n: m.list.length, names };
+  let n = 0;
+  for (const x of m.list) {
+    if (await HUB.sendInput(id, { type: 'marketCancel', id: x.id })) n++; // eslint-disable-line no-await-in-loop
+    await HUB.sleep(500); // eslint-disable-line no-await-in-loop
+  }
+  HUB.log.info(`acc ${id}: market: recalled ${n} listing(s) (asked by the player)`);
+  return { ok: true, n, names };
+};
 HUB.marketUpkeepTick = async function marketUpkeepTick() {
-  const s = HUB.store.data.settings; if (s.autoList === false) return;
+  const s = HUB.store.data.settings; // collecting sale Gold is always safe; taking listings down only with listing on
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || g.data.stats.dead) continue;
     if (HUB.WORLD_ARENAS && HUB.WORLD_ARENAS.has(HUB.mapOf(g))) continue;
@@ -190,8 +216,9 @@ HUB.bagRun = async function bagRun(id, why = 'auto') {
   const premium = HUB.isPremium(id, g);
   try {
     const junk = s.autoJunk !== false && premium ? await sellJunk(id, g) : { n: 0, gold: 0 };
-    const salv = s.autoSalvage !== false ? await salvageGear(id, g, Math.max(1, Math.min(100, s.bagSalvageCap ?? 40))) : [];
-    const listed = s.autoList !== false && premium ? await listGear(id, g) : [];
+    const salv = s.autoSalvage === true ? await salvageGear(id, g, Math.max(1, Math.min(100, s.bagSalvageCap ?? 40))) : [];
+    // the market only when the player asks (Telegram /clean, the dashboard button) and listing is switched on, never on its own
+    const listed = s.autoList === true && why !== 'auto' && premium ? await listGear(id, g) : [];
     const w1 = Number(g.data.stats.weightPct); const pct = (w) => (Number.isFinite(w) ? Math.round(w) : '?');
     const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`].filter(Boolean);
     const note = !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: ขายขยะ/ลงตลาดจากที่ยืนไม่ได้' : junk.why || '';

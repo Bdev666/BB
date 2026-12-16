@@ -51,7 +51,8 @@ HUB.guardRules = function guardRules(g, id) {
   if (v.known && v.last >= listMin * 0.7 && HUB.listPrice(v) >= listMin) {
     // a real sale behind it (an ask alone - 200M for a T10 Rare in the log - would sit on the market unsold for 3 days)
     const price = HUB.listPrice(v);
-    if (s.autoList !== false) return { action: 'list', why: [`ขายจริงล่าสุด ${G(v.last)} G${v.low && v.low < v.last ? ` · ถูกสุดในตลาด ${G(v.low)} G` : ''} · ตั้งขาย ~${G(price)} G`], tier, price };
+    // worth listing stays "list" even with listing off: it is kept, never turned into a salvage
+    if (true) return { action: 'list', why: [`ขายจริงล่าสุด ${G(v.last)} G${v.low && v.low < v.last ? ` · ถูกสุดในตลาด ${G(v.low)} G` : ''} · ตั้งขาย ~${G(price)} G`], tier, price };
     return { action: 'salvage', why: [`ราคาตลาด ~${G(price)} G แต่ปิดการลงตลาดไว้`], tier, price };
   }
   // the rest goes to salvage, where it stands: half the shop price in Gold + a 25% chance of an Essence per affix row (materials with a
