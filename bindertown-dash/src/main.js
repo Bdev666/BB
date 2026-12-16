@@ -403,7 +403,7 @@ function attachWatcher(id, wc) {
       onFrame(id, params.response);
     } else if (method === 'Network.webSocketFrameSent') {
       // only used to time the game's own pings (read-only)
-      if (params.response.opcode === 2) { const o = HUB.rt(id).adapter.outgoing(Buffer.from(params.response.payloadData, 'base64')); if (o && o.cast) { HUB.rt(id).lastCastAt = Date.now(); HUB.selftest.combatCast(id, o.cast); } }
+      if (params.response.opcode === 2) { const o = HUB.rt(id).adapter.outgoing(Buffer.from(params.response.payloadData, 'base64')); if (o && o.cast) { HUB.rt(id).lastCastAt = Date.now(); HUB.selftest.combatCast(id, o.cast); } if (o && o.gather) HUB.rt(id).lastGatherAt = Date.now(); }
     }
   });
   dbg.on('detach', (_e, reason) => {
@@ -678,8 +678,11 @@ function handleEvents(id, events) {
           // the same price again is not news (a 4-day log had ~5,000 of these lines): say it when it changes or every 30 min
           HUB.priceSaid = HUB.priceSaid || new Map(); const pk = ev.key || ev.id; const ps = HUB.priceSaid.get(pk);
           if (!ps || ps.price !== ev.price || Date.now() - ps.at > 30 * 60000) { HUB.priceSaid.set(pk, { price: ev.price, at: Date.now() }); HUB.log.info(`acc ${id}: market price ${pk}: ${ev.price ?? '-'} G (${ev.basis || 'no data'})`); }
-          if (ev.price && ev.price * wait.qty >= s.valuableMinGold) {
-            HUB.notify(id, 'valuable', `💰 ดรอป ${ev.item}${wait.qty > 1 ? ' x' + wait.qty : ''} · ตลาดกลาง${ev.basis === 'listed' ? 'ถูกสุด' : 'ขายล่าสุด'} ~${G(ev.price)} G${wait.qty > 1 ? '/ชิ้น' : ''}${ev.basis === 'listed' && ev.last ? ` · ขายจริงล่าสุด ${G(ev.last)} G` : ''}`);
+          // worth = the lower of the last sale and the cheapest listing: 16 Dec log, a Magic leather "~40,000,000" from one odd sale while
+          // it was listed at 2,000,000, and an Essence "404,000,000"
+          const worth = ev.last > 0 && ev.low > 0 ? Math.min(ev.last, ev.low) : ev.price;
+          if (worth && worth * wait.qty >= s.valuableMinGold) {
+            HUB.notify(id, 'valuable', `💰 ดรอป ${ev.item}${wait.qty > 1 ? ' x' + wait.qty : ''} · ตลาดกลาง ~${G(worth)} G${wait.qty > 1 ? '/ชิ้น' : ''}${ev.last ? ` · ขายจริงล่าสุด ${G(ev.last)} G` : ''}${ev.low ? ` · ถูกสุดตอนนี้ ${G(ev.low)} G` : ''}`);
           }
         }
         break;

@@ -89,6 +89,6 @@ HUB.priceGear = HUB.priceGear = async function priceGear(id, ids) {
 HUB.liveUi = async function liveUi(id) {
   const g = HUB.rt(id);
   try {
-    return await g.win.webContents.executeJavaScript(`({ auto: document.body.classList.contains('auto-on'), sleeping: document.body.classList.contains('sleeping') })`, true);
+    return await g.win.webContents.executeJavaScript(`({ auto: document.body.classList.contains('auto-on'), sleeping: document.body.classList.contains('sleeping'), mode: document.body.dataset.automode || '' })`, true);
   } catch { return { auto: g.data.stats.auto, sleeping: g.data.stats.sleeping }; }
 };

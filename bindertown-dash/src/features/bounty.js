@@ -75,6 +75,17 @@ async function bountyList(id) {
   if (Array.isArray(list)) { const names = g.bountyNames || (g.bountyNames = {}); for (const b of list) if (b.id && b.name) names[b.id] = b.name; } // the claim log says which one
   return list;
 }
+// how many each daily task needs, from its id (game code, build 20261212): `<date>#g:<line>` gathering lines, `<date>#pt:<task>` the
+// party tasks (kill 150 together, 5 Elites, 1 mini boss), anything else a map bounty (40 of its monster)
+const GATHER_NEED = { logging: 60, mining: 60, herbalism: 60, fishing: 30, spirit: 40 };
+const PARTY_NEED = { together: 150, elite: 5, mini: 1 };
+HUB.bountyNeed = function bountyNeed(bid) {
+  let m = /#g:(\w+)$/.exec(bid); if (m) return GATHER_NEED[m[1]] || 999;
+  m = /#pt:(\w+)$/.exec(bid); if (m) return PARTY_NEED[m[1]] || 999;
+  return 40;
+};
+const LABEL = { together: 'party: kill together', elite: 'party: Elites', mini: 'party: mini boss', logging: 'logging', mining: 'mining', herbalism: 'herbalism', fishing: 'fishing', spirit: 'spirit' };
+HUB.bountyLabel = (bid) => { const m = /#(?:g|pt):(\w+)$/.exec(bid || ''); return m ? LABEL[m[1]] || m[1] : ''; };
 HUB.bountyStatus = function bountyStatus(g) { const b = g.bounty; return b ? { on: !!b.on, phase: b.phase, target: b.cur ? `${b.cur.name} @ ${b.cur.map}` : '', done: b.claimedN || 0, note: b.note || '' } : null; };
 HUB.bountyStart = async function bountyStart(id, on = true) {
   const g = HUB.games.get(id); if (!g || !g.inGame || g.demo) return { ok: false, error: 'บัญชีนี้ยังไม่ได้เข้าเกม' };
@@ -90,8 +101,11 @@ async function bountyClaimDone(id, list) {
   const g = HUB.games.get(id); let n = 0;
   for (const b of list || []) {
     if (!b.id || b.claimed || b.prog < b.need) continue;
+    // one claim per bounty per 10 min: a claim the server turned down (16 Dec log: the party task needs 150, it was sent every 20 s
+    // at 40) is not sent again and again
+    const sent = g.claimSent || (g.claimSent = {}); if (sent[b.id] && Date.now() - sent[b.id] < 10 * 60000) continue; sent[b.id] = Date.now();
     HUB.farmDirty(g); await HUB.sendInput(id, { type: 'bountyClaim', id: b.id }); // eslint-disable-line no-await-in-loop
-    n++; HUB.log.info(`acc ${id}: bounty claimed ${b.id} (${b.name || b.map || (g.bounty && g.bounty.cur && g.bounty.cur.name) || 'name not read'})`);
+    n++; HUB.log.info(`acc ${id}: bounty claimed ${b.id} (${b.name || b.map || HUB.bountyLabel(b.id) || (g.bounty && g.bounty.cur && g.bounty.cur.name) || 'name not read'})`);
     await HUB.sleep(500); // eslint-disable-line no-await-in-loop
   }
   if (n) { if (g.bounty) g.bounty.claimedN = (g.bounty.claimedN || 0) + n; HUB.selftest.count(id, 'bountyClaims', n); await HUB.sendInput(id, { type: 'huntQuery' }); }
@@ -187,8 +201,7 @@ HUB.bountyTick = function bountyTick() {
     if (HUB.store.data.settings.bountyAutoClaim !== false && g.hunt && g.hunt.at > (g.huntClaimAt || 0)) {
       g.huntClaimAt = Date.now();
       // straight from the server's numbers (no game window opened: it would close what the player has open)
-      const NEED = { logging: 60, mining: 60, herbalism: 60, fishing: 30, spirit: 40 };
-      const list = Object.entries(g.hunt.prog || {}).map(([bid, prog]) => { const line = /#g:(\w+)$/.exec(bid); return { id: bid, prog, need: line ? NEED[line[1]] || 999 : 40, claimed: g.hunt.claimed.includes(bid) }; });
+      const list = Object.entries(g.hunt.prog || {}).map(([bid, prog]) => ({ id: bid, prog, need: HUB.bountyNeed(bid), claimed: g.hunt.claimed.includes(bid) }));
       bountyClaimDone(id, list).catch(() => {});
     }
   }

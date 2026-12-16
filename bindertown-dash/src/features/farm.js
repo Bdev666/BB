@@ -145,7 +145,9 @@ HUB.waitNote = function waitNote(g) { const d = HUB.driverOf(g); return d ? `ร
 // fix nor the idle alert ever fired. Activity is now what the character really does: a skill / basic attack it sends, or a kill.
 // own hits are never activity (the reflect damage that hid the 14 hours is an own hit); kills always come from the server, casts while the
 // frame watcher is attached
-HUB.lastAction = (g) => Math.max(g.lastCastAt || 0, g.lastKillAt || 0);
+// 16 Dec log: an account on AUTO "Gathering" (logging on howling_steppes) cast and killed nothing, so it was "fixed" every 3 min and
+// its page reloaded; the gather / fish requests AUTO sends count as activity too
+HUB.lastAction = (g) => Math.max(g.lastCastAt || 0, g.lastKillAt || 0, g.lastGatherAt || 0);
 async function stuckCheck(id, g) {
   const s = HUB.store.data.settings;
   if (!s.stuckFix || !g.inGame || g.demo || g.status !== 'online' || g.alerts.has('death') || g.humanCheck || g.data.stats.dead) return;
@@ -156,6 +158,8 @@ async function stuckCheck(id, g) {
   if (now - last < 3 * 60000) return;
   const ui = await HUB.liveUi(id);
   if (ui.sleeping || g.potionStopped) { g.autoSeenOffAt = now; return; } // the game's sleep screen / the no-potion stop: leave AUTO as it is
+  // Fishing: one cast can wait minutes for a bite (the game: "ปล่อยไว้ได้ตลอด"); Gathering: a node can take a while to come back
+  if (ui.auto && (ui.mode === 'fish' || (ui.mode === 'gather' && now - (g.lastGatherAt || 0) < 10 * 60000))) { g.autoSeenOffAt = now; return; }
   if (!ui.auto) {
     // AUTO off: the player's choice while someone is at the game; with nobody at the game window for 10 minutes it is put back on
     const away = !(g.win && !g.win.isDestroyed() && g.win.isFocused()) && (!g.focusAt || now - g.focusAt > 10 * 60000);
@@ -183,6 +187,8 @@ async function stuckCheck(id, g) {
   await HUB.gameCommand(id, 'auto', {}); await HUB.sleep(1500);
   await HUB.setAuto(id, true);
 }
+
+HUB.stuckCheck = stuckCheck;
 
 // ---------- travel to any map with the game's own world-map "travel" button ----------
 // The game opens its world map on a map from the hunt window's "ไปที่แมพ" buttons; the button reads the map when

@@ -19,8 +19,11 @@ HUB.gearValue = function gearValue(g, id) {
   const last = p.last || (p.basis === 'last' ? p.price : 0) || 0; const low = p.low || (p.basis === 'listed' ? p.price : 0) || 0;
   return { known: last > 0 || low > 0, last, low, vol7: p.vol7 || 0 };
 };
-// what to ask on the market: the cheapest listing, kept between 70% and 2x the last sale (an undercut war or a troll ask)
-HUB.listPrice = (v) => Math.round(v.last && v.low ? Math.max(v.last * 0.7, Math.min(v.low, v.last * 2)) : v.last || v.low || 0);
+// what to ask on the market: the cheapest listing (nobody buys above it), at most 2x the last sale (a troll ask). 16 Dec log: one sale of
+// a Magic leather_t12 at 40,000,000 while it was listed at 2,000,000 - the old 70%-of-the-last-sale floor would have asked 28M for it.
+HUB.listPrice = (v) => Math.round(v.last && v.low ? Math.min(v.low, v.last * 2) : v.last || v.low || 0);
+// what a piece is really worth now: the lower of the last sale and the cheapest listing (one odd sale is not a price)
+HUB.fairPrice = (v) => Math.round(v.last && v.low ? Math.min(v.last, v.low) : v.last || v.low || 0);
 HUB.guardRules = function guardRules(g, id) {
   const s = HUB.store.data.settings;
   const base = HUB.baseOf(id); const head = String(id).replace(/^cash:/, '').split('#')[0];
@@ -48,7 +51,7 @@ HUB.guardRules = function guardRules(g, id) {
   if (v.known && v.last >= listMin * 0.7 && HUB.listPrice(v) >= listMin) {
     // a real sale behind it (an ask alone - 200M for a T10 Rare in the log - would sit on the market unsold for 3 days)
     const price = HUB.listPrice(v);
-    if (s.autoList !== false) return { action: 'list', why: [`ขายจริงล่าสุด ${G(v.last)} G · ตั้งขาย ~${G(price)} G`], tier, price };
+    if (s.autoList !== false) return { action: 'list', why: [`ขายจริงล่าสุด ${G(v.last)} G${v.low && v.low < v.last ? ` · ถูกสุดในตลาด ${G(v.low)} G` : ''} · ตั้งขาย ~${G(price)} G`], tier, price };
     return { action: 'salvage', why: [`ราคาตลาด ~${G(price)} G แต่ปิดการลงตลาดไว้`], tier, price };
   }
   // the rest goes to salvage, where it stands: half the shop price in Gold + a 25% chance of an Essence per affix row (materials with a

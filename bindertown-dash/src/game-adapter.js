@@ -333,6 +333,8 @@ class BinderTownAdapter {
     // what the player's own game asked for: a skill cast (AUTO or a key) / a basic attack, counted per skill
     if (f.message.type === 'skill' && f.message.skillId) return { cast: String(f.message.skillId) };
     if (f.message.type === 'attack') return { cast: 'basic' };
+    // AUTO in Gathering / Fishing mode (the game's own loop sends these): the character is working, not stuck
+    if (f.message.type === 'gather' || f.message.type === 'fish' || f.message.type === 'fishDeep') return { gather: f.message.type };
     if (f.message.type !== 'ping') return null;
     this.pings.set(f.message.t, at);
     if (this.pings.size > 20) this.pings.delete(this.pings.keys().next().value);

@@ -17,6 +17,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'motion'));
 require(path.join(__dirname, '..', 'src', 'features', 'reconnect'));
 require(path.join(__dirname, '..', 'src', 'features', 'refine'));
 require(path.join(__dirname, '..', 'src', 'features', 'bag'));
+require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
 
@@ -543,4 +544,32 @@ const junkEnv = (g, premium, answer) => {
     sendInput: async (id, m) => { sent.push(m); answer(m); return true; } });
   return { sent, restore: () => Object.assign(HUB, keep) };
 };
+t('16 Dec log: party task needs 150 (not 40), a refused claim is not resent every 20 s', async () => {
+  assert.deepStrictEqual(['2026-12-16#pt:together', '2026-12-16#pt:elite', '2026-12-16#pt:mini', '2026-12-16#g:logging', '2026-12-16#g:fishing', 'b_kelp_lurker'].map(HUB.bountyNeed), [150, 5, 1, 60, 30, 40]);
+  const keep = { games: HUB.games, sendInput: HUB.sendInput, sleep: HUB.sleep, farmDirty: HUB.farmDirty, store: HUB.store };
+  const sent = []; const g = { inGame: true, demo: false, hunt: { at: 1, prog: { '2026-12-16#pt:together': 40, '2026-12-16#g:logging': 60 }, claimed: [] }, data: { stats: {} } };
+  Object.assign(HUB, { games: new Map([[1, g]]), sendInput: async (id, m) => { sent.push(m); return true; }, sleep: async () => {}, farmDirty: () => {} });
+  try {
+    for (let i = 0; i < 3; i++) { g.hunt.at = Date.now() + i; HUB.bountyTick(); await new Promise((r) => setTimeout(r, 5)); }
+    const claims = sent.filter((m) => m.type === 'bountyClaim').map((m) => m.id);
+    assert.deepStrictEqual(claims, ['2026-12-16#g:logging'], 'the party task at 40/150 is not claimed; the done one once in three ticks');
+  } finally { Object.assign(HUB, keep); }
+});
+t('16 Dec log: one odd sale is not the price (listed at the cheapest listing, never 70% of a 40M sale)', () => {
+  assert.strictEqual(HUB.listPrice({ last: 40000000, low: 2000000 }), 2000000);
+  assert.strictEqual(HUB.fairPrice({ last: 40000000, low: 2000000 }), 2000000);
+  assert.strictEqual(HUB.listPrice({ last: 45000, low: 900000 }), 90000, 'a listing far over the last sale: at most 2x the sale');
+  assert.strictEqual(HUB.listPrice({ last: 300000, low: 0 }), 300000);
+});
+t('16 Dec log: AUTO Gathering counts as activity (no AUTO off/on, no page reload)', async () => {
+  const keep = { liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, isFieldMap: HUB.isFieldMap, mapOf: HUB.mapOf, driverOf: HUB.driverOf };
+  const g = { inGame: true, demo: false, status: 'online', alerts: new Set(), data: { stats: {}, log() {} }, lastCastAt: Date.now() - 20 * 60000, lastGatherAt: Date.now() - 30000, inGameAt: 1 };
+  assert.ok(Date.now() - HUB.lastAction(g) < 60000, 'gathering a minute ago = active');
+  const cmds = []; Object.assign(HUB, { liveUi: async () => ({ auto: true, mode: 'fish' }), gameCommand: async (id, c) => { cmds.push(c); return { ok: true }; }, isFieldMap: () => true, mapOf: () => 'howling_steppes', driverOf: () => null });
+  try {
+    g.lastGatherAt = Date.now() - 20 * 60000; // a long wait for a bite on Fishing
+    await HUB.stuckCheck(1, g);
+    assert.deepStrictEqual(cmds, [], 'Fishing waiting for a bite is left alone');
+  } finally { Object.assign(HUB, keep); }
+});
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });
