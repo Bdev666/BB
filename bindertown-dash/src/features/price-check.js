@@ -1,6 +1,6 @@
 const HUB = require('../core/hub');
 const MARKS = require('../item-marks');
-const { rarityOf, marketQuote } = require('../game-adapter');
+const { rarityOf, tierOf } = require('../game-adapter');
 
 // ---------- the price checker: one piece, read part by part, priced from the market's own data ----------
 // What the market really knows (game code, build 20261212 + live 16 Dec):
@@ -26,7 +26,7 @@ HUB.describeItem = function describeItem(itemId) {
   const refineM = head.match(/\+(\d+)/g); const refine = refineM ? +refineM[refineM.length - 1].slice(1) : 0;
   const d = {
     id: itemId, base, name: HUB.pretty ? HUB.pretty(base) : base, gear: id.includes('#') || rows.length > 0,
-    grade: rarityOf(itemId), tier: +((/_t(\d+)/.exec(base) || [])[1] || (/_r(\d+)/.exec(base) || [])[1] || 0),
+    grade: rarityOf(itemId), tier: tierOf(base),
     quality: num(/~(\d)/), masterwork: /\*/.test(head), star: /\$/.test(head), seal: num(/&(\d+)/), sign: /@/.test(head),
     set, setName: set ? (MARKS.sets[set] || {}).name || set : '', setRegion: set ? (MARKS.sets[set] || {}).region || '' : '',
     pact: /%/.test(head), ins, insName: ins ? (MARKS.ins[ins] || {}).name || ins : '', insJob: ins ? (MARKS.ins[ins] || {}).job || '' : '',

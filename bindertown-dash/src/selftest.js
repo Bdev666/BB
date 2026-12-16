@@ -184,12 +184,11 @@ function create(deps) {
       return { ok: rate >= 0.75, warn: same > 0 || rate < 1, detail: `ตลาดตอบ ${got.length}/${ids.length} ชิ้น ใน ${((Date.now() - t0) / 1000).toFixed(1)} วิ${same ? ` · ⚠ ${same} ชิ้นได้ตัวเลขซ้ำกับชิ้นอื่น` : ''}`, data: { asked: ids.length, answered: got.length, sameNumbers: same, rows: priced.map((p) => ({ id: p.id, price: p.price, vol7: p.vol7, key: p.key })) } };
     });
 
-    await step(out, 'ย่อยตามราคา (ดูอย่างเดียว ไม่ย่อย)', async () => {
-      const opt = deps.salvageOpts({});
+    await step(out, 'กฎย่อย/ลงตลาด (ดูอย่างเดียว ไม่ย่อย)', async () => {
       const all = deps.salvageable(g, ['normal', 'magic', 'rare', 'epic']);
-      const v = all.map((x) => deps.salvageVerdict(g, x, opt));
+      const v = all.map((x) => deps.salvageVerdict(g, x));
       const n = (f) => v.filter(f).length;
-      return { detail: `ย่อยได้ ${n((x) => x.salvage)} · เก็บไว้ ${n((x) => !x.salvage)} · ตลาดไม่ตอบ ${n((x) => /ไม่ตอบ/.test(x.why))}`, data: { total: v.length, salvage: n((x) => x.salvage), unknown: n((x) => /ไม่ตอบ/.test(x.why)) } };
+      return { detail: `ย่อยได้ ${n((x) => x.salvage)} · ลงตลาด ${n((x) => x.action === 'list')} · รอราคา ${n((x) => x.action === 'wait')}`, data: { total: v.length, salvage: n((x) => x.salvage), list: n((x) => x.action === 'list'), wait: n((x) => x.action === 'wait') } };
     });
 
     await step(out, 'สิทธิ์ตลาดกลาง', async () => {

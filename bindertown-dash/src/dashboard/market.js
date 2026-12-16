@@ -22,7 +22,8 @@ function sellCell(w, v, list) {
   if (!list.length) return el('span', { class: 'hint' }, '-');
   const total = list.reduce((t, x) => t + x.qty, 0);
   const pick = list[0];
-  const suggest = v && v.last ? v.last : v && v.low ? Math.max(1, v.low - 1) : 0; // the last real sale first
+  // the quote's ask (median of the real sales, 1% under a cheaper realistic listing) - the price the bag run would list at
+  const suggest = v && v.ask ? v.ask : v && v.last && v.low ? Math.min(v.last, v.low) : v ? v.low || v.last || 0 : 0;
   const price = el('input', { type: 'number', min: '1', value: suggest ? String(suggest) : '', placeholder: 'ราคา/ชิ้น', style: 'width:96px' });
   const qty = el('input', { type: 'number', min: '1', max: String(pick.qty), value: String(pick.qty), style: 'width:56px', title: 'จำนวน (ของซ้อนได้)' });
   const res = el('small', {});
@@ -87,7 +88,7 @@ async function openMarketWatch() {
           el('td', {}, w.name, el('div', { class: 'hint' }, k)),
           el('td', { class: 'gold' }, v ? (v.low ? G(v.low) : 'ไม่มีคนวางขาย') : '…'),
           el('td', { class: ch == null ? '' : ch > 0 ? 'pos' : ch < 0 ? 'neg' : '' }, ch == null ? '-' : `${ch > 0 ? '▲' : ch < 0 ? '▼' : '='} ${Math.abs(ch).toFixed(1)}%`),
-          el('td', {}, v ? G(v.last) : '…'), el('td', {}, v ? num(v.stock) : '…'), el('td', {}, v ? num(v.vol7) : '…'),
+          el('td', {}, v ? G(v.last) : '…', v && v.fair ? el('div', { class: 'hint', title: 'ราคากลางจากการขายจริง 14 วัน (ตัดราคาผิดปกติออก)' }, `กลาง ${G(v.fair)}${v.sellable ? '' : ' · ขายช้า'}`) : null), el('td', {}, v ? num(v.stock) : '…'), el('td', {}, v ? num(v.vol7) : '…'),
           el('td', {}, spark(h.slice(-60))), el('td', {}, below), el('td', {}, above),
           el('td', {}, sellCell(w, v, holders[w.itemId] || [])),
           el('td', { class: 'hint' }, ago == null ? 'รอ' : ago < 60 ? `${ago} วิ` : `${Math.round(ago / 60)} นาที`),

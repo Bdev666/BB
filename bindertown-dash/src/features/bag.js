@@ -44,11 +44,11 @@ HUB.bagLedger = function bagLedger(id) {
   return L;
 };
 HUB.listingFee = (total) => Math.max(100, Math.ceil(Math.max(0, total) * 0.01));
-// Gold value of a ledger: what came in, the Essences at the fair market price this PC has seen (lower of last sale and cheapest listing)
+// Gold value of a ledger: what came in, the Essences at the fair market price this PC has seen (guard.js worthOf)
 HUB.ledgerValue = function ledgerValue(L) {
   let ess = 0; let essKnown = 0;
   for (const [eid, q] of Object.entries(L.ess || {})) {
-    let best = 0; for (const [, g] of HUB.games) { const p = g.data && g.data.itemPrices && g.data.itemPrices.get(eid); if (p) best = Math.max(best, HUB.fairPrice ? HUB.fairPrice({ last: p.last || (p.basis === 'last' ? p.price : 0), low: p.low || (p.basis === 'listed' ? p.price : 0), q: p.q }) : p.price || 0); }
+    let best = 0; for (const [, g] of HUB.games) { const p = g.data && g.data.itemPrices && g.data.itemPrices.get(eid); if (p) best = Math.max(best, HUB.worthOf(p)); }
     if (best) { ess += best * q; essKnown += q; }
   }
   return { gold: (L.junkGold || 0) + (L.salvGold || 0) + (L.soldGold || 0) - (L.fees || 0), ess: Math.round(ess), essKnown };

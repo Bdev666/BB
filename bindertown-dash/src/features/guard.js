@@ -13,12 +13,15 @@ const HUB = require('../core/hub');
 // a Rare bell at 103M while the Epic sold at 20M): a sale is the proof, a listing only a ceiling.
 const TIER_JUNK = 8; // under this a Normal / Magic piece is "low"
 const REFINE_LOCK = 7; // +1..+6 is cheap to redo; from +7 the refine is real work (and risk) that the player paid for
-HUB.gearValue = function gearValue(g, id) {
-  const p = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
+// one market answer (session-data itemPrices entry) -> { last, low, vol7, q }: the one reader every price in the program goes through
+HUB.priceView = function priceView(p) {
   if (!p) return { known: false, last: 0, low: 0, vol7: 0, q: null };
   const last = p.last || (p.basis === 'last' ? p.price : 0) || 0; const low = p.low || (p.basis === 'listed' ? p.price : 0) || 0;
   return { known: last > 0 || low > 0, last, low, vol7: p.vol7 || 0, q: p.q || null };
 };
+HUB.gearValue = (g, id) => HUB.priceView(g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null);
+// what one market answer is really worth (fair price of the real sales, else the lower of last sale / cheapest listing)
+HUB.worthOf = (p) => HUB.fairPrice(HUB.priceView(p));
 // what to ask on the market: the quote's ask (median of real sales with the troll sales cut, 1% under a cheaper realistic listing -
 // game-adapter marketQuote). Without a quote (an old answer) the lower of the last sale and the cheapest listing: never a single high sale.
 HUB.listPrice = (v) => Math.round(v.q && v.q.ask ? v.q.ask : v.last && v.low ? Math.min(v.last, v.low) : v.last || v.low || 0);
@@ -27,7 +30,7 @@ HUB.fairPrice = (v) => Math.round(v.q && v.q.fair ? v.q.fair : v.last && v.low ?
 HUB.guardRules = function guardRules(g, id) {
   const s = HUB.store.data.settings;
   const base = HUB.baseOf(id); const head = String(id).replace(/^cash:/, '').split('#')[0];
-  const tier = +((/_t(\d+)/.exec(base) || [])[1] || 0);
+  const tier = require('../game-adapter').tierOf(base);
   const refine = +((/\+(\d+)/.exec(head.split('|')[0]) || [])[1] || 0);
   const rar = HUB.rarityOf(id); const v = HUB.gearValue(g, id);
   const G = (n) => Math.round(n).toLocaleString('en-US');

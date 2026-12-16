@@ -48,9 +48,6 @@ const DEFAULTS = {
     bountyAutoClaim: true, // claim finished daily bounties by themselves (free)
     deathLoopGuard: false, // 4 deaths in 2 minutes = respawn in place off for 10 minutes    // tick the game's Auto Respawn (respawn in place, Premium) + press respawn for hidden dead characters
     marketWatchMin: 2,        // refresh each watched market item every N minutes
-    salvageByPrice: true,     // salvage only gear the central market says is worth little
-    salvageMaxPrice: 1000000, // ... under this many Gold (or no price at all)
-    salvageKeepVol: 3,        // ... and never what sold this many times or more in the last 7 days
     highValueGold: 5000000, // the dashboard's "high-value gear" panel shows pieces worth at least this
     valuableMinGold: 1000000, // notify drops whose central-market value is at least this (Gold)
     potionMinutes: 30,
@@ -129,6 +126,10 @@ class Store {
       // 16 Dec, the player: "pick up everything, salvage it or sell it - skipping the pickup loses income, keep it simple". One rule:
       // locked / marked / invested = never touched; sells for real = the market; the rest = salvaged. Pickup of everything back on.
       if (!this.data.settings.simpleBag1) { const st = this.data.settings; st.lootGearOff = false; st.autoSalvage = true; st.autoList = true; st.simpleBag1 = true; }
+      // 1.9.1: one salvage rule (the guard's verdict) for the bag run, the buttons and Telegram: the old price-limit settings and the
+      // per-account salvage sets were a second, different rule (salvage under 1,000,000 G) and are gone
+      for (const k of ['salvageByPrice', 'salvageMaxPrice', 'salvageKeepVol', 'salvageUnknownOk', 'salvageKeepTide']) delete this.data.settings[k];
+      for (const a of this.data.accounts || []) delete a.salvage;
     } catch { /* keep defaults */ }
     { const tg = this.data.settings.telegram; const C = Store.secretCodec;
       if (tg.tokenEnc) { let t = null; try { t = C ? C.dec(tg.tokenEnc) : null; } catch { t = null; } if (t) tg.token = t; else if (!tg.token) this.tokenLost = true; }

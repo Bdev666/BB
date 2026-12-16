@@ -7,7 +7,7 @@ const remote = new HUB.telegram.Remote({
   onError: (err) => HUB.log.once('tg-remote', 60000, 'warn', 'telegram remote:', err.message || err),
 });
 HUB.stopRemote = () => { if (remote.running) remote.stop(); };
-HUB.syncRemote = HUB.syncRemote = function syncRemote() {
+HUB.syncRemote = function syncRemote() {
   const s = HUB.store.data.settings;
   if (s.telegramRemote && s.telegram.token && s.telegram.chatId) { const was = remote.running; remote.start(s.telegram.token, s.telegram.chatId); if (!was) { HUB.log.info('telegram remote: on'); HUB.telegram.setCommands(s.telegram.token, MENU).catch(() => {}); } }
   else if (remote.running) { remote.stop(); HUB.log.info('telegram remote: off'); }
@@ -534,7 +534,7 @@ async function remoteCommand(text) {
       const worn = g.adapter && g.adapter.loadout ? Object.entries(g.adapter.loadout.equip || {}).filter(([, ref]) => ref) : [];
       const t = g.turbo;
       const st = t ? `${t.running ? '🔨 กำลังตี' : '■ จบแล้ว'} ${HUB.pretty(HUB.baseOf(t.itemId))} ${HUB.refineName(t.level)}/${HUB.refineName(t.target)} · ตี ${t.n} ครั้ง สำเร็จ ${t.ok} พลาด ${t.fail} ลด ${t.drop}${t.why ? ` · ${t.why}` : ''}` : 'ยังไม่ได้ตีบวก';
-      if (!a1) return `🔨 ${g.data.stats.name || HUB.account(id).name}: ${st}\n${worn.map(([slot, ref], i) => `${i + 1}) ${HUB.itemLabel ? HUB.itemLabel(ref) : HUB.baseOf(ref)} (${slot})`).join('\n') || 'ไม่มีของที่ใส่อยู่'}\nเริ่ม: /refine ${n} <เลขชิ้น> <เป้า เช่น 10> [กัน = ใช้ของกันแตก] · ขั้น I–V ใส่ 16–20 หรือ I–V (Tier 10+ · ครั้งละ 1M Gold + หินขั้นลึก)`;
+      if (!a1) return `🔨 ${g.data.stats.name || HUB.account(id).name}: ${st}\n${worn.map(([slot, ref], i) => `${i + 1}) ${HUB.itemLabel ? HUB.itemLabel(ref) : HUB.baseOf(ref)} (${slot})`).join('\n') || 'ไม่มีของที่ใส่อยู่'}\nเริ่ม: /refine ${n} <เลขชิ้น> <เป้า เช่น 10> [กัน = ใช้ของกันแตก] · ขั้น I–V ใส่ 16–20 หรือ I–V (Tier 10+ · ครั้งละ 400k–1M Gold ตามสีกรอบ + หินขั้นลึก)`;
       const pick = worn[Number(a1) - 1]; if (!pick) return `ไม่มีชิ้นเลขนี้ · พิมพ์ /refine ${n} ดูรายการ`;
       const roman = { I: 16, II: 17, III: 18, IV: 19, V: 20 }[String(a2 || '').toUpperCase()];
       const target = roman || Number(String(a2 || '').replace(/^\+/, '')); if (!(target >= 1 && target <= 20)) return 'บอกเป้าด้วย เช่น /refine 1 2 10 (ตีถึง +10) · ขั้น I–V: /refine 1 2 V';

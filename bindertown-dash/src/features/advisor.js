@@ -9,7 +9,7 @@ const realPrice = (p) => (!p ? 0 : p.q ? (p.q.sellable ? p.q.ask : 0) : p.basis 
 // guess: the Build Lab's predictions are NOT advice here (they are shown in the Lab, marked as estimates). Each line names its source.
 const EQUIP = require('../item-equip'); const USE = require('../item-use');
 const SRC = { game: 'เกม', data: 'ข้อมูลเกม', market: 'ตลาด (ขายจริง)', measured: 'วัดจากตัวละครนี้' };
-const tierOf = (base) => +((/_t(\d+)/.exec(base) || [])[1] || 0);
+const { tierOf } = require('../game-adapter');
 const famOf = (base) => { const m = /^(.*)_t\d+(.*)$/.exec(base); return m ? [m[1], m[2]] : null; }; // "robe_t9" -> ["robe", ""], "sword_t10_tide" -> ["sword", "_tide"]
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 // the level a piece is WORN at, as the game's item card computes it (game code, switch DEEP_WEAR_LEVEL_LIVE on since 22 Nov): plain

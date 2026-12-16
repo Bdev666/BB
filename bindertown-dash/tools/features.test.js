@@ -17,6 +17,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'motion'));
 require(path.join(__dirname, '..', 'src', 'features', 'reconnect'));
 require(path.join(__dirname, '..', 'src', 'features', 'refine'));
 require(path.join(__dirname, '..', 'src', 'features', 'bag'));
+require(path.join(__dirname, '..', 'src', 'features', 'market-watch'));
 require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -142,19 +143,20 @@ t('wiki game data: a wrong-shaped answer is refused, a good one renames / adds i
   assert.strictEqual(MOBS.brute[1], 40); assert.deepStrictEqual(MOBS.zz_new_mob, ['boss', 130, '']); assert.ok(got.items >= 1 && got.mobs === 1);
   names.items.potion = saved.item; MOBS.sprout[0] = saved.role; MOBS.brute[1] = saved.lv; delete names.items.zz_new_item; delete MOBS.zz_new_mob; delete names.mobs.zz_new_mob;
 });
-// ---- salvage: Tidebound is kept, each account can have its own set ----
-t('salvage: Tidebound pieces are never salvaged unless allowed; an account\'s own set wins', () => {
-  const keep = { store: HUB.store, account: HUB.account, rarityOf: HUB.rarityOf, baseOf: HUB.baseOf };
-  HUB.baseOf = (id) => String(id).split(/[|#+]/)[0]; HUB.rarityOf = (id) => (/\|rare/.test(id) ? 'rare' : 'normal');
+// ---- salvage: one rule everywhere - plain unlocked pieces of the chosen grades, then the guard's verdict ----
+t('salvage: only plain unlocked pieces of the chosen grades; the verdict is the guard\'s', () => {
+  const keep = { store: HUB.store, rarityOf: HUB.rarityOf, baseOf: HUB.baseOf, guardRules: HUB.guardRules };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|rare/.test(id) ? 'rare' : 'normal');
   HUB.store = { data: { settings: {} }, save() {} };
-  const g = { adapter: { inv: new Map([['sword_t10_tide#a', 1], ['sword_t10#b', 1], ['robe_t9|rare#c', 1]]), locks: new Set() } };
+  const g = { adapter: { inv: new Map([['sword_t10_tide#a', 1], ['sword_t10#b', 1], ['robe_t9|rare#c', 1], ['bow_t9^ins_x#d', 1], ['axe_t9+15#e', 1], ['mace_t9#f', 1]]), locks: new Set(['mace_t9#f']) } };
   assert.deepStrictEqual(HUB.salvageable(g, ['normal', 'rare']).sort(), ['robe_t9|rare#c', 'sword_t10#b']);
-  assert.deepStrictEqual(HUB.salvageable(g, ['normal'], { keepTide: false }).sort(), ['sword_t10#b', 'sword_t10_tide#a']);
+  assert.deepStrictEqual(HUB.salvageable(g, ['normal']), ['sword_t10#b']);
   assert.deepStrictEqual(HUB.salvageable(g, []), []);
-  const accounts = { 1: {}, 2: { salvage: { rarities: ['rare'], maxPrice: 5, keepTide: false } } }; HUB.account = (id) => accounts[id];
-  const common = HUB.salvageSet(1, ['normal'], { maxPrice: 100 }); const own = HUB.salvageSet(2, ['normal'], { maxPrice: 100 });
-  assert.deepStrictEqual([common.own, common.rarities, common.opt.maxPrice, common.opt.keepTide], [false, ['normal'], 100, true]);
-  assert.deepStrictEqual([own.own, own.rarities, own.opt.maxPrice, own.opt.keepTide], [true, ['rare'], 5, false]);
+  HUB.guardRules = (gg, id) => (id === 'sword_t10#b' ? { action: 'salvage', why: ['x'] } : { action: 'list', why: ['y'], price: 5 });
+  assert.strictEqual(HUB.salvageVerdict(g, 'sword_t10#b').salvage, true);
+  assert.deepStrictEqual([HUB.salvageVerdict(g, 'robe_t9|rare#c').salvage, HUB.salvageVerdict(g, 'robe_t9|rare#c').action], [false, 'list']);
+  assert.strictEqual(HUB.salvageVerdict(g, 'mace_t9#f').salvage, false);
+  assert.strictEqual(HUB.salvageVerdict(g, 'bow_t9^ins_x#d').salvage, false);
   Object.assign(HUB, keep);
 });
 // ---- the Telegram token is written encrypted when the OS has a store for it ----
@@ -679,5 +681,18 @@ t('recall: every listing back to the bag, only after "yes"; salvage gate refuses
     const r = await HUB.marketRecall(1, g, true); assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [5, 6]); assert.strictEqual(r.n, 2);
   } finally { Object.assign(HUB, keep); }
   assert.deepStrictEqual(['sword_t3#a', 'staff_t3|a:1:2#m', 'shield_t10_tide#t', 'bow_t10^ins_x#i', 'boots_t10!set_a#s', 'axe_t12|atk:1,str:1,dex:1,vit:1#e', 'robe_t4~1#q', 'sword_t4+3#r'].map(HUB.safeToSalvage), [true, true, false, false, false, true, false, false]);
+});
+t('market watch: "below" fires on the cheapest listing, "above" on what really sells (the quote), never on one troll sale', () => {
+  const keep = { store: HUB.store, notify: HUB.notify, pushState: HUB.pushState };
+  const sent = []; HUB.notify = (a, k, m) => sent.push(m); HUB.pushState = () => {};
+  HUB.store = { data: { settings: {}, marketWatch: [{ itemId: 'gem#x', key: 'gem|epic', name: 'Gem', below: 900, above: 5000 }] }, save() {} };
+  try {
+    HUB.marketWatchSeen({ type: 'market', id: 'gem#x', key: 'gem|epic', low: 1000, last: 90000, stock: 3, vol7: 4, q: { fair: 1200, ask: 1100, sellable: true } });
+    assert.strictEqual(sent.length, 0, 'one 90,000 sale against a 1,200 median: no "above" alert');
+    const v = HUB.marketLive.get('gem|epic'); assert.deepStrictEqual([v.fair, v.ask, v.sellable], [1200, 1100, true]);
+    HUB.marketWatchSeen({ type: 'market', id: 'gem#x', key: 'gem|epic', low: 850, last: 1000, q: { fair: 6000, ask: 5900, sellable: true } });
+    assert.strictEqual(sent.length, 2); assert.ok(/ถูกสุด 850/.test(sent[0])); assert.ok(/ขายได้จริง 6,000/.test(sent[1]));
+    assert.strictEqual(HUB.marketLive.get('gem|epic').stock, 3, 'an answer without stock keeps the last known stock');
+  } finally { Object.assign(HUB, keep); HUB.marketLive.delete('gem|epic'); }
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

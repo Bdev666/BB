@@ -50,7 +50,7 @@ HUB.labMeRef = null;
 HUB.selftest = require('./selftest').create({
   games: HUB.games, log: HUB.log, store: () => HUB.store, version: () => app.getVersion(),
   salvageable: (...a) => HUB.salvageable(...a), tradableGear: (...a) => HUB.tradableGear(...a), priceGear: (...a) => HUB.priceGear(...a),
-  salvageOpts: (...a) => HUB.salvageOpts(...a), salvageVerdict: (...a) => HUB.salvageVerdict(...a), sendInput: (...a) => HUB.sendInput(...a),
+  salvageVerdict: (...a) => HUB.salvageVerdict(...a), sendInput: (...a) => HUB.sendInput(...a),
   runCommand: (...a) => HUB.runCommand(...a), MARKET_FILTER: HUB.MARKET_FILTER, labMe: (id) => (HUB.labMeRef ? HUB.labMeRef(id) : null),
   labPredict: (p) => HUB.labCall(`window.__bdLab.predict(${JSON.stringify(p)})`),
   // per character: real hit / formula hit (median over skills), eased in over time
@@ -89,7 +89,7 @@ function blankRuntime() {
     loadedAt: null,
   };
 }
-HUB.rt = HUB.rt = function rt(id) {
+HUB.rt = function rt(id) {
   if (!HUB.games.has(id)) HUB.games.set(id, { ...blankRuntime(), accId: id });
   return HUB.games.get(id);
 };;
@@ -118,7 +118,6 @@ function publicState() {
         bounty: HUB.bountyStatus(g),
         spam: { ...HUB.spamCfg(a.id), state: g.spamState || '' },
         turbo: HUB.refineView(g),
-        salvageSet: a.salvage || null,
         advice: g.advice || [],
         health: (() => { try { return HUB.sysHealth(a.id, g); } catch { return []; } })(),
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
@@ -845,9 +844,7 @@ async function commandAll(cmd, arg) {
       r = await HUB.gameCommand(id, cmd, arg);
     } else if (cmd === 'salvageAll') {
       // unlocked gear of the chosen grades in this account's bag (the player confirmed the counts first)
-      const S = HUB.salvageSet(id, arg.rarities, arg); const opt = S.opt;
-      if (opt.byPrice) await HUB.priceGear(id, HUB.salvageable(g, S.rarities, { keepTide: opt.keepTide }));
-      const ids = HUB.salvageable(g, S.rarities, opt);
+      const { ok: ids } = await HUB.salvagePlan(id, arg.rarities);
       r = ids.length ? await HUB.gameCommand(id, 'salvage', { itemIds: ids }) : { ok: true, skipped: true, error: 'ไม่มีอุปกรณ์ให้ย่อย' };
       if (r.ok && ids.length) r.count = ids.length;
     } else {
@@ -1271,13 +1268,8 @@ function registerIpc() {
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
-    if (patch.salvageByPrice !== undefined) s.salvageByPrice = !!patch.salvageByPrice;
-    if (patch.salvageMaxPrice !== undefined) s.salvageMaxPrice = Math.max(0, Number(patch.salvageMaxPrice) || 0);
-    if (patch.salvageUnknownOk !== undefined) s.salvageUnknownOk = !!patch.salvageUnknownOk;
     if (patch.guardMode !== undefined && ['observe', 'lock'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
     for (const [k, lo, hi] of [['guardLockCap', 0, 300], ['bagAt', 20, 95], ['bagSalvageCap', 1, 100], ['listMin', 10000, 10000000000]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
-    if (patch.salvageKeepTide !== undefined) s.salvageKeepTide = !!patch.salvageKeepTide;
-    if (patch.salvageKeepVol !== undefined) s.salvageKeepVol = Math.max(0, Number(patch.salvageKeepVol) || 0);
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
     if (patch.valuableMinGold !== undefined) s.valuableMinGold = Math.max(0, Number(patch.valuableMinGold) || 0);
     if (patch.bossLeadMinutes !== undefined) s.bossLeadMinutes = Math.min(60, Math.max(1, Number(patch.bossLeadMinutes) || 5));
@@ -1353,7 +1345,6 @@ function registerIpc() {
   handle('ab-stop', (id) => { const g = HUB.games.get(id); if (g && g.ab) g.ab.phase = null; return { ok: true }; });
   handle('claim-rewards-all', async () => { const r = []; for (const [id, g] of HUB.openGames()) if (g.inGame && !g.demo) r.push({ id, ...(await HUB.claimRewards(id)) }); return r; }); // eslint-disable-line no-await-in-loop
   handle('bounty-all', async (on) => { const r = []; for (const [id, g] of HUB.openGames()) if (g.inGame && !g.demo) r.push({ id, ...(await HUB.bountyStart(id, on !== false)) }); return r; }); // eslint-disable-line no-await-in-loop
-  // how many unlocked gear pieces each account would salvage (shown before confirming)
   handle('lab-info', () => HUB.labCall('window.__bdLab.info()'));
   // real DPS: sum this character's own hits for N seconds (count from the first hit)
   handle('measure-start', (id, seconds) => {
@@ -1467,7 +1458,7 @@ function registerIpc() {
   // market prices this PC has seen (Essence, ore, Spirit Coin ...), per monster, handed to the Lab to rank maps
   const dropValues = () => {
     const DROPS = require('./mob-drops'); const PRICE = require('./drop-prices'); const market = {};
-    for (const [, g] of HUB.games) for (const [id, v] of (g.data && g.data.itemPrices) || []) if (v && v.price > 0) market[HUB.baseOf(id)] = Math.max(market[HUB.baseOf(id)] || 0, v.price);
+    for (const [, g] of HUB.games) for (const [id, v] of (g.data && g.data.itemPrices) || []) { const w = HUB.worthOf(v); if (w > 0) market[HUB.baseOf(id)] = Math.max(market[HUB.baseOf(id)] || 0, w); }
     const out = {};
     for (const [mob, m] of Object.entries(DROPS)) {
       let part = 0; let val = 0;
@@ -1524,25 +1515,18 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
     } catch (err) { HUB.log.warn('log bundle:', err.message); return { ok: false, error: err.message }; }
   });
   handle('open-selftest', () => { const d = HUB.path.join(HUB.log.dir(), 'selftest'); HUB.fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
-  handle('salvage-preview', async (rarities, o) => {
+  // all accounts: how many pieces of the chosen grades the one rule (guard verdict) would salvage, after a fresh price check
+  handle('salvage-preview', async (rarities) => {
     const list = HUB.openGames().filter(([, g]) => g.inGame && !g.demo);
-    const sets = new Map(list.map(([id]) => [id, HUB.salvageSet(id, rarities, o)])); // each account's own set when it has one
-    await Promise.all(list.map(([id, g]) => (sets.get(id).opt.byPrice ? HUB.priceGear(id, HUB.salvageable(g, sets.get(id).rarities, sets.get(id).opt)) : null)));
-    return list.map(([id, g]) => { const S = sets.get(id); const all = HUB.salvageable(g, S.rarities, { keepTide: S.opt.keepTide }); const ok = S.opt.byPrice ? HUB.salvageable(g, S.rarities, S.opt) : all; return { id, name: g.data.stats.name || HUB.account(id).name, count: ok.length, kept: all.length - ok.length, own: S.own, rarities: S.rarities }; });
+    const plans = await Promise.all(list.map(([id]) => HUB.salvagePlan(id, rarities)));
+    return list.map(([id, g], i) => ({ id, name: g.data.stats.name || HUB.account(id).name, count: plans[i].ok.length, kept: plans[i].kept }));
   });
-  // one account: every unlocked gear piece with its market numbers and the verdict
-  handle('salvage-verdicts', async (id, o) => {
+  // one account: every unlocked gear piece with its verdict and why (the same rule the bag run uses)
+  handle('salvage-verdicts', async (id) => {
     const g = HUB.games.get(id); if (!g || !g.inGame) return null;
-    const opt = HUB.salvageOpts(o);
-    const all = HUB.salvageable(g, ['normal', 'magic', 'rare', 'epic']);
-    await HUB.priceGear(id, all);
-    return { opt, items: all.map((x) => ({ id: x, ...HUB.salvageVerdict(g, x, opt) })) };
-  });
-  handle('account-salvage', (id, set) => {
-    const a = HUB.account(id); if (!a) return { ok: false };
-    if (!set) delete a.salvage;
-    else a.salvage = { rarities: (set.rarities || []).filter((x) => ['normal', 'magic', 'rare', 'epic'].includes(x)), ...(set.maxPrice != null ? { maxPrice: Math.max(0, Number(set.maxPrice) || 0) } : {}), ...(set.keepTide != null ? { keepTide: !!set.keepTide } : {}) };
-    HUB.store.save(); HUB.pushState(); return { ok: true };
+    const gear = HUB.tradableGear(g).concat(g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && !g.adapter.locks.has(x) && g.adapter.bound.has(x)) : []);
+    await HUB.priceGear(id, gear.filter((x) => HUB.safeToSalvage(x)));
+    return { items: gear.map((x) => ({ id: x, ...HUB.salvageVerdict(g, x) })) };
   });
   handle('bag-run', async (id) => { const out = []; for (const [aid, g] of HUB.openGames()) if ((id == null || aid === id) && g.inGame && !g.demo) out.push({ id: aid, ...(await HUB.bagRun(aid, 'ปุ่ม')) }); return out; }); // eslint-disable-line no-await-in-loop
   handle('guard-report', async (refresh) => (refresh || !HUB.guardLast ? HUB.guardRun(false) : HUB.guardLast));

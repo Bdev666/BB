@@ -561,9 +561,14 @@ async function openMarketSell(opt = {}) {
       const p = ip[r.g.id];
       if (!p || r.filled) continue;
       r.filled = true;
-      r.info.textContent = p.price ? `ตลาด: ${p.basis === 'last' ? `ขายล่าสุด ${G(p.price)}${p.low ? ` · ถูกสุดตอนนี้ ${G(p.low)}` : ''}` : `ยังไม่เคยขายออก · ถูกสุด ${G(p.price)}`} · วางขาย ${p.stock} · ขาย 7 วัน ${p.vol7}` : 'ยังไม่มีคนขายชนิด+เกรดนี้ในตลาด ตั้งราคาเอง';
-      if (p.price) r.price.value = String(Math.max(1, (p.basis === 'listed' ? p.price - 1 : p.price))); // the last real sale (or just under the cheapest listing when nothing ever sold)
-      r.box.checked = !!p.price && p.price >= min;
+      // the same quote the bag run lists at (game-adapter marketQuote): median of the real sales, 1% under a cheaper realistic listing
+      const q = p.q; const last = p.last || (p.basis === 'last' ? p.price : 0); const low = p.low || (p.basis === 'listed' ? p.price : 0);
+      const ask = q && q.ask ? Math.round(q.ask) : last && low ? Math.min(last, low) : last || (low ? low - 1 : 0);
+      r.info.textContent = q && q.fair
+        ? `ราคากลาง ${G(Math.round(q.fair))} (ขายจริง ${q.sold14 ?? '?'} ครั้ง/14 วัน)${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · ${q.sellable ? `แนะนำตั้ง ${G(ask)}` : `⚠ ขายช้า: ${q.why || 'ไม่แน่ใจว่าจะขายออก'}`}`
+        : last || low ? `ตลาด: ${last ? `ขายล่าสุด ${G(last)}` : 'ยังไม่เคยขายออก'}${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · วางขาย ${p.stock || 0} · ขาย 7 วัน ${p.vol7 || 0}` : 'ยังไม่มีคนขายชนิด+เกรดนี้ในตลาด';
+      if (ask > 0) r.price.value = String(Math.max(1, ask));
+      r.box.checked = ask > 0 && ask >= min && (!q || q.sellable);
     }
   };
   minBox.addEventListener('change', () => { for (const r of rows) r.filled = false; fill(); });

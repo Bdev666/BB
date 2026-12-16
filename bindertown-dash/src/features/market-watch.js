@@ -17,18 +17,22 @@ HUB.marketWatchSeen = function marketWatchSeen(ev) {
     if (!w.key && ev.key) w.key = ev.key;
     const k = w.key || w.itemId;
     const prev = HUB.marketLive.get(k);
-    const view = { low: ev.low != null ? ev.low : ev.price != null && ev.basis === 'listed' ? ev.price : 0, last: ev.last || 0, stock: ev.stock || 0, vol7: ev.vol7 || 0, at: now, prevLow: prev ? prev.low : null, prevLast: prev ? prev.last : null };
+    // fair / ask: the quote (game-adapter marketQuote: median of the real sales, troll sales cut) - the same price the bag run lists at
+    const q = ev.q || null;
+    const view = { low: ev.low != null ? ev.low : ev.price != null && ev.basis === 'listed' ? ev.price : 0, last: ev.last || 0, stock: ev.stock != null ? ev.stock : prev ? prev.stock : 0, vol7: ev.vol7 != null ? ev.vol7 : prev ? prev.vol7 : 0, fair: q && q.fair ? Math.round(q.fair) : prev && !q ? prev.fair : 0, ask: q && q.ask ? Math.round(q.ask) : prev && !q ? prev.ask : 0, sellable: q ? !!q.sellable : !!(prev && prev.sellable), at: now, prevLow: prev ? prev.low : null, prevLast: prev ? prev.last : null };
     HUB.marketLive.set(k, view);
     w.at = now;
     const h = HUB.mwHist(); const list = h[k] || (h[k] = []);
     const lastPt = list[list.length - 1];
     if (!lastPt || now - lastPt[0] > 60000 || lastPt[1] !== view.low || lastPt[2] !== view.last) { list.push([now, view.low, view.last, view.stock, view.vol7]); if (list.length > 500) list.splice(0, list.length - 500); }
     // alerts: lowest listing at or under "below", or at or over "above" (once per crossing)
-    const price = view.last || view.low; // the last real sale first, like every other price in the program
-    if (w.below && price && price <= w.below && !w.belowSent) { w.belowSent = true; HUB.notify(null, 'marketWatch', `📉 ${w.name}: ตลาดกลาง${view.last ? 'ขายล่าสุด' : 'ถูกสุด'} ${Math.round(price).toLocaleString('en-US')} G (≤ ${Math.round(w.below).toLocaleString('en-US')})`); }
-    if (w.below && price > w.below) w.belowSent = false;
-    if (w.above && price && price >= w.above && !w.aboveSent) { w.aboveSent = true; HUB.notify(null, 'marketWatch', `📈 ${w.name}: ตลาดกลาง ${Math.round(price).toLocaleString('en-US')} G (≥ ${Math.round(w.above).toLocaleString('en-US')})`); }
-    if (w.above && price < w.above) w.aboveSent = false;
+    // alerts: "below" = something can be bought that cheap now (lowest listing); "above" = it really sells that high (the quote's fair
+    // price, else the last sale) - one troll listing or one odd sale never fires an alert
+    const buy = view.low || 0; const worth = view.fair || view.last || 0;
+    if (w.below && buy && buy <= w.below && !w.belowSent) { w.belowSent = true; HUB.notify(null, 'marketWatch', `📉 ${w.name}: ตลาดกลางถูกสุด ${Math.round(buy).toLocaleString('en-US')} G (≤ ${Math.round(w.below).toLocaleString('en-US')})`); }
+    if (w.below && buy > w.below) w.belowSent = false;
+    if (w.above && worth && worth >= w.above && !w.aboveSent) { w.aboveSent = true; HUB.notify(null, 'marketWatch', `📈 ${w.name}: ราคาที่ขายได้จริง ${Math.round(worth).toLocaleString('en-US')} G (≥ ${Math.round(w.above).toLocaleString('en-US')})`); }
+    if (w.above && worth < w.above) w.aboveSent = false;
   }
   HUB.store.save();
   HUB.pushState();

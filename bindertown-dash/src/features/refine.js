@@ -6,12 +6,15 @@ const HUB = require('../core/hub');
 // until the target level, a refusal (no Gold / material / max), a level lost when "stop on drop" is on, or the player stops it.
 // Gold and materials are spent exactly as the game's button would spend them: the player starts it, picks the piece and the target.
 // patch 12 Dec (game code, build 20261212): +15 goes on five more steps "I".."V" (+16..+20 in the item id), only for Tier 10+ gear;
-// each strike there costs 1,000,000 Gold + 1 deep stone, base chance 5.88 / 3.845 / 3.125 / 1 / 0.15 %. Below Tier 10 the top is +15.
-const REFINE_TOP = 15; const REFINE_DEEP_TOP = 20; const DEEP_GOLD = 1000000; const DEEP_CHANCE = [5.88, 3.845, 3.125, 1, 0.15];
-const tierOfRef = (ref) => +((/_t(\d+)/.exec(String(ref || '').split('|')[0]) || [])[1] || 0);
-const topFor = (ref) => { const tr = tierOfRef(ref); return tr && tr < 10 ? REFINE_TOP : REFINE_DEEP_TOP; }; // no tier in the id (rings, uniques…): the game decides
+// each strike there costs Gold by the piece's frame colour + 1 deep stone (patch 16 Dec, build 20261216: Normal / Magic 400,000 · Rare
+// 600,000 · Epic 800,000 · Unique 1,000,000; it was 1,000,000 for all), base chance 5.88 / 3.845 / 3.125 / 1 / 0.15 %. Below Tier 10 the top is +15.
+const { tierOf, rarityOf } = require('../game-adapter');
+const REFINE_TOP = 15; const REFINE_DEEP_TOP = 20; const DEEP_CHANCE = [5.88, 3.845, 3.125, 1, 0.15];
+const DEEP_GOLD_BY = { normal: 400000, magic: 400000, rare: 600000, epic: 800000 };
+const deepGold = (ref) => DEEP_GOLD_BY[rarityOf(ref)] || 1000000;
+const topFor = (ref) => { const tr = tierOf(ref); return tr && tr < 10 ? REFINE_TOP : REFINE_DEEP_TOP; }; // no tier in the id (rings, uniques…): the game decides
 const lvName = (n) => (n > REFINE_TOP ? ['I', 'II', 'III', 'IV', 'V'][Math.min(REFINE_DEEP_TOP, n) - 16] : `+${n}`);
-HUB.refineName = lvName; HUB.refineTop = topFor; HUB.refineDeep = { gold: DEEP_GOLD, chance: DEEP_CHANCE };
+HUB.refineName = lvName; HUB.refineTop = topFor; HUB.refineDeep = { gold: deepGold, chance: DEEP_CHANCE };
 const levelOf = (ref) => { const m = /\+(\d+)/.exec(String(ref || '').split('|')[0]); return m ? Number(m[1]) : 0; };
 HUB.refineLevelOf = levelOf;
 HUB.refineView = (g) => { const t = g && g.turbo; return t ? { running: !!t.running, itemId: t.itemId, level: t.level, target: t.target, n: t.n, ok: t.ok, fail: t.fail, drop: t.drop, why: t.why || '', sec: Math.round(((t.endedAt || Date.now()) - t.startedAt) / 1000), protect: t.protect } : null; };
@@ -40,7 +43,8 @@ HUB.refineStart = async function refineStart(id, o) {
       if (!g.win || g.win.isDestroyed() || g.status !== 'online') { t.why = 'เกมหลุด'; break; }
       if (t.level >= target) { t.why = `ถึง ${lvName(target)} แล้ว`; break; }
       const sv = Number(g.data.stats.silver); if (t.keepSilver && Number.isFinite(sv) && sv <= t.keepSilver) { t.why = 'Gold เหลือน้อยกว่าที่ตั้งเก็บไว้'; break; }
-      if (t.level >= REFINE_TOP && Number.isFinite(sv) && sv < DEEP_GOLD) { t.why = 'Gold ไม่ถึง 1,000,000 (ขั้น I–V ตีครั้งละ 1M)'; break; }
+      const need = deepGold(t.itemId);
+      if (t.level >= REFINE_TOP && Number.isFinite(sv) && sv < need) { t.why = `Gold ไม่ถึง ${need.toLocaleString('en-US')} (ขั้น I–V ของชิ้นนี้ตีครั้งละเท่านี้)`; break; }
       const sentAt = Date.now();
       const reply = new Promise((res) => { g.turboWait = res; setTimeout(() => { if (g.turboWait === res) { g.turboWait = null; res(null); } }, 6000); });
       await HUB.sendInput(id, { type: 'refine', itemId: t.itemId, protect: t.protect }); // eslint-disable-line no-await-in-loop
