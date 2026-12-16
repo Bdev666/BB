@@ -29,6 +29,8 @@ const clock = (t) => new Date(t).toLocaleTimeString('th-TH', { hour: '2-digit', 
 const pickNo = (id) => HUB.store.data.accounts.findIndex((a) => a.id === id) + 1;
 const farmHere = (id, g) => { try { return HUB.farmSummary(id, g.data.stats.level || 0, Math.floor(Date.now() / 60000) - 60).find((x) => x.map === HUB.mapOf(g)); } catch { return null; } };
 const ALERT_TH = { disconnect: 'หลุดจากเซิร์ฟเวอร์', reconnectLimit: 'หลุดนาน กำลังลองต่อ', idle: 'AUTO ไม่ทำงาน', death: 'ตาย', potion: 'ยาใกล้หมด', item: 'ของใกล้หมด', weight: 'กระเป๋าหนัก', weightFull: 'กระเป๋าเต็ม', premium: 'Premium ใกล้หมด', login: 'ต้องล็อกอินใหม่', elsewhere: 'ถูกเปิดที่อื่น', staff: 'ถูกทีมงานตัดการเชื่อมต่อ', maintenance: 'เกมปิดปรับปรุง', crash: 'หน้าเกมค้าง/ดับ', uiMissing: 'ปุ่มเกมบางปุ่มหาไม่เจอ' };
+// the market bot's own numbers (market-bot.js): asks sent vs answered from an earlier answer of the same kind + grade
+const botLine = () => { if (!HUB.marketBotStats) return ''; const b = HUB.marketBotStats(); return `\n🤖 บอทตลาด: ถามตลาด ${b.asked} ครั้ง · ใช้คำตอบเดิมของชนิด+เกรดเดียวกัน ${b.served + b.shared} ชิ้น · ลงขายเอง ${b.listed} ชิ้น (ตั้งแต่ ${clock(b.since)})`; };
 // /set: the automations worth switching from a phone: [setting, what it does]
 const SWITCH = {
   จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'ย่อยอุปกรณ์ที่ขายไม่ได้'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ที่ขายออกจริง'],
@@ -606,7 +608,7 @@ async function remoteCommand(text) {
         if (!m) return `– ${name}: ยังไม่รู้ (ระบบจะเช็คเองหลังลงขาย)`;
         const pend = (g.pending || []).filter((p) => p.state === 'waiting').length;
         return `🏷 ${name}: ลงขายอยู่ ${m.list.length} ชิ้น (เช็ค ${clock(m.at)})${pend ? ` · รอขึ้นตลาด ${pend}` : ''}\n${m.list.slice(0, 10).map((x) => `   ${HUB.pretty(HUB.baseOf(x.itemId))}${x.qty > 1 ? ` ×${x.qty}` : ''} — ${shortNum(x.price)} G`).join('\n')}${m.list.length > 10 ? `\n   …อีก ${m.list.length - 10}` : ''}`;
-      }).join('\n') || 'ไม่มีบัญชีที่เลือก';
+      }).join('\n') + botLine() || 'ไม่มีบัญชีที่เลือก';
     }
     case '/premium': {
       const [n, mode] = arg.split(/\s+/); const ids = pickAccounts(n || '');

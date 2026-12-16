@@ -25,9 +25,14 @@ HUB.sendInput = function sendInput(id, obj) {
 };
 
 const priceAsked = new Map(); // itemId -> time
+// force: true = ask even if this piece was asked in the last 10 minutes; 'live' = always a new answer from the market (the price checker)
 HUB.requestPrice = function requestPrice(id, itemId, force = false) {
   const last = priceAsked.get(itemId) || 0;
   if (!force && Date.now() - last < 10 * 60 * 1000) return Promise.resolve(true);
+  // the market bot: the same kind + grade answered a moment ago (or on its way) = no new ask. Not for a drop waiting for its
+  // "valuable" notice (that one needs the answer event) and not for the price checker.
+  const g0 = HUB.rt(id);
+  if (force !== 'live' && HUB.marketServe && !(g0.valuableWait && g0.valuableWait.has(itemId)) && HUB.marketServe(itemId)) return Promise.resolve(true);
   priceAsked.set(itemId, Date.now());
   // remember what was asked: the board may answer with its own id for the kind + grade (not the bag piece's id)
   const g = HUB.rt(id); g.priceAsks = (g.priceAsks || []).filter((a) => Date.now() - a.at < 8000); g.priceAsks.push({ id: itemId, at: Date.now() });

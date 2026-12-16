@@ -91,7 +91,7 @@ HUB.priceCheck = async function priceCheck(itemId, opt = {}) {
   const r = { ok: true, d, at: Date.now() };
   // 1) the kind + grade: real sales (marketItem + marketGuide), fresh
   const t0 = Date.now();
-  await HUB.requestPrice(id, itemId, true);
+  await HUB.requestPrice(id, itemId, 'live');
   const p = await waitFor(() => { const x = g.data.itemPrices.get(itemId); return x && x.at >= t0 && x.q && (x.q.src === 'sales' || !d.gear) ? x : null; }, 6000) || g.data.itemPrices.get(itemId);
   r.kind = p && p.q ? { ...p.q } : null;
   // the same kind on the board with the same marks (its listings carry full ids)

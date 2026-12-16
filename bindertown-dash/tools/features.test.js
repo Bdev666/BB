@@ -18,6 +18,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'reconnect'));
 require(path.join(__dirname, '..', 'src', 'features', 'refine'));
 require(path.join(__dirname, '..', 'src', 'features', 'bag'));
 require(path.join(__dirname, '..', 'src', 'features', 'market-watch'));
+require(path.join(__dirname, '..', 'src', 'features', 'market-bot'));
 require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -694,5 +695,22 @@ t('market watch: "below" fires on the cheapest listing, "above" on what really s
     assert.strictEqual(sent.length, 2); assert.ok(/ถูกสุด 850/.test(sent[0])); assert.ok(/ขายได้จริง 6,000/.test(sent[1]));
     assert.strictEqual(HUB.marketLive.get('gem|epic').stock, 3, 'an answer without stock keeps the last known stock');
   } finally { Object.assign(HUB, keep); HUB.marketLive.delete('gem|epic'); }
+});
+t('market bot: one sell-guide answer prices every piece of that kind + grade in every bag; a fresh kind is not asked again', () => {
+  const keep = { games: HUB.games, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => ['normal', 'magic', 'magic', 'rare', 'epic'][Math.min(4, ((/\|([^#]*)/.exec(id) || [])[1] || '').split(',').filter(Boolean).length)];
+  const mk = (ids) => { const got = new Map(); return { adapter: { inv: new Map(ids.map((x) => [x, 1])) }, data: { ingest: (ev) => got.set(ev.id, ev), got } }; };
+  const epic = 'ring_t10|a:1:1,b:1:1,c:1:1,d:1:1'; const g1 = mk([`${epic}#1`, 'ring_t10|a:1:1#2']); const g2 = mk([`${epic.replace('a:1:1', 'z:9:9')}#3`]);
+  HUB.games = new Map([[1, g1], [2, g2]]);
+  try {
+    const ev = { type: 'market', id: `${epic}#1`, q: { src: 'sales', fair: 250000, ask: 245000, sellable: true }, t: Date.now() };
+    assert.strictEqual(HUB.marketShare(ev), 1, 'the other Epic ring (another account, other affixes) gets it');
+    assert.ok(g2.data.got.has(`${epic.replace('a:1:1', 'z:9:9')}#3`)); assert.ok(!g1.data.got.has('ring_t10|a:1:1#2'), 'a Magic ring is another price');
+    assert.strictEqual(HUB.marketShare({ ...ev, q: { src: 'board', fair: 1 } }), 0, 'a board answer (grade not certain) is not shared');
+    assert.strictEqual(HUB.marketServe(`${epic}#9`), true, 'fresh answer for this kind + grade: no new ask');
+    assert.strictEqual(HUB.marketServe('ring_t10|a:1:1#2'), false, 'Magic never asked: ask');
+    assert.strictEqual(HUB.marketServe('ring_t10|a:1:1#7'), true, 'the Magic ask is on its way: not sent twice');
+    assert.strictEqual(HUB.marketServe('potion'), false, 'non-gear: asked as before');
+  } finally { Object.assign(HUB, keep); }
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

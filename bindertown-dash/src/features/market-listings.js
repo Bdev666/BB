@@ -15,20 +15,13 @@ HUB.onMyListings = function onMyListings(id, list, ev = {}) {
   }
 };
 // once the market's delay is over, look at "my listings" for each account with listings waiting
-let marketTickN = 0;
 HUB.marketTick = function marketTick() {
-  marketTickN++;
   for (const [id, g] of HUB.games) {
     if (g.status !== 'online') continue;
     g.pending = g.pending.filter((p) => Date.now() - p.at < 60 * 60 * 1000 && !(p.state === 'listed' && Date.now() - p.at > 15 * 60 * 1000));
     const due = g.pending.some((p) => p.state === 'waiting' && Date.now() - p.at > HUB.LISTING_DELAY_MS);
     if (due && (!g.myListings || Date.now() - g.myListings.at > 50 * 1000)) HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
-    // price gear pieces the dashboard has no market price for yet (a few per minute, like browsing)
-    if (marketTickN % 4 === 0) {
-      const ip = g.data.itemPrices;
-      const todo = HUB.tradableGear(g).filter((x) => !ip.has(x) || Date.now() - ip.get(x).at > 30 * 60 * 1000).slice(0, 3);
-      todo.forEach((x, i) => setTimeout(() => HUB.requestPrice(id, x), i * 500));
-    }
+    // bag pieces without a price: asked by the market bot (market-bot.js), one ask per kind + grade for all accounts
   }
 };
 
@@ -67,7 +60,7 @@ HUB.priceGear = async function priceGear(id, ids) {
   for (let round = 0; round < 3 && missing.length; round++) {
     for (const x of missing) { await HUB.requestPrice(id, x, true); await HUB.sleep(round ? 800 : 450); } // eslint-disable-line no-await-in-loop
     await HUB.sleep(2500); // eslint-disable-line no-await-in-loop
-    missing = missing.filter((x) => !g.data.itemPrices.has(x) || g.data.itemPrices.get(x).at < t0 - 1000);
+    missing = missing.filter((x) => !g.data.itemPrices.has(x) || g.data.itemPrices.get(x).at < t0 - 5 * 60000); // shared by the market bot within 5 min = answered
   }
   HUB.selftest.count(id, 'priceAsked', todo.length); HUB.selftest.count(id, 'priceMissed', missing.length);
   if (todo.length) g.sysPrice = { asked: todo.length, answered: todo.length - missing.length, at: Date.now() }; // for the health panel

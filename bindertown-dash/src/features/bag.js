@@ -266,6 +266,18 @@ HUB.junkSellNow = async function junkSellNow(id) {
 };
 
 HUB.bagRun.__salvage = salvageGear; // for the tests
+// the market bot (market-bot.js): list what really sells now, with the same rule and price as the bag run (Premium, "ลงตลาด" on)
+HUB.listNow = async function listNow(id) {
+  const g = HUB.games.get(id); if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
+  if (g.bagBusy) return { ok: false, error: 'กำลังจัดกระเป๋าอยู่' };
+  if (HUB.store.data.settings.autoList === false || !HUB.isPremium(id, g)) return { ok: false, error: 'ลงตลาดปิดอยู่ / ไม่มี Premium' };
+  g.bagBusy = true;
+  try {
+    const listed = await listGear(id, g);
+    if (listed.length) { HUB.log.info(`acc ${id}: market bot listed ${listed.length} [${listed.join(', ')}]`); g.data.log('other', `🏷 บอทตลาดลงขาย ${listed.join(' · ')} G`); }
+    return { ok: true, listed };
+  } finally { g.bagBusy = false; HUB.pushState(); }
+};
 
 // ---------- the game's own AUTO loot filter: Normal / Magic gear is never picked up (the bag stays free for materials) ----------
 // Game code, build 20261212: AUTO Settings › "เก็บของ" has one button per kind ([data-lk] in #au-lootfilter: craft, use, valuable, ...,

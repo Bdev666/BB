@@ -666,6 +666,7 @@ function handleEvents(id, events) {
         }
         // prices are the same for every account on the server
         for (const [, other] of HUB.games) if (other !== g) other.data.ingest(ev);
+        HUB.marketShare(ev); // the market bot: one answer for every piece of this kind + grade in every bag
         HUB.marketWatchSeen(ev);
         const wKey = g.valuableWait.has(ev.id) ? ev.id : askedId;
         const wait = g.valuableWait.get(wKey);
@@ -906,6 +907,7 @@ require('./features/bag');
 require('./features/health');
 require('./features/advisor');
 require('./features/price-check');
+require('./features/market-bot');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1658,6 +1660,7 @@ app.whenReady().then(() => {
     ['alerts, idle, RAM', tick, 15000],
     ['boss clocks', HUB.bossTick, 15000],
     ['market listings', HUB.marketTick, 15000],
+    ['market bot: one ask per kind + grade for all bags, list what really sells', () => HUB.marketBotTick(), 2 * 60000, 90000],
     ['respawn in place', HUB.autoRespawnTick, 15000],
     ['farm: ledger, stuck AUTO, town / death notes', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],
