@@ -208,8 +208,15 @@ const RARITY_LABEL = { normal: 'Normal', magic: 'Magic', rare: 'Rare', epic: 'Ep
 // what the market's item view asks for (the game sends its board filter along)
 // The game keeps item locks (and bound items) by the item's "#uuid" part, not the whole id:
 // a set that answers for either form, so a locked piece is never offered for salvage or sale.
+// Matched by the "#uuid" on both sides (17 Dec): a lock entry made before a refine / seal still names the old full id ("..+12#u") while
+// the bag now says "..+15#u"; the piece is the same and stays locked for every sale / salvage / listing here.
+const uuidPart = (k) => { const s = String(k || ''); const i = s.lastIndexOf('#'); return i >= 0 ? s.slice(i) : ''; };
 class ItemKeySet extends Set {
-  has(k) { if (super.has(k)) return true; const s = String(k || ''); const i = s.indexOf('#'); return i >= 0 && super.has(s.slice(i)); }
+  constructor(it) { super(); this.uuids = new Set(); if (it) for (const k of it) this.add(k); }
+  add(k) { super.add(k); const u = uuidPart(k); if (u && this.uuids) this.uuids.add(u); return this; }
+  delete(k) { const r = super.delete(k); const u = uuidPart(k); if (u && this.uuids && ![...this].some((x) => uuidPart(x) === u)) this.uuids.delete(u); return r; }
+  clear() { super.clear(); if (this.uuids) this.uuids.clear(); }
+  has(k) { if (super.has(k)) return true; const u = uuidPart(k); return !!u && (super.has(u) || (this.uuids && this.uuids.has(u))); }
 }
 const MARKET_FILTER = { q: '', field: 'all', rarity: '', cat: 'all', sub: 'all', lvMin: 0, lvMax: 0, affix: '', tierMin: 0, lines: 0, mark: '', refMin: 0, qual: 0, job: '', hand: '', codexNew: 0 };
 
@@ -723,4 +730,4 @@ class BinderTownAdapter {
   }
 }
 
-module.exports = { passBonusBoxes, pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };
+module.exports = { ItemKeySet, passBonusBoxes, pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };

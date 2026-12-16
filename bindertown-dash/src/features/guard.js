@@ -68,11 +68,9 @@ HUB.guardScan = function guardScan(g) {
   const gear = inv.filter((x) => x.includes('#'));
   const locked = gear.filter((x) => g.adapter.locks.has(x)).length;
   const items = gear.filter((x) => !g.adapter.locks.has(x)).map((x) => ({ id: x, label: `${HUB.pretty(HUB.baseOf(x))}${/\+(\d+)/.exec(String(x).split('#')[0].split('|')[0]) ? ' +' + /\+(\d+)/.exec(String(x).split('#')[0].split('|')[0])[1] : ''}`, rarity: HUB.rarityOf(x), ...HUB.guardRules(g, x) }));
-  // locked pieces the rules would not lock (old rules, or locked by hand): offered for unlocking, never unlocked without a word
-  const unlockable = gear.filter((x) => g.adapter.locks.has(x)).map((x) => ({ id: x, label: `${HUB.pretty(HUB.baseOf(x))}${/\+(\d+)/.exec(String(x).split('#')[0].split('|')[0]) ? ' +' + /\+(\d+)/.exec(String(x).split('#')[0].split('|')[0])[1] : ''}`, rarity: HUB.rarityOf(x), ...HUB.guardRules(g, x) })).filter((x) => x.action !== 'lock');
   const by = { lock: 0, list: 0, salvage: 0, wait: 0 }; const rules = {};
   for (const it of items) { by[it.action]++; if (it.action === 'lock') for (const w of it.why) { const k = w.replace(/[\d,.+]+/g, 'N'); rules[k] = (rules[k] || 0) + 1; } }
-  return { gear: gear.length, locked, ...by, rules, items, unlockable };
+  return { gear: gear.length, locked, ...by, rules, items };
 };
 const dayKey = () => new Date().toDateString();
 HUB.guardDoneToday = function guardDoneToday(id) {
@@ -86,34 +84,16 @@ function rememberLock(id, itemId, on) {
   const set = new Set(a.guardLocked || []); if (on) set.add(uuidOf(itemId)); else set.delete(uuidOf(itemId));
   a.guardLocked = [...set].slice(-3000); HUB.store.save();
 }
-// the player asked (dashboard / Telegram): unlock the locked pieces the rules would not lock, whoever locked them
-HUB.guardUnlock = async function guardUnlock(id) {
-  const g = HUB.games.get(id); if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
-  const list = HUB.guardScan(g).unlockable; let n = 0;
-  for (const it of list) {
-    if (!(g.adapter.inv && g.adapter.inv.has(it.id)) || !g.adapter.locks.has(it.id)) continue;
-    if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: false })) { n++; rememberLock(id, it.id, false); } // eslint-disable-line no-await-in-loop
-    await HUB.sleep(250); // eslint-disable-line no-await-in-loop
-  }
-  HUB.log.info(`acc ${id}: guard: unlocked ${n} piece(s) the rules do not keep (asked by the player)`);
-  return { ok: true, n, of: list.length };
-};
+// 17 Dec, the player: "never touch what is locked". BinderDash never unlocks anything, by itself or by a command: a locked piece
+// stays locked until the player unlocks it in the game. (Before 1.8.5 there was a one-time clean-up of old locks, an unlock button and
+// /unlock; all removed.) It only locks the pieces the player invested in, and never sells / salvages / lists a locked one.
 async function guardAct(id, g, scan) {
   const s = HUB.store.data.settings; const mode = s.guardMode || 'observe';
   if (mode === 'observe') return null;
   if (g.win && !g.win.isDestroyed() && g.win.isFocused()) { g.guardNote = 'ผู้เล่นอยู่หน้าเกม: ไม่ล็อก'; return null; }
   if (HUB.driverOf(g)) { g.guardNote = `รอ ${HUB.DRIVE_TH[HUB.driverOf(g)] || HUB.driverOf(g)}`; return null; }
-  const today = HUB.guardDoneToday(id); const run = { locked: [], salvaged: [], unlocked: [] };
-  // 0) locks the rules do not keep: the guard's own (a rule changed), and once per account every lock made before 16 Dec (the old rules
-  //    locked Tide / Inscription / Region Set / unpriced Epic / watched bases; those stayed locked and blocked every sale and salvage:
-  //    the player's call, 16 Dec, "the lock system is a mess"). Pieces the player invested in are never in this list.
-  const acct = HUB.account(id) || {}; const mine = new Set(acct.guardLocked || []);
-  const reset = !acct.guardReset1;
-  const toUnlock = scan.unlockable.filter((x) => reset || mine.has(uuidOf(x.id))).slice(0, reset ? 60 : 30);
-  for (const it of toUnlock) {
-    if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: false })) { run.unlocked.push(it.label); rememberLock(id, it.id, false); } // eslint-disable-line no-await-in-loop
-    await HUB.sleep(300); // eslint-disable-line no-await-in-loop
-  }
+  const today = HUB.guardDoneToday(id);
+  const run = { locked: [], salvaged: [] };
   // 1) lock what it protects (a cap per run and per day: a bag of 300 pieces goes over several runs)
   const toLock = scan.items.filter((x) => x.action === 'lock').slice(0, Math.max(0, Math.min(s.guardLockCap ?? 30, 300 - today.locked.length)));
   for (const it of toLock) {
@@ -122,14 +102,9 @@ async function guardAct(id, g, scan) {
     await HUB.sleep(300); // eslint-disable-line no-await-in-loop
   }
   const w = Number(g.data.stats.weightPct);
-  if (reset && run.unlocked.length === scan.unlockable.length) { acct.guardReset1 = true; HUB.store.save(); } // all done: from now on only its own
-  if (run.unlocked.length) {
-    HUB.log.info(`acc ${id}: guard unlocked ${run.unlocked.length} lock(s) the rules do not keep${reset ? ' (one-time clean-up of the old rules)' : ''} [${run.unlocked.slice(0, 5).join(', ')}]`);
-    if (reset) HUB.notify(id, 'guard', `🔓 ปลดล็อกอุปกรณ์ที่ล็อกไว้ตามกฎเก่า ${run.unlocked.length} ชิ้น (${run.unlocked.slice(0, 4).join(', ')}${run.unlocked.length > 4 ? ' …' : ''}) · ยังล็อกเฉพาะของที่ตีบวก +7 ขึ้นไป/ผนึก/Binder Star/Masterwork/Pact`);
-  }
-  if (run.locked.length || run.salvaged.length || run.unlocked.length) {
+  if (run.locked.length || run.salvaged.length) {
     HUB.log.info(`acc ${id}: guard (${mode}) locked ${run.locked.length}${run.locked.length ? ' [' + run.locked.slice(0, 5).join(', ') + ']' : ''} · salvaged ${run.salvaged.length}${run.salvaged.length ? ' [' + run.salvaged.slice(0, 5).join(', ') + ']' : ''} · weight ${Number.isFinite(w) ? Math.round(w) + '%' : '?'}`);
-    g.guardNote = `ล่าสุด: ล็อก ${run.locked.length}${run.unlocked.length ? ` · ปลดล็อก ${run.unlocked.length}` : ''}`;
+    g.guardNote = `ล่าสุด: ล็อก ${run.locked.length}`;
     return run;
   }
   g.guardNote = 'ไม่มีอะไรต้องทำ';

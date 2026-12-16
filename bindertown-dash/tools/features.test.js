@@ -209,7 +209,6 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   for (const act of ['sell', 'bank']) assert.ok(!['boots_t10|epic#cheap', 'robe_t12|epic#new', 'chipped_blade#new'].some((x) => A(x) === act), 'no NPC sale and no bank any more');
   const scan = HUB.guardScan({ data: { itemPrices: prices }, adapter: { inv: new Map([['boots_t10|epic#cheap', 1], ['axe_t12|rare#dear', 1], ['potion', 50], ['axe_t4#locked', 1], ['robe_t12|epic#new', 1]]), locks: new Set(['axe_t4#locked']) } });
   assert.deepStrictEqual([scan.gear, scan.locked, scan.lock, scan.list, scan.salvage, scan.wait], [4, 1, 0, 1, 1, 1]);
-  assert.deepStrictEqual(scan.unlockable.map((x) => x.id), ['axe_t4#locked'], 'a locked piece that is not worth locking is offered for unlocking');
   Object.assign(HUB, keep);
 });
 // ---- item guard acting: observe does nothing, lock locks; it never salvages (the bag pipeline does), nothing with the player at the window ----
@@ -261,38 +260,22 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   HUB.store.data.settings.bagAuto = false; g.bagNextAt = 0; inv.set('sword_t1#d', 1); await HUB.bagTick(); assert.ok(inv.has('sword_t1#d'), 'switched off');
   Object.assign(HUB, keep);
 });
-// ---- 16 Dec: every lock of the old rules is undone once per account, then only the guard's own ----
-t('guard: once per account the old locks are undone (invested pieces stay), after that a hand lock is left alone', async () => {
-  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, openGames: HUB.openGames, sendInput: HUB.sendInput, sleep: HUB.sleep, driverOf: HUB.driverOf, tradableGear: HUB.tradableGear, account: HUB.account, log: HUB.log, notify: HUB.notify, isTidebound: HUB.isTidebound };
+// ---- 17 Dec, the player: never touch what is locked (the guard, the bag run and Telegram never unlock anything) ----
+t('locks: nothing is ever unlocked, locked pieces are never sold / salvaged / listed, a refined lock still counts after the refine', async () => {
+  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, openGames: HUB.openGames, games: HUB.games, sendInput: HUB.sendInput, sleep: HUB.sleep, driverOf: HUB.driverOf, tradableGear: HUB.tradableGear, account: HUB.account, log: HUB.log, notify: HUB.notify, isTidebound: HUB.isTidebound, runCommand: HUB.runCommand, isPremium: HUB.isPremium, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty };
+  const { ItemKeySet } = require(path.join(__dirname, '..', 'src', 'game-adapter'));
   HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : /\|rare/.test(id) ? 'rare' : 'normal'); HUB.isTidebound = (x) => /_tide/.test(x);
-  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.driverOf = () => null; HUB.tradableGear = () => []; HUB.log = { info() {}, warn() {} };
-  const notes = []; HUB.notify = (i, k, t) => notes.push(t);
-  const acct = {}; HUB.account = () => acct;
-  const inv = new Map([['sword_t10_tide|rare#a', 1], ['robe_t6^ins_x|rare#b', 1], ['boots_t12!set_tinker~1|epic#c', 1], ['axe_t3#d', 1], ['robe_t10+9#e', 1], ['ring_t8&4#f', 1]]);
-  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new Set(inv.keys()) }, data: { stats: { name: 'A' }, itemPrices: new Map() } };
-  HUB.openGames = () => [[1, g]]; HUB.store = { data: { settings: { guardMode: 'lock' } }, save() {} };
-  HUB.sendInput = async (id, m) => { if (m.locked === false) g.adapter.locks.delete(m.itemId); else g.adapter.locks.add(m.itemId); return true; };
-  await HUB.guardRun(false, true);
-  assert.deepStrictEqual([...g.adapter.locks].sort(), ['ring_t8&4#f', 'robe_t10+9#e'], 'only the invested pieces stay locked');
-  assert.ok(acct.guardReset1 && notes.length === 1 && /4 ชิ้น/.test(notes[0]), notes.join('|'));
-  g.adapter.locks.add('axe_t3#d'); await HUB.guardRun(false, true); assert.ok(g.adapter.locks.has('axe_t3#d'), 'a lock the player makes later is left alone');
-  Object.assign(HUB, keep);
-});
-// ---- unlocking: only the locked pieces the rules would not keep; a refined +8 stays locked ----
-t('guard unlock: unlocks the worthless locked pieces, keeps the invested ones, and remembers what it did', async () => {
-  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, games: HUB.games, sendInput: HUB.sendInput, sleep: HUB.sleep, account: HUB.account, log: HUB.log, isTidebound: HUB.isTidebound };
-  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|rare/.test(id) ? 'rare' : 'normal'); HUB.isTidebound = () => false;
-  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.log = { info() {}, warn() {} };
-  const acc = {}; HUB.account = () => acc;
-  HUB.store = { data: { settings: {} }, save() {} };
-  const inv = new Map([['boots_t12!set_tinker~1|rare#a', 1], ['sword_t3#b', 1], ['robe_t10+8#c', 1], ['ring_t8&3#d', 1]]);
-  const g = { inGame: true, demo: false, status: 'online', adapter: { inv, locks: new Set(inv.keys()) }, data: { stats: {}, itemPrices: new Map() } };
-  HUB.games = new Map([[1, g]]); const sent = [];
-  HUB.sendInput = async (id, m) => { sent.push(m); if (m.locked === false) g.adapter.locks.delete(m.itemId); return true; };
-  assert.deepStrictEqual(HUB.guardScan(g).unlockable.map((x) => x.id).sort(), ['boots_t12!set_tinker~1|rare#a', 'sword_t3#b']);
-  const r = await HUB.guardUnlock(1);
-  assert.deepStrictEqual([r.ok, r.n], [true, 2]); assert.ok(g.adapter.locks.has('robe_t10+8#c') && g.adapter.locks.has('ring_t8&3#d'), 'invested pieces stay locked');
-  assert.ok(sent.every((m) => m.type === 'lockItem' && m.locked === false));
+  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.driverOf = () => null; HUB.tradableGear = () => []; HUB.log = { info() {}, warn() {} }; HUB.notify = () => {}; HUB.account = () => ({}); HUB.farmDirty = () => {};
+  // worthless pieces locked by hand / by old rules, and a +12 lock that has been refined to +15 since
+  const inv = new Map([['sword_t10_tide|rare#a', 1], ['axe_t3#d', 1], ['chipped_blade#e', 1], ['robe_t10+15#f', 1]]);
+  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new ItemKeySet(['sword_t10_tide|rare#a', 'axe_t3#d', 'chipped_blade#e', 'robe_t10+12#f']), bound: new Set() }, data: { stats: { name: 'A', weightPct: 90 }, itemPrices: new Map(), log() {} } };
+  HUB.openGames = () => [[1, g]]; HUB.games = new Map([[1, g]]); HUB.store = { data: { settings: { guardMode: 'lock' }, bagLedger: {} }, save() {} };
+  const sent = []; HUB.sendInput = async (id, m) => { sent.push(m); return true; }; HUB.runCommand = async (id, c, a) => { sent.push({ type: c, ...a }); return { ok: true }; };
+  HUB.isPremium = () => true; HUB.guardDoneToday = () => ({ locked: [], salvaged: [] });
+  await HUB.guardRun(false, true); await HUB.bagRun(1, 'telegram');
+  assert.ok(!sent.some((m) => m.locked === false), 'never an unlock: ' + JSON.stringify(sent));
+  assert.ok(!sent.some((m) => ['salvage', 'sell', 'marketList'].includes(m.type)), 'no locked piece sold / salvaged / listed: ' + JSON.stringify(sent));
+  assert.strictEqual(HUB.guardUnlock, undefined, 'no unlock function left');
   Object.assign(HUB, keep);
 });
 // ---- advice: facts only, with the game's own wear levels ----
@@ -491,7 +474,7 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('สถานะจอ 2'), ['/acc 2']);
   assert.deepStrictEqual(c('เกิดใหม่ทุกจอ'), ['/respawn all']);
   assert.deepStrictEqual(c('จัดกระเป๋าจอ 1'), ['/clean 1']); assert.deepStrictEqual(c('เคลียร์กระเป๋าทุกจอ'), ['/clean all']);
-  assert.deepStrictEqual(c('ขายขยะทุกจอ'), ['/junk all']); assert.deepStrictEqual(c('ปลดล็อกของจอ 2'), ['/unlock 2']); assert.deepStrictEqual(c('ปลดล็อค'), ['/unlock all']); assert.deepStrictEqual(c('ขายขยะจอ 2'), ['/junk 2']);
+  assert.deepStrictEqual(c('ขายขยะทุกจอ'), ['/junk all']); assert.deepStrictEqual(c('ปลดล็อกของจอ 2'), ['/unlock']); assert.deepStrictEqual(c('ปลดล็อค'), ['/unlock']); assert.deepStrictEqual(c('ขายขยะจอ 2'), ['/junk 2']);
   assert.deepStrictEqual(c('ปิดค่าหัวจอ 3'), ['/bounty off 3']);
   assert.deepStrictEqual(c('หยุดตีบวกจอ 1'), ['/refine 1 stop']);
   assert.deepStrictEqual(c('เงียบ 30 นาที'), ['/mute 30m']);

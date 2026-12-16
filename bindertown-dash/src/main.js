@@ -1539,7 +1539,6 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
     else a.salvage = { rarities: (set.rarities || []).filter((x) => ['normal', 'magic', 'rare', 'epic'].includes(x)), ...(set.maxPrice != null ? { maxPrice: Math.max(0, Number(set.maxPrice) || 0) } : {}), ...(set.keepTide != null ? { keepTide: !!set.keepTide } : {}) };
     HUB.store.save(); HUB.pushState(); return { ok: true };
   });
-  handle('guard-unlock', async (id) => { const out = []; for (const [aid, g] of HUB.openGames()) if ((id == null || aid === id) && g.inGame && !g.demo) out.push({ id: aid, ...(await HUB.guardUnlock(aid)) }); return out; }); // eslint-disable-line no-await-in-loop
   handle('bag-run', async (id) => { const out = []; for (const [aid, g] of HUB.openGames()) if ((id == null || aid === id) && g.inGame && !g.demo) out.push({ id: aid, ...(await HUB.bagRun(aid, 'ปุ่ม')) }); return out; }); // eslint-disable-line no-await-in-loop
   handle('guard-report', async (refresh) => (refresh || !HUB.guardLast ? HUB.guardRun(false) : HUB.guardLast));
   handle('advice-hide', (id, key) => HUB.adviseHide(id, key));

@@ -309,6 +309,12 @@ assert.strictEqual(ev[1].price, 300);
 }
 
 {
+  const { ItemKeySet } = require('./game-adapter');
+  const L = new ItemKeySet(['sword_t10+12|a,b#u1', '#u2']);
+  assert.ok(L.has('sword_t10+15|a,b#u1'), '17 Dec: locked at +12, refined to +15 since: still locked');
+  assert.ok(L.has('ring_t8#u2') && !L.has('ring_t8#u3') && !L.has('potion'));
+}
+{
   // the game lists locks by the item's "#uuid" part: a locked piece must show as locked
   const a = new BinderTownAdapter();
   const ev2 = a.incoming(frame('server', { type: 'inv', items: [{ id: 'cat_ears#abc', qty: 1 }, { id: 'beanie#def', qty: 1 }], locks: ['#abc'], bound: ['#def'] }));
