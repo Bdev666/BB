@@ -34,6 +34,8 @@ function journal(row) {
 const label = (x) => (!x ? '' : HUB.pretty ? HUB.pretty(HUB.baseOf(x)) : HUB.baseOf(x));
 const plain = (x) => !HUB.safeToSalvage || HUB.safeToSalvage(x);
 
+// what a piece really goes for, for the "too dear" check: the quote's fair price when real sales back it (2+), else the cheapest listing
+HUB.priceRef = (p) => { if (!p) return 0; const q = p.q; if (q && q.src === 'sales' && !q.thin && q.fair) return q.fair; const low = p.low || (q && q.lowest) || 0; return low || (q && q.fair) || 0; };
 // the rules, for one outgoing message: { ok } or { ok: false, why }
 HUB.auditCheck = function auditCheck(id, obj) {
   const type = obj && obj.type;
@@ -49,6 +51,11 @@ HUB.auditCheck = function auditCheck(id, obj) {
     const p = g && g.data && g.data.itemPrices ? g.data.itemPrices.get(item) : null; const fair = p && p.q && p.q.src === 'sales' ? p.q.fair : 0;
     const unit = Math.floor(Number(obj.price || obj.unitPrice || 0) / Math.max(1, Number(obj.qty) || 1));
     if (fair > 0 && unit > 0 && unit < fair * 0.5) return { ok: false, why: `ราคา ${unit.toLocaleString('en-US')} G ต่ำกว่าครึ่งของราคาที่ขายได้จริง (${Math.round(fair).toLocaleString('en-US')} G)` };
+    // too dear: it would only sit on the market (16 Dec: a Normal boot listed at 400M). Reference = what it really sells for, else the
+    // cheapest listing of its kind; the game's own cap (max per piece) when the market gives one
+    const ref = HUB.priceRef(p);
+    if (ref > 0 && unit > ref * 3) return { ok: false, why: `ราคา ${unit.toLocaleString('en-US')} G สูงเกิน 3 เท่าของราคาที่ขายได้จริง/ชิ้นถูกสุดในตลาด (${Math.round(ref).toLocaleString('en-US')} G) ตั้งไปก็ค้างตลาด` };
+    const cap = p && p.q && p.q.cap; if (cap > 0 && unit > cap) return { ok: false, why: `ราคาเกินเพดานของเกม ${cap.toLocaleString('en-US')} G/ชิ้น` };
   }
   const cap = PER_HOUR[type];
   if (cap) {
@@ -108,6 +115,12 @@ HUB.auditReviewTick = function auditReviewTick() {
     for (const l of (g.myListings && g.myListings.list) || []) {
       const p = g.data.itemPrices.get(l.itemId); const fair = p && p.q && p.q.src === 'sales' ? p.q.fair : 0;
       const unit = Number(l.price || 0) / Math.max(1, Number(l.qty) || 1);
+      const ref = HUB.priceRef(p);
+      if (ref && unit > ref * 3) {
+        const own = HUB.isOwnListing && HUB.isOwnListing(id, l.itemId);
+        finding(id, `dear:${l.id}`, `${name}: ประกาศ ${label(l.itemId)} ราคา ${Math.round(unit).toLocaleString('en-US')} G สูงเกิน 3 เท่าของราคาจริง (${Math.round(ref).toLocaleString('en-US')} G)${own ? ' · โปรแกรมลงไว้เอง: ถอนกลับให้แล้ว' : ' · ประกาศที่ลงเอง: ไม่แตะ ลองตั้งราคาใหม่'}`);
+        if (own && !(g.auditCancelled || (g.auditCancelled = new Set())).has(l.id)) { g.auditCancelled.add(l.id); HUB.sendInput(id, { type: 'marketCancel', id: l.id }); }
+      }
       if (fair && unit && unit < fair * 0.5) finding(id, `cheap:${l.id}`, `${name}: ประกาศ ${label(l.itemId)} ราคา ${Math.round(unit).toLocaleString('en-US')} G ต่ำกว่าครึ่งของราคาขายจริง ${Math.round(fair).toLocaleString('en-US')} G`);
     }
     // the character keeper fixing the same character too often

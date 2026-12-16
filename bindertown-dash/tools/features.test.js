@@ -749,6 +749,8 @@ t('character keeper: learns the usual kill rate per map, kicks AUTO only when fa
     g.keeper.mapSince = Date.now() - 3600000; g.killTimes = [Date.now() - 1000, Date.now() - 2000]; // 2 in 10 minutes
     await HUB.keeperCheck(3, g); assert.deepStrictEqual(sent, ['auto', 'on'], 'AUTO off / on'); assert.strictEqual(g.keeper.fixes.length, 1);
     await HUB.keeperCheck(3, g); assert.strictEqual(sent.length, 2, 'not kicked again within 30 minutes');
+    { const lu = HUB.liveUi; HUB.liveUi = async () => ({ auto: true, mode: 'fish' }); g.keeper.kickedAt = 0; g.kickAt = 0; sent.length = 0;
+      await HUB.keeperCheck(3, g); HUB.liveUi = lu; assert.strictEqual(sent.length, 0, 'fishing on a farm map: no kill is normal'); assert.ok(/ตกปลา/.test(g.keeper.note)); sent.push('x', 'y'); }
     map = 'field_b'; sent.length = 0; await HUB.keeperCheck(3, g); assert.strictEqual(g.keeper.state, 'learn'); assert.strictEqual(sent.length, 0, 'a map it has not learned yet: hands off');
     g.data.stats.dead = true; g.keeper.deadSince = Date.now() - 120000; let resp = 0; const rc = HUB.runCommand; HUB.runCommand = async (i, c) => { if (c === 'respawn') resp++; return { ok: true }; };
     await HUB.keeperCheck(3, g); HUB.runCommand = rc; assert.strictEqual(resp, 1, 'dead over a minute: respawn');
@@ -770,6 +772,25 @@ t('sure to sell: listed only when it goes within a day; a kind that came back un
     assert.strictEqual(HUB.guardRules(g, 'neck_t10|e#3').action, 'wait', 'worth something but slow: kept, not listed');
     HUB.marketMiss('ring_t10|e#1'); assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#2').action, 'wait', 'the same kind just came back unsold');
     assert.ok(/พัก 7 วัน/.test(HUB.guardRules(g, 'ring_t10|e#2').why[0]));
+  } finally { Object.assign(HUB, keep); }
+});
+t('16 Dec live: a Normal boot "sold" once at 500M is worth its cheapest listing; 400M listings are stopped and an own one taken down', () => {
+  const q = HUB_Q({ sales: [{ t: Date.now() - 864e5, unit: 5e8 }], listed: [200000, 632550, 1925220] });
+  assert.deepStrictEqual([q.fair, q.ask, q.thin, q.sure], [200000, 198000, true, false]);
+  { const k0 = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf }; Object.assign(HUB, { store: { data: { settings: {} } }, baseOf: (x) => String(x).split(/[|#]/)[0], rarityOf: () => 'normal' });
+    const v = HUB.guardRules({ data: { itemPrices: new Map([['boots_t10#n', { price: 5e8, basis: 'last', last: 5e8, low: 200000, q }]]) } }, 'boots_t10#n');
+    Object.assign(HUB, k0); assert.strictEqual(v.action, 'salvage', 'one contradicted sale: no market, salvaged (not kept forever)'); assert.ok(/500,000,000/.test(v.why[0]), v.why[0]); }
+  const keep = { games: HUB.games, baseOf: HUB.baseOf, notify: HUB.notify, log: HUB.log, isOwnListing: HUB.isOwnListing, sendInput: HUB.sendInput, openGames: HUB.openGames, account: HUB.account };
+  const sent = [];
+  const g = { inGame: true, adapter: { locks: new Set(), inv: new Map([['boots_t10#n', 1]]) }, data: { stats: { name: 'T' }, itemPrices: new Map([['boots_t10#n', { low: 200000, q }], ['boots_t10#own', { low: 200000, q }], ['boots_t10#his', { low: 200000, q }]]) },
+    myListings: { list: [{ id: 11, itemId: 'boots_t10#own', qty: 1, price: 4e8 }, { id: 12, itemId: 'boots_t10#his', qty: 1, price: 4e8 }] } };
+  Object.assign(HUB, { games: new Map([[5, g]]), openGames: () => [[5, g]], baseOf: (x) => String(x).split(/[|#]/)[0], notify() {}, log: { ...HUB.log, warn() {}, info() {}, dir: () => require('os').tmpdir() }, isOwnListing: (id, x) => /#own/.test(x), sendInput: async (id, m) => sent.push(m), account: () => ({}) });
+  try {
+    const r = HUB.auditCheck(5, { type: 'marketList', itemId: 'boots_t10#n', qty: 1, price: 4e8 }); assert.strictEqual(r.ok, false); assert.ok(/สูงเกิน 3 เท่า/.test(r.why), r.why);
+    assert.strictEqual(HUB.auditCheck(5, { type: 'marketList', itemId: 'boots_t10#n', qty: 1, price: 198000 }).ok, true);
+    HUB.auditReviewTick();
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [11], 'only the listing BinderDash made comes down; the player\'s own is only reported');
+    assert.ok(HUB.auditToday().findings.some((f) => /โปรแกรมลงไว้เอง/.test(f.text)) && HUB.auditToday().findings.some((f) => /ไม่แตะ/.test(f.text)));
   } finally { Object.assign(HUB, keep); }
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

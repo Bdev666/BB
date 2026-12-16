@@ -189,8 +189,15 @@ function marketQuote(q, now = Date.now()) {
   const weigh = (a) => median(a.flatMap((x) => (now - x.t < 3 * DAY ? [x.unit, x.unit] : [x.unit])));
   const m0 = weigh(all);
   const kept = m0 ? all.filter((x) => x.unit >= m0 / 3 && x.unit <= m0 * 3) : [];
-  const fair = Math.round(weigh(kept.length ? kept : all));
+  let fair = Math.round(weigh(kept.length ? kept : all));
   const sold14 = kept.length; const sold7 = kept.filter((x) => now - x.t <= 7 * DAY).length;
+  // one sale is no price when the market's own listings say otherwise (16 Dec, live: boots_t10 Normal "sold" once at 500,000,000 while
+  // it is listed at 200,000 / 632,550 / 1,925,220 - that one sale made a plain Normal boot worth 500M and kept it out of salvage):
+  // with under 2 sales, the price is never above the cheapest listing
+  const thin = sold14 < 2;
+  const saleSaid = fair; // what the lone sale said, before the listings correct it
+  const capped = !!(thin && fair && listed.length && Math.min(...listed) < fair);
+  if (capped) fair = Math.min(...listed);
   const real = fair ? listed.filter((n) => n <= fair * 3) : listed;
   const lowest = real.length ? Math.min(...real) : 0;
   const undercut = lowest ? lowest - Math.max(1, Math.round(lowest * 0.01)) : 0;
@@ -217,7 +224,7 @@ function marketQuote(q, now = Date.now()) {
   else if (!sureWhy && now - lastSale > 2 * DAY) sureWhy = `ไม่มีคนซื้อมา ${Math.floor((now - lastSale) / 36e5)} ชม.`;
   else if (!sureWhy && ask < fair * 0.7) sureWhy = `มีคนตั้งถูกกว่าราคาที่ขายได้จริงมาก (${G(lowest)} vs ${G(fair)} G) ราคากำลังลง`;
   else if (!sureWhy && days > 1) sureWhy = `คาดว่าใช้ ~${days.toFixed(1)} วันกว่าจะขายออก (ประกาศราคาเท่า/ต่ำกว่าเรา ${ahead} ชิ้น · ขาย ~${perDay.toFixed(1)} ชิ้น/วัน)`;
-  return { fair, ask, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
+  return { fair, ask, thin, capped, saleSaid, cap: Number(q.cap) || 0, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
 }
 
 // Season Pass bonus boxes (build 20261212, game code): past the last tier every xpPerTier XP gives one box, free, until the season ends;
@@ -584,7 +591,7 @@ class BinderTownAdapter {
         out.push({ type: 'marketResult', ok: !!e.ok, reason: e.reason ? String(e.reason) : '', t: at });
         break;
       case 'marketGuide': {
-        const p = marketPrice(e, at); const q = marketQuote({ sales: e.sales || [], listed: e.listed || [] }, at); this.marketGuides = this.marketGuides || new Map(); this.marketGuides.set(String(e.itemId), { sales: e.sales || [], listed: e.listed || [], at }); if (this.marketGuides.size > 300) this.marketGuides.delete(this.marketGuides.keys().next().value);
+        const p = marketPrice(e, at); const q = marketQuote({ sales: e.sales || [], listed: e.listed || [], cap: e.cap }, at); this.marketGuides = this.marketGuides || new Map(); this.marketGuides.set(String(e.itemId), { sales: e.sales || [], listed: e.listed || [], cap: Number(e.cap) || 0, at }); if (this.marketGuides.size > 300) this.marketGuides.delete(this.marketGuides.keys().next().value);
         out.push({ type: 'market', id: e.itemId, item: pretty(e.itemId), ...(p || { price: null }), q, t: at });
         break;
       }

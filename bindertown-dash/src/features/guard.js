@@ -59,6 +59,8 @@ HUB.guardRules = function guardRules(g, id) {
     // sold for real, again and again, lately: listed at what it sells for (worth listing stays "list" even with listing off: kept, never salvaged)
     return { action: 'list', why: [`ขายออกชัวร์: ~${q.perDay} ชิ้น/วัน คาดขายออกใน ~${Math.max(1, Math.round(q.days * 24))} ชม. · ขายจริง ${q.sold14} ครั้งใน 14 วัน (7 วัน ${q.sold7}) · ราคากลาง ${G(q.fair)} G${q.lowest && q.lowest < q.fair ? ` · ถูกสุดในตลาด ${G(q.lowest)} G` : ''}${q.outliers ? ` · ตัดราคาผิดปกติ ${q.outliers} ครั้ง` : ''} · ตั้งขาย ${G(q.ask)} G`], tier, price: q.ask };
   }
+  // one "sale" the market's own listings contradict (boots_t10 Normal: 500M once, listed at 200k): no market at all - like a listing alone
+  if (q && q.capped) return { action: 'salvage', why: [`ขายจริงแค่ครั้งเดียวที่ ${G(q.saleSaid)} G ไม่ตรงกับตลาด (ชิ้นถูกสุดตั้งไว้ ${G(q.lowest || q.fair)} G ยังไม่มีคนซื้อ) = ยังไม่มีตลาดจริง`], tier, price: 0 };
   if (q && q.fair >= listMin) {
     // worth something but it would not sell now: kept and asked again later (never salvaged, never listed at a dream price)
     const whyNot = HUB.missedKind && HUB.missedKind(id) ? 'ชนิด+เกรดนี้เพิ่งลงแล้วขายไม่ออก (พัก 7 วัน)' : q.sureWhy || q.why || (q.src !== 'sales' ? 'รอประวัติการขายทีละครั้ง' : `ต้องตั้ง ${G(q.ask)} G ถึงจะขายออก ต่ำกว่าขั้นต่ำ ${G(listMin)} G`);

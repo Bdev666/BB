@@ -74,11 +74,14 @@ HUB.keeperCheck = async function keeperCheck(id, g) {
   if (now - since > LOW_MIN * 60000 && want >= 10 && kills10 < want * LOW_SHARE) {
     if (!k.lowSince) k.lowSince = now;
     if (atWindow(g)) { k.state = 'watch'; k.note = 'ฆ่าช้ากว่าปกติ แต่มีคนอยู่หน้าเกม: ไม่แตะ'; return; }
+    // fishing / gathering on a farm map kills nothing on purpose (the game's AUTO modes): not a slow farm
+    const ui0 = await HUB.liveUi(id);
+    if (ui0.mode === 'fish' || ui0.mode === 'gather') { k.state = 'ok'; k.note = ui0.mode === 'fish' ? 'กำลังตกปลา (AUTO)' : 'กำลังเก็บของ (AUTO)'; k.lowSince = 0; return; }
+    if (ui0.sleeping) { k.state = 'ok'; k.note = 'หน้าจอพักอยู่'; return; }
     if (!k.kickedAt || now - k.kickedAt > 30 * 60000) {
       k.kickedAt = now; g.kickAt = now; // the stuck fix waits too
       fix(id, g, 'autoKick', `ฆ่า ${kills10} ตัวใน ${LOW_MIN} นาที (ปกติที่นี่ ~${Math.round(want)}) · ปิด/เปิด AUTO ใหม่`);
-      const ui = await HUB.liveUi(id);
-      if (ui.auto) { await HUB.gameCommand(id, 'auto', {}); await HUB.sleep(1500); }
+      if (ui0.auto) { await HUB.gameCommand(id, 'auto', {}); await HUB.sleep(1500); }
       await HUB.setAuto(id, true);
       k.state = 'fix'; k.note = 'ฆ่าช้ากว่าปกติ · เพิ่งปิด/เปิด AUTO ใหม่'; return;
     }
