@@ -31,21 +31,20 @@ const farmHere = (id, g) => { try { return HUB.farmSummary(id, g.data.stats.leve
 const ALERT_TH = { disconnect: 'หลุดจากเซิร์ฟเวอร์', reconnectLimit: 'หลุดนาน กำลังลองต่อ', idle: 'AUTO ไม่ทำงาน', death: 'ตาย', potion: 'ยาใกล้หมด', item: 'ของใกล้หมด', weight: 'กระเป๋าหนัก', weightFull: 'กระเป๋าเต็ม', premium: 'Premium ใกล้หมด', login: 'ต้องล็อกอินใหม่', elsewhere: 'ถูกเปิดที่อื่น', staff: 'ถูกทีมงานตัดการเชื่อมต่อ', maintenance: 'เกมปิดปรับปรุง', crash: 'หน้าเกมค้าง/ดับ', uiMissing: 'ปุ่มเกมบางปุ่มหาไม่เจอ' };
 // /set: the automations worth switching from a phone: [setting, what it does]
 const SWITCH = {
-  ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC อัตโนมัติ'], ขาย: ['autoSell', 'ขายอุปกรณ์ราคาถูกให้ร้าน NPC ตอนกระเป๋าเต็ม'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ราคาสูงตอนกระเป๋าเต็ม'],
-  คลัง: ['bankTrip', 'ฝากของเข้าคลังตอนกระเป๋าเต็ม'], ซื้อคลัง: ['bankBuyVault', 'เปิดคลัง 2-5 ด้วย Gold เมื่อคลังเต็ม'],
-  ย้ายแมพ: ['deathAutoMove', 'ตายบ่อยแล้วย้ายแมพเอง'], อัปเดต: ['autoUpdateAway', 'ติดตั้งอัปเดตเองตอนไม่อยู่จอ'],
-  บอสโลก: ['worldBossAuto', 'ส่งทุกบัญชีไปตีบอสโลก'], กลับหลังบอส: ['worldBossReturn', 'ตีบอสโลกเสร็จแล้วกลับจุดฟาร์ม'], ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
+  จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'แยกชิ้นอุปกรณ์ไร้ค่า'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ราคาสูง'],
+  อัปเดต: ['autoUpdateAway', 'ติดตั้งอัปเดตเองตอนไม่อยู่จอ'],
+  ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
   เปิดต่อ: ['autoResume', 'เปิด AUTO ให้เองหลังเกิด/ต่อใหม่'], วนตาย: ['deathLoopGuard', 'กันตายวนซ้ำ'], รับค่าหัว: ['bountyAutoClaim', 'รับรางวัลค่าหัวที่ทำเสร็จเอง'],
-  ตีเฉพาะเป้า: ['bountyOnlyTarget', 'ทำค่าหัวแล้วตีเฉพาะมอนเป้าหมาย'], ย้ายCH: ['crowdSwitch', 'คนเยอะแล้วย้าย CH ที่ว่าง'], ซื้อยา: ['autoBuy', 'ซื้อยาเองตอนใกล้หมด'],
+  ตีเฉพาะเป้า: ['bountyOnlyTarget', 'ทำค่าหัวแล้วตีเฉพาะมอนเป้าหมาย'], ซื้อยา: ['autoBuy', 'ซื้อยาเองตอนใกล้หมด'],
   เกิดที่เดิม: ['autoRespawnHere', 'ตายแล้วเกิดที่เดิม (เสีย Gold)'], แรม: ['autoRam', 'คืนแรมเองตอนหน้าเกมกินแรมเกิน'], สรุปเช้า: ['guardDigest', 'สรุปของในกระเป๋าทุกเช้า'],
   สถิติ: ['statsLog', 'บันทึกสถิติทุก 10 นาที'], หยุดยาหมด: ['stopNoPotion', 'ยาหมดแล้วหยุด AUTO'], เปิดกับวินโดวส์: ['startWithWindows', 'เปิดโปรแกรมเองตอนเปิดคอม'],
 };
 // /set with a number: [setting, what it is, unit]
 const NUMS = {
-  ขายต่ำกว่า: ['sellBelow', 'ขายร้าน NPC เมื่อราคาต่ำกว่า', 'G'], ลงตลาดตั้งแต่: ['listMin', 'ลงตลาดเมื่อราคาตั้งแต่', 'G'], เก็บทอง: ['goldKeep', 'เหลือ Gold ไว้อย่างน้อย (ซื้อคลัง/ตีบวก)', 'G'],
-  ฝากที่: ['bankAt', 'ไปฝากของเมื่อกระเป๋าหนัก', '%'], ฝากถึง: ['bankTo', 'ฝากจนกระเป๋าเหลือ', '%'], ค้างนาที: ['idleMinutes', 'AUTO ไม่ทำงานกี่นาทีถึงเตือน', 'นาที'],
+  ลงตลาดตั้งแต่: ['listMin', 'ลงตลาดเมื่อเคยขายจริงตั้งแต่', 'G'], จัดกระเป๋าที่: ['bagAt', 'จัดกระเป๋าเมื่อหนักถึง', '%'], แยกชิ้นครั้งละ: ['bagSalvageCap', 'แยกชิ้นอย่างมากต่อรอบ', 'ชิ้น'],
+  ค้างนาที: ['idleMinutes', 'AUTO ไม่ทำงานกี่นาทีถึงเตือน', 'นาที'],
   ต่อใหม่นาที: ['reconnectMinutes', 'หลุดแล้วรอกี่นาทีก่อนต่อใหม่', 'นาที'], แรมสูงสุด: ['ramLimitMB', 'หน้าเกมกินแรมเกินเท่านี้แล้วคืนแรม', 'MB'], ยาเหลือ: ['potionMinutes', 'เตือนเมื่อยาเหลือใช้ไม่ถึง', 'นาที'],
-  คนเยอะ: ['crowdPlayers', 'ย้าย CH เมื่อมีคนในจุดเกิน', 'คน'], บอสล่วงหน้า: ['bossLeadMinutes', 'เตือนบอสล่วงหน้า', 'นาที'],
+  บอสล่วงหน้า: ['bossLeadMinutes', 'เตือนบอสล่วงหน้า', 'นาที'],
 };
 // /notify: Telegram / Windows notices by kind
 const NOTIFY_TH = { disconnect: 'หลุด', death: 'ตาย', idle: 'AUTO ไม่ทำงาน', whisper: 'กระซิบ', party: 'ปาร์ตี้', itemLow: 'ของใกล้หมด', crash: 'หน้าเกมค้าง', maintenance: 'ปิดปรับปรุง/อัปเดตเกม',
@@ -78,15 +77,14 @@ const HELP = [
   '/alerts — ปัญหาที่ค้างอยู่',
   '/log 1 — เหตุการณ์ล่าสุดของบัญชี',
   '/shot 1 — ภาพหน้าจอเกม',
-  '/bag all — กระเป๋า / คลัง',
+  '/bag all — กระเป๋า',
   '/pc — เครื่อง, RAM, เซิร์ฟเกม, อัปเดต',
   '',
   '🎮 สั่งงาน',
   '/auto on|off [1 2|all] — เปิด/ปิด AUTO',
   '/sleep [all] — พักจอ',
-  '/bank 1 — ขาย/ลงตลาด/ฝากคลัง ตอนนี้',
+  '/clean 1 — จัดกระเป๋าตรงที่ยืนตอนนี้ (ขายขยะ/แยกชิ้น/ลงตลาด)',
   '/maps 1 — แมพที่เคยฟาร์ม (เรียงตามเงิน)',
-  '/go 1 2 — บัญชี 1 ไปแมพที่ 2 ในรายการ',
   '/claim all — รับของ Pass / จดหมาย',
   '/junk all — ขายขยะมอนให้ NPC ตอนนี้ (Premium ขายตรงจุดที่ยืน)',
   '/reload 1 · /open 1 · /close 1 · /show 1 — หน้าเกม',
@@ -98,9 +96,7 @@ const HELP = [
   '/salvage all — ย่อยของไร้ค่า (ดูก่อน แล้วยืนยัน)',
   '/unlock all — ปลดล็อกอุปกรณ์ที่ไม่ควรล็อก (ดูก่อน แล้วยืนยัน)',
   '/buy 1 — ซื้อยาร้าน NPC (ไม่ใส่เลข = ดูรายการ)',
-  '/wb — ส่งทุกบัญชีไปบอสโลก',
   '/bounty on|off all — ค่าหัวรายวัน',
-  '/finder on|off 1 — หาแมพที่ได้เงินสุดเอง',
   '/spam 1 on 1,2,3 300 — กดสกิลเอง',
   '/refine 1 — ตีบวกของที่ใส่',
   '/say 1 [party] ข้อความ — พิมพ์แชทในเกม',
@@ -108,7 +104,7 @@ const HELP = [
   '/restart — เปิดโปรแกรมใหม่',
   '',
   '💹 ของ / ตลาด',
-  '/guard — ของในกระเป๋าจะไปไหน (ล็อก/ลงตลาด/ขาย/ฝาก/ย่อย)',
+  '/guard — ของในกระเป๋าจะไปไหน (ล็อก/ลงตลาด/แยกชิ้น)',
   '/watch — ราคาตลาดที่ติดตาม (/watch find ชื่อ)',
   '/listings all — ของที่ลงขายอยู่',
   '/report 7 — รายได้เฉลี่ยย้อนหลัง',
@@ -122,10 +118,10 @@ const HELP = [
 ].join('\n');
 // the "/" menu in Telegram
 const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc', 'ละเอียดบัญชี เช่น /acc 1'], ['money', 'รายได้'], ['alerts', 'ปัญหาที่ค้างอยู่'], ['shot', 'ภาพหน้าจอเกม เช่น /shot 1'],
-  ['bag', 'กระเป๋า/คลัง'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['bank', 'ขาย/ลงตลาด/ฝาก เช่น /bank 1'], ['maps', 'แมพที่เคยฟาร์ม'],
-  ['go', 'ย้ายแมพ เช่น /go 1 2'], ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
+  ['bag', 'กระเป๋า'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
+  ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
-  ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['wb', 'ไปบอสโลก'], ['bounty', 'ค่าหัว /bounty on all'], ['finder', 'หาแมพฟาร์ม /finder on 1'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
+  ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['bounty', 'ค่าหัว /bounty on all'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
   ['refine', 'ตีบวก /refine 1'], ['say', 'แชทในเกม /say 1 ข้อความ'], ['guard', 'ของในกระเป๋าจะไปไหน'], ['watch', 'ราคาตลาดที่ติดตาม'], ['listings', 'ของที่ลงขาย'], ['report', 'รายได้ย้อนหลัง /report 7'],
   ['advice', 'คำแนะนำ'], ['set', 'สวิตช์/ตัวเลขระบบอัตโนมัติ'], ['notify', 'เลือกแจ้งเตือน'], ['mute', 'งดแจ้งเตือน /mute 2h'], ['premium', 'Premium รายบัญชี'], ['windows', 'ซ่อน/แสดงหน้าเกม'],
   ['restart', 'เปิดโปรแกรมใหม่'], ['open', 'เปิดบัญชี /open 1'], ['close', 'ปิดบัญชี /close 1'], ['update', 'อัปเดตโปรแกรม'], ['help', 'คำสั่งทั้งหมด']].map(([command, description]) => ({ command, description }));
@@ -164,10 +160,8 @@ function naturalToCommands(text) {
   if (/^(ช่วย|help|เมนู|menu|คำสั่ง|สั่งอะไรได้|ทำอะไรได้|start|เริ่มต้น|สวัสดี|hi|hello)/i.test(t)) return { help: true };
   if (/ย่อย/.test(t)) return [`/salvage ${acc || 'all'}`];
   if (/รีสตาร์ท|restart|เปิดโปรแกรมใหม่/i.test(t)) return ['/restart'];
-  if (/บอสโลก|world\s*boss|ไปบอส|ตีบอส/i.test(t)) return ['/wb'];
   if (/บอส/.test(t)) return ['/bosses'];
   if (/ค่าหัว|bounty/i.test(t)) return [`/bounty ${off ? 'off' : 'on'} ${acc || 'all'}`];
-  if (/หาแมพ|หาที่ฟาร์ม|หาจุดฟาร์ม/.test(t)) return [`/finder ${off ? 'off' : 'on'} ${acc || '1'}`];
   if (/เกิด|ฟื้น|รีสปอน|respawn/i.test(t)) return [`/respawn ${acc || 'all'}`];
   if (/ซื้อยา|ซื้อโพชั่น/.test(t)) { const n = numsOut(t); return [`/buy ${n.length ? `${(acc || '1').split(' ')[0]} ${n.join(' ')}` : ''}`.trim()]; }
   if (/เลิกเงียบ|ยกเลิกเงียบ|เปิดแจ้งเตือน/.test(t)) return ['/mute off'];
@@ -180,14 +174,13 @@ function naturalToCommands(text) {
   if (/รีโหลด|โหลดใหม่|รีเฟรช|reload/i.test(t)) return acc ? [`/reload ${acc}`] : { text: 'รีโหลดจอไหน? เช่น "รีโหลดจอ 2" หรือ "รีโหลดทุกจอ"' };
   if (/(?<!เ)ปิดเกม|(?<!เ)ปิดไอดี|ออกเกม/.test(t)) return acc ? [`/close ${acc}`] : { text: 'ปิดเกมจอไหน? เช่น "ปิดเกมจอ 3"' };
   if (/เปิดเกม|เปิดไอดี|เข้าเกม/.test(t)) return [`/open ${acc || 'all'}`];
-  if (/ไปแมพ|ย้ายแมพ|ไปฟาร์ม/.test(t)) { const n = numsOut(t)[0]; return n ? [`/go ${(acc || '1').split(' ')[0]} ${n}`] : each('/maps'); }
   if (/แมพ|map/i.test(t)) return each('/maps');
   if (/ปลดล็อก|ปลดล็อค|เลิกล็อก|unlock/i.test(t)) return [`/unlock ${acc || 'all'}`];
   if (/ขายขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
-  if (/ฝาก|เข้าคลัง|ขายของ|เคลียร์กระเป๋า|ล้างกระเป๋า/.test(t)) return [`/bank ${acc || 'all'}`];
+  if (/จัดกระเป๋า|เคลียร์กระเป๋า|ล้างกระเป๋า|ขายของ|แยกชิ้น/.test(t) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc || 'all'}`];
   if (/รับของ|รับรางวัล|เคลม|claim/i.test(t)) return [`/claim ${acc || 'all'}`];
   if (/ของในกระเป๋า|จะไปไหน|คุ้มกัน|guard/i.test(t)) return ['/guard'];
-  if (/กระเป๋า|คลัง|bag/i.test(t)) return [`/bag ${acc || 'all'}`];
+  if (/กระเป๋า|bag/i.test(t)) return [`/bag ${acc || 'all'}`];
   if (/ลงขาย|ที่ขายอยู่|listing/i.test(t)) return [`/listings ${acc || 'all'}`];
   if (/^ราคา\s*(.+)/.test(t)) return [`/watch find ${/^ราคา\s*(.+)/.exec(t)[1]}`];
   if (/ติดตามราคา|ตลาด/.test(t)) return ['/watch'];
@@ -374,35 +367,26 @@ async function remoteCommand(text) {
     case '/bag': {
       return pickAccounts(arg).map((id) => {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name; if (!g.inGame) return `– ${name}: ไม่ได้อยู่ในเกม`;
-        const b = g.adapter.bank; const left = b && b.vaults ? b.vaults.reduce((t, v) => t + Math.max(0, 100 - v.length), 0) : null;
-        const sell = HUB.sellCandidates ? HUB.sellCandidates(g) : []; const lst = HUB.listCandidates ? HUB.listCandidates(g) : []; const bank = HUB.bankCandidates ? HUB.bankCandidates(g) : [];
-        const last = g.sysBank ? `\n   ล่าสุด ${clock(g.sysBank.at)}: ${g.sysBank.why}` : '';
-        return `🎒 ${name}: กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}% · คลัง ${b ? `${b.vaults.length} คลัง เหลือ ${left} ช่อง` : 'ยังไม่รู้'}\n   รอขาย NPC ${sell.length} · รอลงตลาด ${lst.length} · รอฝาก ${bank.length}${last}`;
+        const junk = HUB.junkStacks(g).reduce((t, x) => t + x.qty, 0); const salv = HUB.salvageCandidates(g); const lst = HUB.listCandidates(g);
+        const last = g.sysBag ? `\n   ล่าสุด ${clock(g.sysBag.at)}: ${g.sysBag.why}` : '';
+        return `🎒 ${name}: กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%\n   ขยะมอน ${junk} ชิ้น · รอแยกชิ้น ${salv.length} · รอลงตลาด ${lst.length}${last}`;
       }).join('\n') || 'ไม่มีบัญชีที่เลือก';
     }
-    case '/bank': {
-      if (!arg) return 'ใช้แบบนี้: /bank 1 (หรือ /bank all) · ขายของถูก → ลงตลาดของแพง → ฝากคลัง ตอนนี้เลย แล้วกลับจุดฟาร์ม';
+    case '/bank':
+    case '/clean': {
+      if (!arg) return 'ใช้แบบนี้: /clean 1 (หรือ /clean all) · ขายขยะมอน → แยกชิ้นอุปกรณ์ไร้ค่า → ลงตลาดของแพง ตรงจุดที่ยืน ไม่เดินไปไหน';
       const out = [];
       for (const id of pickAccounts(arg)) {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
-        const r = await HUB.bankTrip(id, 'telegram'); // eslint-disable-line no-await-in-loop
-        out.push(r.ok ? `✔ ${name}: ${g.sysBank ? g.sysBank.why : 'เสร็จ'}` : `✖ ${name}: ${r.error}`);
+        const r = await HUB.bagRun(id, 'telegram'); // eslint-disable-line no-await-in-loop
+        out.push(r.ok ? `✔ ${name}: ${g.sysBag ? g.sysBag.why : 'เสร็จ'}` : `✖ ${name}: ${r.error}`);
       }
       return out.join('\n');
     }
     case '/maps': {
       const id = pickAccounts(arg || '1')[0]; const g = id && HUB.rt(id); if (!g || !g.inGame) return 'บัญชีนี้ไม่ได้อยู่ในเกม';
       const rows = HUB.farmSummary(id, g.data.stats.level || 0).filter((x) => !HUB.WORLD_ARENAS.has(x.map)).sort((x, y) => (y.netHr || 0) - (x.netHr || 0)).slice(0, 8);
-      g.tgMaps = rows.map((x) => x.map);
-      return rows.length ? `🗺 ${g.data.stats.name || HUB.account(id).name} (อยู่ที่ ${HUB.mapName(HUB.mapOf(g))})\n${rows.map((x, i) => `${i + 1}) ${x.name || HUB.mapName(x.map)} ~${shortNum(x.netHr)}/ชม.${x.deathsHr != null ? ` · ตาย ${Math.round(x.deathsHr)}/ชม.` : ''}${x.map === HUB.mapOf(g) ? ' ◀' : ''}`).join('\n')}\nย้าย: /go ${pickNo(id)} <เลขแมพ>` : 'ยังไม่มีข้อมูลแมพที่เคยฟาร์ม';
-    }
-    case '/go': {
-      const [n, m] = arg.split(/\s+/); const id = pickAccounts(n || '')[0]; const g = id && HUB.rt(id);
-      if (!g || !m) return 'ใช้แบบนี้: /maps 1 ดูรายชื่อก่อน แล้ว /go 1 2 (บัญชี 1 ไปแมพที่ 2 ในรายการ)';
-      const map = /^\d+$/.test(m) ? (g.tgMaps || [])[Number(m) - 1] : m;
-      if (!map) return 'ไม่มีแมพเลขนี้ · พิมพ์ /maps ' + n + ' ก่อน';
-      const r = await HUB.farmGo(id, map);
-      return r.ok ? `✔ กำลังไปฟาร์มที่ ${HUB.mapName(map)}` : `✖ ${r.error}`;
+            return rows.length ? `🗺 ${g.data.stats.name || HUB.account(id).name} (อยู่ที่ ${HUB.mapName(HUB.mapOf(g))})\n${rows.map((x, i) => `${i + 1}) ${x.name || HUB.mapName(x.map)} ~${shortNum(x.netHr)}/ชม.${x.deathsHr != null ? ` · ตาย ${Math.round(x.deathsHr)}/ชม.` : ''}${x.map === HUB.mapOf(g) ? ' ◀' : ''}`).join('\n')}\n(ย้ายแมพเองในเกม: โปรแกรมไม่พาเดินไปไหนแล้ว)` : 'ยังไม่มีข้อมูลแมพที่เคยฟาร์ม';
     }
     case '/unlock': {
       const go = /\byes$/.test(arg); const ids = pickAccounts(arg.replace(/\s*yes$/, '') || 'all'); const out = []; let total = 0;
@@ -413,7 +397,7 @@ async function remoteCommand(text) {
         out.push(`${r.ok && r.n ? '✔' : '–'} ${name}: ${r.ok ? `ปลดล็อกแล้ว ${r.n} ชิ้น` : r.error}`);
       }
       if (!out.length) return 'ไม่มีบัญชีที่เลือก';
-      if (!go) return `${out.join('\n')}\n${total ? 'ปลดล็อกแล้วชิ้นพวกนี้จะไปตามราคาตลาด (ขาย/ลงตลาด/ฝากคลัง) · ของที่ตีบวก +7 ขึ้นไป/ผนึก/Binder Star/Masterwork/Pact/เฝ้าตลาด ยังล็อกไว้ · พิมพ์ "ยืนยัน" เพื่อปลดล็อก (ภายใน 2 นาที)' : 'ไม่มีอะไรต้องปลดล็อก'}`;
+      if (!go) return `${out.join('\n')}\n${total ? 'ปลดล็อกแล้วชิ้นพวกนี้จะไปตามราคาตลาด (ลงตลาด/แยกชิ้น) · ของที่ตีบวก +7 ขึ้นไป/ผนึก/Binder Star/Masterwork/Pact/เฝ้าตลาด ยังล็อกไว้ · พิมพ์ "ยืนยัน" เพื่อปลดล็อก (ภายใน 2 นาที)' : 'ไม่มีอะไรต้องปลดล็อก'}`;
       return out.join('\n');
     }
     case '/junk': {
@@ -444,7 +428,7 @@ async function remoteCommand(text) {
     }
     case '/set': {
       const st = HUB.store.data.settings;
-      const isOn = (prop) => (prop === 'autoBuy' ? !!(st.autoBuy && st.autoBuy.on) : !(st[prop] === false || (st[prop] == null && ['worldBossAuto', 'autoRespawnHere', 'crowdSwitch'].includes(prop))));
+      const isOn = (prop) => (prop === 'autoBuy' ? !!(st.autoBuy && st.autoBuy.on) : !(st[prop] === false || (st[prop] == null && ['autoRespawnHere'].includes(prop))));
       const [k, v] = arg.split(/\s+/);
       const sw = SWITCH[k] ? k : Object.keys(SWITCH).find((x) => SWITCH[x][0] === k);
       const nm = NUMS[k] ? k : Object.keys(NUMS).find((x) => NUMS[x][0] === k);
@@ -489,24 +473,15 @@ async function remoteCommand(text) {
       if (!go) return `${out.join('\n')}\n${total ? `ย่อยเฉพาะของ Normal/Magic Tier ต่ำที่ไม่มีราคาตลาด (ของล็อก/มีราคาไม่โดน) · พิมพ์ "ยืนยัน" เพื่อย่อย (หรือ /salvage ${target || 'all'} yes)` : 'ไม่มีของที่ควรย่อย'}`;
       return out.join('\n');
     }
-    case '/wb': {
-      const w = HUB.bossView().world;
-      if (!w.length) return 'ยังไม่มีข้อมูลบอสโลก (ต้องมีบัญชีที่อยู่ในเกม)';
-      const pick = arg ? w.find((x) => x.kind === arg || String(x.name).toLowerCase().includes(arg.toLowerCase())) : (w.find((x) => x.state === 'live') || w.slice().sort((a, b) => a.inMs - b.inMs)[0]);
-      if (!pick) return `ไม่มีบอสชื่อนี้ · มี: ${w.map((x) => x.name).join(', ')}`;
-      const r = await HUB.worldBossGo(pick.kind, 'Telegram');
-      return r && r.ok ? `🌋 ส่ง ${r.sent} บัญชีไป ${pick.name}${pick.state === 'live' ? ' (กำลังสู้อยู่)' : ` (เกิดในอีก ${mins(pick.inMs)} · รอที่ประตู)`}` : `✖ ${(r && r.error) || 'ไม่สำเร็จ'}`;
-    }
-    case '/bounty':
-    case '/finder': {
+    case '/bounty': {
       const m = /^(on|off|เปิด|ปิด)\b\s*(.*)$/i.exec(arg);
-      if (!m) return cmd === '/bounty' ? 'ใช้แบบนี้: /bounty on all หรือ /bounty off 2 · ทำค่าหัวรายวันเอง' : 'ใช้แบบนี้: /finder on 1 หรือ /finder off 1 · ลองฟาร์มหลายแมพแล้วเลือกที่ได้เงินสุด';
+      if (!m) return 'ใช้แบบนี้: /bounty on all หรือ /bounty off 2 · ทำค่าหัวรายวันเอง';
       const on = /^(on|เปิด)$/i.test(m[1]); const out = [];
       for (const id of pickAccounts(m[2])) {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
         if (!g.inGame) { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
-        const r = await (cmd === '/bounty' ? HUB.bountyStart(id, on) : HUB.finderStart(id, on)); // eslint-disable-line no-await-in-loop
-        out.push(r && r.ok ? `✔ ${name}: ${cmd === '/bounty' ? 'ค่าหัว' : 'หาที่ฟาร์ม'}${on ? 'เริ่มแล้ว' : 'หยุดแล้ว'}` : `✖ ${name}: ${(r && r.error) || 'ไม่สำเร็จ'}`);
+        const r = await HUB.bountyStart(id, on); // eslint-disable-line no-await-in-loop
+        out.push(r && r.ok ? `✔ ${name}: ค่าหัว${on ? 'เริ่มแล้ว' : 'หยุดแล้ว'}` : `✖ ${name}: ${(r && r.error) || 'ไม่สำเร็จ'}`);
       }
       return out.join('\n') || 'ไม่มีบัญชีที่เลือก';
     }
@@ -532,7 +507,7 @@ async function remoteCommand(text) {
       const pick = worn[Number(a1) - 1]; if (!pick) return `ไม่มีชิ้นเลขนี้ · พิมพ์ /refine ${n} ดูรายการ`;
       const roman = { I: 16, II: 17, III: 18, IV: 19, V: 20 }[String(a2 || '').toUpperCase()];
       const target = roman || Number(String(a2 || '').replace(/^\+/, '')); if (!(target >= 1 && target <= 20)) return 'บอกเป้าด้วย เช่น /refine 1 2 10 (ตีถึง +10) · ขั้น I–V: /refine 1 2 V';
-      const keep = HUB.store.data.settings.goldKeep ?? 500000;
+      const keep = 500000; // Gold left in hand after the strikes
       const r = await HUB.refineStart(id, { itemId: pick[1], target, protect: /^(กัน|protect|p)$/i.test(a3 || ''), stopOnDrop: true, keepSilver: keep });
       return r.ok ? `🔨 เริ่มตี ${HUB.pretty(HUB.baseOf(pick[1]))} ถึง ${HUB.refineName(target)} (หยุดเองถ้าลดขั้น หรือ Gold เหลือ ≤ ${shortNum(keep)}) · ดูผล: /refine ${n}` : `✖ ${r.error}`;
     }
@@ -557,17 +532,17 @@ async function remoteCommand(text) {
     }
     case '/guard': {
       const [a1, a2] = arg.split(/\s+/);
-      const MODE_TH = { observe: 'ดูอย่างเดียว', lock: 'ล็อกของดีอย่างเดียว', full: 'ล็อก + ย่อยของไร้ค่า' };
+      const MODE_TH = { observe: 'ดูอย่างเดียว', lock: 'ล็อกของที่ลงทุนแล้ว' };
       if (/^mode$/i.test(a1 || '')) {
-        if (!MODE_TH[a2]) return `โหมดตอนนี้: ${MODE_TH[HUB.store.data.settings.guardMode] || '-'}\nเปลี่ยน: /guard mode observe | lock | full`;
+        if (!MODE_TH[a2]) return `โหมดตอนนี้: ${MODE_TH[HUB.store.data.settings.guardMode] || '-'}\nเปลี่ยน: /guard mode observe | lock`;
         applySettings({ guardMode: a2 }); return `🛡 โหมดคุ้มกันของ: ${MODE_TH[a2]}`;
       }
       const rep = /^(run|now|ตรวจ)$/i.test(a1 || '') || !HUB.guardLast ? await HUB.guardRun(false) : HUB.guardLast;
       if (!rep.accounts.length) return 'ไม่มีบัญชีที่ออนไลน์';
-      const TH = { lock: '🔒ล็อก', list: '🏷ลงตลาด', sell: '💰ขายร้าน', bank: '🏦ฝาก', salvage: '♻ย่อย' };
+      const TH = { lock: '🔒ล็อก', list: '🏷ลงตลาด', salvage: '🔨แยกชิ้น', wait: '⏳รอราคา' };
       return `🛡 ของในกระเป๋า (${MODE_TH[rep.mode] || rep.mode} · ตรวจ ${clock(rep.at)})\n${rep.accounts.map((a) => {
-        const ex = (a.items || []).filter((x) => x.action !== 'bank').slice(0, 4).map((x) => `   ${TH[x.action] || x.action} ${x.label}${x.why && x.why[0] ? ` — ${x.why[0]}` : ''}`);
-        return [`${pickNo(a.id)}. ${a.name}: อุปกรณ์ ${a.gear} · ${TH.lock} ${a.lock} · ${TH.list} ${a.list} · ${TH.sell} ${a.sell} · ${TH.bank} ${a.bank} · ${TH.salvage} ${a.salvage}`, ...ex].join('\n');
+        const ex = (a.items || []).filter((x) => x.action !== 'wait').slice(0, 4).map((x) => `   ${TH[x.action] || x.action} ${x.label}${x.why && x.why[0] ? ` — ${x.why[0]}` : ''}`);
+        return [`${pickNo(a.id)}. ${a.name}: อุปกรณ์ ${a.gear} · ${TH.lock} ${a.lock} · ${TH.list} ${a.list} · ${TH.salvage} ${a.salvage} · ${TH.wait} ${a.wait}`, ...ex].join('\n');
       }).join('\n')}\nตรวจใหม่: /guard run · โหมด: /guard mode`;
     }
     case '/watch': {

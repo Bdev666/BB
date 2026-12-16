@@ -32,8 +32,8 @@ function render(state) {
     $('#reconnectMinutes').value = s.reconnectMinutes;
     $('#weightFullPct').value = s.weightFullPct;
     $('#weightCriticalPct').value = s.weightCriticalPct;
-    $('#guardMode').value = s.guardMode || 'observe'; $('#guardSalvageAt').value = s.guardSalvageAt ?? 90; $('#guardSalvageTo').value = s.guardSalvageTo ?? 75;
-    $('#junkSellAt').value = s.junkSellAt ?? 60; $('#bankAt').value = s.bankAt ?? 95; $('#bankTo').value = s.bankTo ?? 70; $('#sellBelow').value = s.sellBelow ?? 100000; $('#listMin').value = s.listMin ?? 1000000; $('#goldKeep').value = s.goldKeep ?? 500000;
+    $('#guardMode').value = s.guardMode === 'observe' ? 'observe' : 'lock';
+    $('#bagAt').value = s.bagAt ?? 60; $('#bagSalvageCap').value = s.bagSalvageCap ?? 40; $('#listMin').value = s.listMin ?? 100000;
     if (info) $('#gameUrl').value = s.gameUrl || info.defaultGameUrl;
   }
   $('#tg-on').hidden = !s.telegram.connected;
@@ -48,11 +48,10 @@ for (const box of $$('[data-set]')) {
 for (const box of $$('[data-notify]')) {
   box.addEventListener('change', () => dash.invoke('settings', { notify: { [box.dataset.notify]: box.checked } }));
 }
-for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'guardSalvageAt', 'guardSalvageTo', 'junkSellAt', 'bankAt', 'bankTo', 'sellBelow', 'listMin', 'goldKeep']) {
+for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'bagAt', 'bagSalvageCap', 'listMin']) {
   $('#' + id).addEventListener('change', (e) => dash.invoke('settings', { [id]: e.target.value }));
 }
 $('#guardMode').addEventListener('change', (e) => {
-  if (e.target.value === 'full' && !confirm('โหมดเต็มจะย่อยของที่กฎบอกว่าไม่มีค่าเองเมื่อกระเป๋าหนัก (ย่อยแล้วเอาคืนไม่ได้) · ดูสรุปโหมดสังเกตการณ์มาแล้ว 1-2 คืนหรือยัง?')) { e.target.value = 'lock'; }
   dash.invoke('settings', { guardMode: e.target.value });
 });
 function urlNote(saved) {
@@ -191,16 +190,3 @@ if (dash.platform === 'darwin') {
     catch (err) { o.textContent = '❌ ' + err.message; } finally { b.disabled = false; }
   }); }
 
-{ const cp = document.getElementById('crowdPlayers'); const cm = document.getElementById('crowdMinutes');
-  if (cp && cm) {
-    dash.invoke('state').then((st) => { cp.value = st.settings.crowdPlayers || 3; cm.value = st.settings.crowdMinutes || 2; }).catch(() => {});
-    cp.addEventListener('change', () => dash.invoke('settings', { crowdPlayers: Number(cp.value) || 3 }));
-    cm.addEventListener('change', () => dash.invoke('settings', { crowdMinutes: Number(cm.value) || 2 }));
-  } }
-
-{ const ft = document.getElementById('farmTrialMinutes');
-  if (ft) {
-    dash.invoke('state').then((st) => { ft.value = st.settings.farmTrialMinutes || 10; }).catch(() => {});
-    ft.addEventListener('change', () => dash.invoke('settings', { farmTrialMinutes: Number(ft.value) || 10 }));
-  }
-}

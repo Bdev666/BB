@@ -16,7 +16,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'worldboss'));
 require(path.join(__dirname, '..', 'src', 'features', 'motion'));
 require(path.join(__dirname, '..', 'src', 'features', 'reconnect'));
 require(path.join(__dirname, '..', 'src', 'features', 'refine'));
-require(path.join(__dirname, '..', 'src', 'features', 'bank'));
+require(path.join(__dirname, '..', 'src', 'features', 'bag'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
 
@@ -27,34 +27,10 @@ t('spam presses while AUTO farms', () => assert.strictEqual(HUB.spamPause(acc())
 t('spam waits when AUTO is off', () => assert.strictEqual(HUB.spamPause(acc({ data: { stats: { auto: false } } })), 'AUTO ปิด'));
 t('spam waits when dead', () => assert.strictEqual(HUB.spamPause(acc({ data: { stats: { auto: true, dead: true } } })), 'ตายอยู่'));
 t('spam waits while travelling', () => assert.strictEqual(HUB.spamPause(acc({ travelling: { to: 'x' } })), 'กำลังเดินทาง'));
-t('spam waits on the way back after a boss', () => assert.strictEqual(HUB.spamPause(acc({ driver: 'bossReturn' })), 'กำลังทำ bossReturn'));
 t('spam runs at a world boss and on a bounty', () => { assert.strictEqual(HUB.spamPause(acc({ driver: 'boss' })), ''); assert.strictEqual(HUB.spamPause(acc({ driver: 'bounty' })), ''); });
 t('spam waits when the game is not online', () => assert.strictEqual(HUB.spamPause(acc({ status: 'disconnected' })), 'เกมไม่ออนไลน์'));
 t('spam settings are cleaned', () => { const c = HUB.spamSet(1, { on: true, slots: [4, 2, 2, 12, 0, '9'], everyMs: 10 }); assert.deepStrictEqual(c, { on: true, slots: [2, 4, 9], everyMs: 150 }); assert.deepStrictEqual(HUB.spamCfg(1).slots, [2, 4, 9]); });
 
-// ---- world boss: where to come back to ----
-t('boss origin: where it stands', () => assert.deepStrictEqual(HUB.bossOrigin({}, 'bellglass_cathedral', { x: 5, y: 6 }), { from: 'bellglass_cathedral', x: 5, y: 6 }));
-t('boss origin: two bosses back to back keep the farm spot, not the map passed through', () => {
-  const g = { loopBack: { why: 'boss', map: 'bellglass_cathedral', x: 38, y: 93, arrived: false } };
-  assert.deepStrictEqual(HUB.bossOrigin(g, 'crown_of_tides', { x: 15, y: 35 }), { from: 'bellglass_cathedral', x: 38, y: 93 });
-});
-t('boss origin: a way back that arrived is old news', () => {
-  const g = { loopBack: { why: 'boss', map: 'bellglass_cathedral', x: 38, y: 93, arrived: true } };
-  assert.deepStrictEqual(HUB.bossOrigin(g, 'drowned_forum', { x: 1, y: 2 }), { from: 'drowned_forum', x: 1, y: 2 });
-});
-t('boss origin: already in the arena keeps the trip start', () => {
-  const g = { bossTrip: { from: 'drowned_forum', x: 30, y: 26 } };
-  assert.deepStrictEqual(HUB.bossOrigin(g, 'rootfall_barrow', { x: 0, y: 0 }), { from: 'drowned_forum', x: 30, y: 26 });
-});
-// ---- world boss: the town to warp to first ----
-t('town before a world boss: the region town, or the one the game used last time', () => {
-  assert.strictEqual(HUB.townFor('bellglass_cathedral'), 'tidehaven');
-  assert.strictEqual(HUB.townFor('duskgate_pass'), 'ashford');
-  HUB.store.data.bossTowns = { bellglass_cathedral: 'crown_of_tides' };
-  assert.strictEqual(HUB.townFor('bellglass_cathedral'), 'crown_of_tides');
-  assert.strictEqual(HUB.townFor('valebrook'), 'valebrook');
-  assert.ok(HUB.isTown('tidehaven') && !HUB.isTown('drowned_forum'));
-});
 // ---- Premium: the player's tick wins, else what the game says, unknown = Premium ----
 require(path.join(__dirname, '..', 'src', 'features', 'premium'));
 t('premium: auto follows the game, unknown counts as Premium, the tick overrides', () => {
@@ -110,31 +86,6 @@ t('turbo refine: stops on a refusal and on a drop', async () => {
   r = await turbo([{ ok: false, itemId: 'a+4#u', level: 4, reason: '' }], { itemId: 'a+5#u', target: 9, stopOnDrop: true });
   assert.ok(/ตก/.test(r.g.turbo.why)); assert.strictEqual(r.g.turbo.drop, 1);
 });
-// ---- world boss watchdog: the end message was missed, the account is stuck as "boss" ----
-t('watchdog: an account that was in the arena and is out gets its way back', async () => {
-  HUB.WORLD_ARENAS = new Set(['rootfall_barrow', 'nacre_lagoon']);
-  const g = { inGame: true, demo: false, bossTrip: { kind: 'nacreon', entered: true, at: Date.now() - 10 * 60000, from: 'bellglass_cathedral', x: 43, y: 98 } };
-  HUB.bosses = { world: new Map([['nacreon', { state: 'live', seenAt: Date.now() }]]) };
-  HUB.openGames = () => [[1, g]]; HUB.mapOf = () => 'crown_of_tides'; HUB.warpGap = async () => {}; HUB.sendInput = async () => true; HUB.liveUi = async () => ({ auto: true }); HUB.gameCommand = async () => true;
-  await HUB.bossWatchdog();
-  assert.strictEqual(g.bossTrip, null); assert.deepStrictEqual([g.loopBack.map, g.loopBack.why, g.loopBack.done], ['bellglass_cathedral', 'boss', false]);
-});
-t('watchdog: leaves an account still fighting a live boss alone', async () => {
-  const g = { inGame: true, demo: false, bossTrip: { kind: 'nacreon', entered: true, at: Date.now() - 3 * 60000, from: 'x' } };
-  HUB.openGames = () => [[1, g]]; HUB.mapOf = () => 'nacre_lagoon';
-  await HUB.bossWatchdog(); assert.ok(g.bossTrip);
-});
-t('watchdog: an event the game stopped reporting past its end time is over', async () => {
-  const g = { inGame: true, demo: false, bossTrip: { kind: 'nacreon', entered: true, at: Date.now() - 20 * 60000, from: 'x', x: 1, y: 2 } };
-  HUB.bosses = { world: new Map([['nacreon', { state: 'live', endsAt: Date.now() - 6 * 60000, seenAt: Date.now() - 5 * 60000 }]]) };
-  HUB.openGames = () => [[1, g]]; HUB.mapOf = () => 'nacre_lagoon';
-  await HUB.bossWatchdog(); assert.strictEqual(g.bossTrip, null);
-  // still reporting (fresh message) -> a clock that is off must not pull the account out
-  const g2 = { inGame: true, demo: false, bossTrip: { kind: 'nacreon', entered: true, at: Date.now() - 20 * 60000, from: 'x' } };
-  HUB.bosses = { world: new Map([['nacreon', { state: 'live', endsAt: Date.now() - 6 * 60000, seenAt: Date.now() - 5000 }]]) };
-  HUB.openGames = () => [[2, g2]];
-  await HUB.bossWatchdog(); assert.ok(g2.bossTrip);
-});
 // ---- Raid rooms: the game's auto queue moved the account there, nothing may pull it out or "fix" it ----
 t('raid room: it is the driver, a world boss does not take the account out', async () => {
   const g = { inGame: true, demo: false, status: 'online', data: { stats: { map: 'raid_eclipse' } } };
@@ -170,24 +121,6 @@ t('auto-buy: a bag full of monster parts is emptied to the NPC, then the potions
   await HUB.autoBuyPotion(1, g, { id: 'sovereign_elixir', name: 'x', lv: 95 });
   Object.assign(HUB, keep);
   assert.deepStrictEqual(calls, ['buy', 'sellEtc', 'buy']);
-});
-// ---- sent to town by the game (after a death / reload): back to the farm map ----
-t('town watch: remembers the farm spot, sends the account back after a death took it to town', () => {
-  require(path.join(__dirname, '..', 'src', 'features', 'farm'));
-  const keep = { mapOf: HUB.mapOf, driverOf: HUB.driverOf, isTown: HUB.isTown, isFieldMap: HUB.isFieldMap };
-  HUB.mapOf = (g) => g.data.stats.map; HUB.driverOf = (x) => (x.bossTrip ? 'boss' : null); // the real one: a boss trip drives it HUB.isTown = (m) => m === 'crown_of_tides'; HUB.isFieldMap = (m) => m === 'bellglass_cathedral';
-  HUB.mapName = (m) => m; const logs = [];
-  const g = { status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, lastKillAt: Date.now(), data: { stats: { map: 'bellglass_cathedral', auto: true }, world: { self: { x: 40.4, y: 60.6 } }, log: (...a) => logs.push(a) } };
-  HUB.townWatch(1, g); assert.deepStrictEqual([g.farmSpot.map, g.farmSpot.x, g.farmSpot.y], ['bellglass_cathedral', 40, 61]);
-  g.data.stats.map = 'crown_of_tides'; g.lastDeathAt = Date.now() - 30000; g.townSince = Date.now() - 25000; g.lastKillAt = Date.now() - 40000;
-  g.win.isFocused = () => true; HUB.townWatch(1, g); assert.ok(!g.loopBack, 'the player is at the window: not sent');
-  g.win.isFocused = () => false; g.bossTrip = {}; HUB.townWatch(1, g); assert.ok(!g.loopBack, 'a boss trip drives it: not sent'); g.bossTrip = null;
-  HUB.townWatch(1, g); assert.deepStrictEqual([g.loopBack.map, g.loopBack.x, g.loopBack.why, g.loopBack.done], ['bellglass_cathedral', 40, 'town', false]);
-  // standing in town for no known reason, a short time: leave it alone
-  const h = { status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, farmSpot: { map: 'bellglass_cathedral', x: 1, y: 2, at: Date.now() }, townSince: Date.now() - 60000, data: { stats: { map: 'crown_of_tides' }, world: {}, log: () => {} } };
-  HUB.townWatch(2, h); assert.ok(!h.loopBack);
-  h.townSince = Date.now() - 16 * 60000; HUB.townWatch(2, h); assert.ok(h.loopBack && h.loopBack.why === 'town', 'idle 16 min');
-  Object.assign(HUB, keep);
 });
 // ---- game data from the wiki: checked before use, applied in place ----
 t('wiki game data: a wrong-shaped answer is refused, a good one renames / adds in place', () => {
@@ -239,7 +172,7 @@ t('store: the Telegram token is encrypted on disk, plain in memory, migrated fro
   } finally { Store.secretCodec = null; fs.rmSync(d, { recursive: true, force: true }); }
 });
 // ---- item guard: one verdict per piece from real market numbers (the old rules "would lock" 118 of 145 and salvage 0) ----
-t('guard: lock the special pieces, list the dear, sell the proven cheap, bank the rest, salvage only unpriced low junk', () => {
+t('guard: lock what the player invested in, list a proven dear sale, salvage the rest, ask the market first for Rare / Epic / marked', () => {
   const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty };
   HUB.baseOf = (id) => String(id).replace(/^cash:/, '').split(/[|#+^*~@$&!%]/)[0];
   HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : /\|rare/.test(id) ? 'rare' : /\|magic|\|a:/.test(id) ? 'magic' : 'normal');
@@ -250,50 +183,81 @@ t('guard: lock the special pieces, list the dear, sell the proven cheap, bank th
     ['axe_t12|rare#dear', { price: 9900000, basis: 'last', last: 9900000, low: 12000000 }],
     ['bow_t12|epic#troll', { price: 1000000000, basis: 'listed', low: 1000000000 }], // only a troll ask: listed at that, never sold
     ['bell_t10|rare#mid', { price: 400000, basis: 'last', last: 400000 }],
-    ['belt_t10|rare#askonly', { price: 50000, basis: 'listed', low: 50000 }], // a cheap ask, never sold: not proof -> bank
-    ['amulet_t10|rare#undercut', { price: 45000, basis: 'last', last: 45000, low: 900000 }], // sold cheap once, listed far higher: not sure
+    ['belt_t10|rare#askonly', { price: 50000, basis: 'listed', low: 50000 }],
+    ['amulet_t10|rare#undercut', { price: 45000, basis: 'last', last: 45000, low: 900000 }], // sold cheap once, listed far higher
+    ['robe_t12|epic#asked', { price: 0, basis: '', last: 0, low: 0 }], // asked: the market has nothing
   ]);
   const g = { data: { itemPrices: prices } };
   const A = (id) => HUB.guardRules(g, id).action;
-  assert.strictEqual(A('boots_t10|epic#cheap'), 'sell'); assert.strictEqual(A('axe_t12|rare#dear'), 'list');
+  assert.strictEqual(A('boots_t10|epic#cheap'), 'salvage', 'a real sale of 22k: salvaged'); assert.strictEqual(A('axe_t12|rare#dear'), 'list');
   assert.strictEqual(HUB.guardRules(g, 'axe_t12|rare#dear').price, 12000000, 'the cheapest listing (within 2x the last sale)');
-  assert.strictEqual(A('bow_t12|epic#troll'), 'bank', 'an ask alone is not listed'); assert.strictEqual(A('bell_t10|rare#mid'), 'bank'); assert.strictEqual(A('belt_t10|rare#askonly'), 'bank');
-  assert.strictEqual(A('amulet_t10|rare#undercut'), 'bank');
-  assert.strictEqual(A('robe_t10|a:1:1#x'), 'bank', 'Tier 10 alone is no reason to lock any more');
-  assert.strictEqual(A('robe_t12|epic#new'), 'bank', 'Epic with no price: banked, not locked'); assert.strictEqual(A('sword_t10_tide|rare#a'), 'bank', 'Tidebound Rare, no price: banked, not locked');
-  assert.strictEqual(A('boots_t12!set_tinker~1|rare#rs'), 'bank', 'a Region Set / Fine drop is not locked'); assert.strictEqual(A('boots_t10!set_tinker~2#rs2'), 'bank', 'a marked white drop is never salvaged');
-  assert.strictEqual(A('sword_t4+3#r3'), 'bank', 'a small refine is no reason to lock'); assert.strictEqual(A('boots_t12$&20!set_tinker^ins_fault_line+15|agi:8:14#inv'), 'lock', 'sealed + starred + refined');
-  assert.strictEqual(A('ring_t8&5#s'), 'lock', 'Soul Seal'); assert.strictEqual(A('ring_t8$#st'), 'lock', 'Binder Star'); assert.strictEqual(A('ring_t8*#mw'), 'lock', 'Masterwork'); assert.strictEqual(A('ring_t8%#pa'), 'lock', 'Pact'); assert.strictEqual(A('ring_t8&0#s0'), 'bank', 'a seal at level 0 is nothing yet');
-  assert.ok(HUB.guardRules(g, 'sword_t12+17#d').why.some((w) => /II/.test(w)), 'refine 17 is named II'); assert.strictEqual(A('sword_t10_tide#a'), 'bank', 'a white Tide piece goes by its price (the game sells it since 10 Dec), unpriced = bank');
-  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('robe_t6^ins_x|rare#i'), 'bank', 'inscribed Rare, no price: banked'); assert.strictEqual(A('robe_t6^ins_x#w2'), 'bank', 'inscribed Normal, no price: banked, never salvaged'); assert.strictEqual(A('ring_t6#w'), 'lock', 'watch list');
-  assert.strictEqual(A('chipped_blade#new'), 'salvage', 'Normal, low Tier, no price'); assert.strictEqual(A('staff_t9|a:1:2#m'), 'bank', 'Magic Tier 9, no price: bank');
-  HUB.store.data.settings = { autoSell: false, autoList: false };
-  assert.strictEqual(A('boots_t10|epic#cheap'), 'bank'); assert.strictEqual(A('axe_t12|rare#dear'), 'bank', 'with those off, it is banked');
+  assert.strictEqual(A('bell_t10|rare#mid'), 'list', '400k real sale is over the 100k default');
+  assert.strictEqual(A('bow_t12|epic#troll'), 'salvage', 'an ask alone is no proof'); assert.strictEqual(A('belt_t10|rare#askonly'), 'salvage'); assert.strictEqual(A('amulet_t10|rare#undercut'), 'salvage');
+  assert.strictEqual(A('robe_t12|epic#asked'), 'salvage', 'asked, nothing on the market');
+  assert.strictEqual(A('robe_t12|epic#new'), 'wait', 'Epic never asked: the market first'); assert.strictEqual(A('robe_t10|a:1:1#x'), 'wait', 'Magic Tier 10, never asked');
+  assert.strictEqual(A('sword_t10_tide|rare#a'), 'wait'); assert.strictEqual(A('boots_t12!set_tinker~1|rare#rs'), 'wait', 'a Region Set / Fine drop is not locked');
+  assert.strictEqual(A('boots_t10!set_tinker~2#rs2'), 'wait', 'a marked white drop is asked first'); assert.strictEqual(A('robe_t6^ins_x#w2'), 'wait');
+  assert.strictEqual(A('sword_t4+3#r3'), 'wait', 'a small refine is no reason to lock'); assert.strictEqual(A('boots_t12$&20!set_tinker^ins_fault_line+15|agi:8:14#inv'), 'lock', 'sealed + starred + refined');
+  assert.strictEqual(A('ring_t8&5#s'), 'lock', 'Soul Seal'); assert.strictEqual(A('ring_t8$#st'), 'lock', 'Binder Star'); assert.strictEqual(A('ring_t8*#mw'), 'lock', 'Masterwork'); assert.strictEqual(A('ring_t8%#pa'), 'lock', 'Pact'); assert.strictEqual(A('ring_t8&0#s0'), 'wait', 'a seal at level 0 is nothing yet');
+  assert.ok(HUB.guardRules(g, 'sword_t12+17#d').why.some((w) => /II/.test(w)), 'refine 17 is named II');
+  assert.strictEqual(A('sword_t4+7#ref'), 'lock', 'refined'); assert.strictEqual(A('ring_t6#w'), 'lock', 'watch list');
+  assert.strictEqual(A('chipped_blade#new'), 'salvage', 'Normal, low Tier: no need to ask'); assert.strictEqual(A('staff_t3|a:1:2#m'), 'salvage', 'Magic Tier 3');
+  HUB.store.data.settings = { autoList: false };
+  assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'listing off: salvaged');
   HUB.store.data.settings = {};
+  for (const act of ['sell', 'bank']) assert.ok(!['boots_t10|epic#cheap', 'robe_t12|epic#new', 'chipped_blade#new'].some((x) => A(x) === act), 'no NPC sale and no bank any more');
   const scan = HUB.guardScan({ data: { itemPrices: prices }, adapter: { inv: new Map([['boots_t10|epic#cheap', 1], ['axe_t12|rare#dear', 1], ['potion', 50], ['axe_t4#locked', 1], ['robe_t12|epic#new', 1]]), locks: new Set(['axe_t4#locked']) } });
-  assert.deepStrictEqual([scan.gear, scan.locked, scan.lock, scan.list, scan.sell, scan.bank, scan.salvage], [4, 1, 0, 1, 1, 1, 0]);
+  assert.deepStrictEqual([scan.gear, scan.locked, scan.lock, scan.list, scan.salvage, scan.wait], [4, 1, 0, 1, 1, 1]);
   assert.deepStrictEqual(scan.unlockable.map((x) => x.id), ['axe_t4#locked'], 'a locked piece that is not worth locking is offered for unlocking');
   Object.assign(HUB, keep);
 });
-// ---- item guard acting: lock mode locks only, full mode salvages proven junk when heavy, nothing with the player at the window ----
-t('guard modes: observe does nothing, lock locks the special pieces, full also salvages unpriced junk when the bag is heavy', async () => {
+// ---- item guard acting: observe does nothing, lock locks; it never salvages (the bag pipeline does), nothing with the player at the window ----
+t('guard modes: observe does nothing, lock locks the invested pieces only, the player at the window stops it', async () => {
   const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, openGames: HUB.openGames, sendInput: HUB.sendInput, gameCommand: HUB.gameCommand, sleep: HUB.sleep, driverOf: HUB.driverOf, priceGear: HUB.priceGear, tradableGear: HUB.tradableGear, account: HUB.account, log: HUB.log };
   HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : 'normal'); HUB.isTidebound = () => false;
   HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.driverOf = () => null; HUB.priceGear = async () => 0; HUB.tradableGear = () => []; HUB.account = () => ({}); HUB.log = { info() {}, warn() {} };
   const sent = []; const salv = [];
   HUB.sendInput = async (id, m) => { sent.push(m); g.adapter.locks.add(m.itemId); return true; };
-  HUB.gameCommand = async (id, c, a) => { salv.push(...a.itemIds); for (const x of a.itemIds) g.adapter.inv.delete(x); g.data.stats.weightPct = 70; return { ok: true }; };
-  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv: new Map([['robe_t10+8|epic#v', 1], ['sword_t3#j', 1], ['bow_t2#k', 1]]), locks: new Set() }, data: { stats: { name: 'A', weightPct: 95 }, itemPrices: new Map([['amulet_t9#p', { price: 40, basis: 'last', last: 40, at: Date.now() }]]) } };
+  HUB.gameCommand = async (id, c, a) => { salv.push(...(a.itemIds || [])); return { ok: true }; };
+  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv: new Map([['robe_t10+8|epic#v', 1], ['sword_t3#j', 1]]), locks: new Set() }, data: { stats: { name: 'A', weightPct: 95 }, itemPrices: new Map() } };
   HUB.openGames = () => [[1, g]];
-  const settings = { guardMode: 'observe', valuableMinGold: 1e6, salvageMaxPrice: 1e6, salvageKeepVol: 3 };
-  HUB.store = { data: { settings } };
+  const settings = { guardMode: 'observe' };
+  HUB.store = { data: { settings }, save() {} };
   await HUB.guardRun(false, true); assert.deepStrictEqual([sent.length, salv.length], [0, 0], 'observe: nothing');
-  settings.guardMode = 'lock'; await HUB.guardRun(false, true);
-  assert.deepStrictEqual(sent.map((m) => [m.type, m.itemId, m.locked]), [['lockItem', 'robe_t10+8|epic#v', true]]); assert.strictEqual(salv.length, 0, 'lock mode does not salvage');
-  settings.guardMode = 'full'; g.win.isFocused = () => true; await HUB.guardRun(false, true); assert.strictEqual(salv.length, 0, 'player at the window: nothing');
+  g.win.isFocused = () => true; settings.guardMode = 'lock'; await HUB.guardRun(false, true); assert.strictEqual(sent.length, 0, 'player at the window: nothing');
   g.win.isFocused = () => false; await HUB.guardRun(false, true);
-  assert.deepStrictEqual(salv, ['sword_t3#j', 'bow_t2#k'], 'only the unpriced low Tier (a priced cheap piece goes to the shop instead)'); assert.ok(g.adapter.inv.has('robe_t10+8|epic#v'), 'the valuable stays');
-  const rows = HUB.sysHealth ? true : false; assert.ok(rows);
+  assert.deepStrictEqual(sent.map((m) => [m.type, m.itemId, m.locked]), [['lockItem', 'robe_t10+8|epic#v', true]]); assert.strictEqual(salv.length, 0, 'the guard never salvages');
+  Object.assign(HUB, keep);
+});
+// ---- the bag, where it stands: junk to the NPC (Premium), worthless gear salvaged, a proven dear piece listed; nothing walks ----
+t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / materials / unpriced Epic untouched, no walking', async () => {
+  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, games: HUB.games, openGames: HUB.openGames, sendInput: HUB.sendInput, gameCommand: HUB.gameCommand, runCommand: HUB.runCommand, sleep: HUB.sleep, isPremium: HUB.isPremium, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty, mapOf: HUB.mapOf, inRaid: HUB.inRaid, isTidebound: HUB.isTidebound };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : 'normal'); HUB.isTidebound = () => false;
+  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.farmDirty = () => {}; HUB.mapOf = () => 'valebrook'; HUB.inRaid = () => false;
+  const inv = new Map([['drop_fang', 120], ['drop_hide', 30], ['sword_t3#a', 1], ['bow_t2#b', 1], ['axe_t12|epic#dear', 1], ['robe_t12|epic#new', 1], ['ring_t8&3#s', 1], ['iron_ore', 400], ['potion', 50], ['helm_t2#bound', 1]]);
+  const prices = new Map([['axe_t12|epic#dear', { price: 5000000, basis: 'last', last: 5000000, low: 6000000 }]]);
+  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new Set(['ring_t8&3#s']), bound: new Set(['helm_t2#bound']) }, data: { stats: { weightPct: 80, dead: false }, itemPrices: prices, log: () => {} } };
+  HUB.games = new Map([[1, g]]); HUB.openGames = () => [[1, g]]; HUB.isPremium = () => true;
+  const sold = []; const salv = []; const listed = []; const walked = [];
+  HUB.sendInput = async (id, m) => { if (m.type === 'sell') { sold.push([m.itemId, m.qty]); inv.delete(m.itemId); } else walked.push(m.type); return true; };
+  HUB.runCommand = async (id, c, a) => { salv.push(...a.itemIds); for (const x of a.itemIds) inv.delete(x); return { ok: true }; };
+  HUB.gameCommand = async (id, c, a) => { if (c === 'marketList') { listed.push([a.itemId, a.unitPrice]); inv.delete(a.itemId); } else walked.push(c); return { ok: true }; };
+  HUB.store = { data: { settings: { bagAt: 60 } }, save() {} };
+  await HUB.bagTick();
+  assert.deepStrictEqual(sold, [['drop_fang', 120], ['drop_hide', 30]]);
+  assert.deepStrictEqual(salv.sort(), ['bow_t2#b', 'sword_t3#a']);
+  assert.deepStrictEqual(listed, [['axe_t12|epic#dear', 6000000]]);
+  assert.ok(inv.has('robe_t12|epic#new') && inv.has('ring_t8&3#s') && inv.has('iron_ore') && inv.has('potion') && inv.has('helm_t2#bound'), 'unpriced Epic, locked, materials, potions, bound stay');
+  assert.deepStrictEqual(walked, [], 'no moveTo / warp / bank / NPC talk');
+  assert.ok(g.sysBag && g.sysBag.ok);
+  // under bagAt nothing runs; a second run waits 10 minutes
+  inv.set('drop_x', 5); await HUB.bagTick(); assert.strictEqual(sold.length, 2, 'not again within 10 minutes');
+  g.bagNextAt = 0; g.data.stats.weightPct = 30; await HUB.bagTick(); assert.strictEqual(sold.length, 2, 'under bagAt: nothing');
+  // without Premium: no HUD sale and no listing, salvage still runs
+  g.data.stats.weightPct = 90; HUB.isPremium = () => false; inv.set('dagger_t1#c', 1);
+  const r = await HUB.bagRun(1, 'telegram');
+  assert.ok(r.ok && r.salvaged === 1 && r.junk === 0, JSON.stringify(r)); assert.ok(inv.has('drop_x'));
+  HUB.store.data.settings.bagAuto = false; g.bagNextAt = 0; inv.set('sword_t1#d', 1); await HUB.bagTick(); assert.ok(inv.has('sword_t1#d'), 'switched off');
   Object.assign(HUB, keep);
 });
 // ---- unlocking: only the locked pieces the rules would not keep; a refined +8 stays locked ----
@@ -352,6 +316,18 @@ t('stuck AUTO: casts/kills are activity (reflect hits are not), resume when nobo
   Object.assign(HUB, keep);
 });
 // ---- settings and learned data are saved apart (config.json small, stats.json the rest); an old config hands them over ----
+t('store: the walking settings of before 16 Dec go, the junk threshold becomes the bag threshold, once', () => {
+  const fs = require('fs'); const os = require('os');
+  const { Store } = require(path.join(__dirname, '..', 'src', 'store'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-store-'));
+  try {
+    fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ accounts: [{ id: 1, name: 'a' }], bossTowns: { a: 'b' }, settings: { bankTrip: true, bankAt: 95, junkSellAt: 70, autoSell: true, sellBelow: 1, bankBuyVault: true, goldKeep: 5, deathAutoMove: true, crowdSwitch: true, worldBossAuto: true, worldBossReturn: true, farmTrialMinutes: 10, listMin: 1000000, guardMode: 'full', guardSalvageAt: 90 } }));
+    const st = new Store(d); const x = st.data.settings;
+    for (const k of ['bankTrip', 'bankAt', 'junkSellAt', 'autoSell', 'sellBelow', 'bankBuyVault', 'goldKeep', 'deathAutoMove', 'crowdSwitch', 'worldBossAuto', 'worldBossReturn', 'farmTrialMinutes', 'guardSalvageAt']) assert.strictEqual(x[k], undefined, k);
+    assert.deepStrictEqual([x.bagAt, x.listMin, x.guardMode, x.bagAuto, x.autoSalvage, st.data.bossTowns], [70, 100000, 'lock', true, true, undefined]);
+    st.save(); x.listMin = 2000000; st.save(); assert.strictEqual(new Store(d).data.settings.listMin, 2000000, 'once: the player\'s own value later stays');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
 t('store: stats move out of config.json and come back on load', () => {
   const fs = require('fs'); const os = require('os');
   const { Store } = require(path.join(__dirname, '..', 'src', 'store'));
@@ -363,88 +339,6 @@ t('store: stats move out of config.json and come back on load', () => {
   st = new Store(d);
   assert.deepStrictEqual(st.data.fights, [{ mob: 'x' }]); assert.deepStrictEqual(st.data.calib, { k: 1 });
   fs.rmSync(d, { recursive: true, force: true });
-});
-// ---- bag full -> bank: what goes in (gear worth keeping, never the guard's junk / potions), the trip and the deposits ----
-t('bank: candidates are unworn gear the guard keeps, highest Tier first; junk, potions and bound pieces stay', async () => {
-  require(path.join(__dirname, '..', 'src', 'features', 'bank'));
-  const keep = { guardRules: HUB.guardRules, baseOf: HUB.baseOf, pretty: HUB.pretty };
-  HUB.baseOf = (x) => String(x).split('#')[0]; HUB.pretty = (x) => x;
-  HUB.guardRules = (g, id) => (id.startsWith('junk') ? { action: 'salvage', tier: 3 } : { action: 'lock', tier: id.startsWith('t12') ? 12 : 10, price: 0 });
-  const inv = new Map([['potion', 50], ['junk_t3#1', 1], ['t10_sword#2', 1], ['t12_robe#3', 1], ['t10_bound#4', 1], ['junk_locked#5', 1]]);
-  const g = { adapter: { inv, locks: new Set(['junk_locked#5']), bound: new Set(['t10_bound#4']) } };
-  assert.deepStrictEqual(HUB.bankCandidates(g).map((x) => x.id), ['t12_robe#3', 't10_sword#2', 'junk_locked#5']);
-  Object.assign(HUB, keep);
-});
-t('bank: next to the keeper it deposits piece by piece until the target weight, then sets the way back', async () => {
-  HUB.baseOf = (x) => String(x).split('#')[0]; HUB.pretty = (x) => x;
-  const keep = { guardRules: HUB.guardRules, sendInput: HUB.sendInput, pageRun: HUB.pageRun, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, sleep: HUB.sleep, isFieldMap: HUB.isFieldMap, mapOf: HUB.mapOf, notify: HUB.notify, inRaid: HUB.inRaid, WORLD_ARENAS: HUB.WORLD_ARENAS, games: HUB.games };
-  HUB.guardRules = () => ({ action: 'lock', tier: 10 }); HUB.sleep = () => Promise.resolve(); HUB.notify = () => {}; HUB.inRaid = () => false; HUB.WORLD_ARENAS = new Set();
-  HUB.isFieldMap = () => true; HUB.mapOf = () => 'gullrock_rookery'; HUB.liveUi = async () => ({ auto: false }); HUB.gameCommand = async () => ({ ok: true });
-  HUB.rarityOf = () => 'magic'; HUB.isPremium = () => true; HUB.mwList = () => [];
-  HUB.store.data.settings = { bankTo: 70 };
-  const inv = new Map([['a#1', 1], ['b#2', 1], ['c#3', 1]]);
-  const g = { inGame: true, status: 'online', win: { isDestroyed: () => false }, data: { stats: { weightPct: 100 }, world: { self: { x: 10, y: 20 } }, log() {} }, adapter: { inv, locks: new Set(), bound: new Set(), remoteBankUntil: 0 } };
-  HUB.games = new Map([[1, g]]);
-  HUB.pageRun = async () => ({ id: 'spirit_broker', x: 5, y: 5, me: [5, 6] }); // already next to the keeper
-  const sent = [];
-  HUB.sendInput = async (id, m) => { sent.push(m); if (m.type === 'bankQuery') g.adapter.bank = { vaults: [new Array(98).fill({}), []], at: Date.now() };
-    if (m.type === 'bankItem') { inv.delete(m.itemId); g.data.stats.weightPct -= 15; } return true; };
-  const r = await HUB.bankTrip(1, 'test');
-  assert.strictEqual(r.ok, true); assert.strictEqual(r.deposited, 2, 'stops once the bag is at the target weight (100 -> 85 -> 70)');
-  assert.deepStrictEqual(sent.filter((m) => m.type === 'bankItem').map((m) => [m.vault, m.action]), [[0, 'deposit'], [0, 'deposit']]);
-  assert.strictEqual(g.loopBack, undefined, 'no way back when it never left the spot'); assert.strictEqual(g.bankBusy, null);
-  // a full bank with vault buying off: nothing to do
-  HUB.store.data.settings.bankBuyVault = false; inv.set('d#4', 1); g.data.stats.weightPct = 100;
-  g.adapter.bank = null; HUB.sendInput = async (id, m) => { if (m.type === 'bankQuery') g.adapter.bank = { vaults: [new Array(100).fill({})], at: Date.now() }; return true; };
-  const r2 = await HUB.bankTrip(1, 'test'); assert.strictEqual(r2.full, true);
-  // a full bank, vault buying on: vault 2 for 30k Gold, then the deposit goes there
-  HUB.store.data.settings.bankBuyVault = true; g.adapter.bank = null; let vaults = [new Array(100).fill({})];
-  const gold = { v: 600000 }; const sent2 = [];
-  HUB.pageRun = async (gg, js, what) => (what === 'gold' ? gold.v : { id: 'spirit_broker', x: 5, y: 5, me: [5, 6] });
-  HUB.sendInput = async (id, m) => { sent2.push(m.type);
-    if (m.type === 'bankBuyVault') { vaults = [...vaults, []]; gold.v -= 30000; }
-    if (m.type === 'bankQuery') g.adapter.bank = { vaults, at: Date.now() };
-    if (m.type === 'bankItem') { inv.delete(m.itemId); g.data.stats.weightPct -= 40; } return true; };
-  const r3 = await HUB.bankTrip(1, 'test');
-  assert.strictEqual(r3.ok, true); assert.ok(sent2.includes('bankBuyVault')); assert.strictEqual(vaults.length, 2); assert.strictEqual(r3.deposited, 1);
-  // not enough Gold over the reserve (500k): no purchase
-  g.adapter.bank = null; vaults = [new Array(100).fill({})]; gold.v = 400000; sent2.length = 0; inv.set('e#5', 1); g.data.stats.weightPct = 100;
-  const r4 = await HUB.bankTrip(1, 'test');
-  assert.ok(!sent2.includes('bankBuyVault')); assert.strictEqual(r4.full, true);
-  assert.strictEqual(HUB.vaultPrice(1), 30000); assert.strictEqual(HUB.vaultPrice(4), 60000); assert.strictEqual(HUB.vaultPrice(5), null);
-  Object.assign(HUB, keep);
-});
-t('bag: cheap gear goes to the NPC shop (at the merchant without Premium), dear gear to the market, special pieces never', async () => {
-  const keep = { guardRules: HUB.guardRules, sendInput: HUB.sendInput, pageRun: HUB.pageRun, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, sleep: HUB.sleep, isFieldMap: HUB.isFieldMap, mapOf: HUB.mapOf, notify: HUB.notify, inRaid: HUB.inRaid, WORLD_ARENAS: HUB.WORLD_ARENAS, games: HUB.games, goToNpc: HUB.goToNpc, isPremium: HUB.isPremium };
-  HUB.baseOf = (x) => String(x).split('#')[0]; HUB.pretty = (x) => x; HUB.rarityOf = (x) => (x.startsWith('ep') ? 'epic' : 'magic'); HUB.mwList = () => [];
-  HUB.isTidebound = (x) => /_tide#/.test(x);
-  HUB.sleep = () => Promise.resolve(); HUB.notify = () => {}; HUB.inRaid = () => false; HUB.WORLD_ARENAS = new Set();
-  HUB.isFieldMap = () => true; HUB.mapOf = () => 'gullrock_rookery'; HUB.liveUi = async () => ({ auto: true });
-  HUB.store.data.settings = { bankTo: 70 };
-  const P = (n) => ({ price: n, basis: 'last', last: n });
-  const prices = new Map([['cheap#1', P(5000)], ['cheap+2#2', P(5000)], ['ep_cheap#3', P(5000)], ['x_tide#4', P(5000)], ['mid#5', P(300000)], ['dear#6', P(4000000)], ['cheap2#7', P(90000)]]);
-  const inv = new Map([...prices.keys()].map((k) => [k, 1])); inv.set('noprice#8', 1); inv.set('potion', 20);
-  const g = { inGame: true, status: 'online', win: { isDestroyed: () => false }, data: { stats: { weightPct: 100 }, world: { self: { x: 1, y: 2 } }, itemPrices: prices, log() {} }, adapter: { inv, locks: new Set(), bound: new Set() } };
-  HUB.games = new Map([[1, g]]);
-  assert.deepStrictEqual(HUB.sellCandidates(g).map((x) => x.id), ['cheap#1', 'ep_cheap#3', 'x_tide#4', 'cheap2#7'], 'an Epic that really sells for 5k is sold too; a Magic Tide piece too (the game sells those since 10 Dec); refined never');
-  assert.deepStrictEqual(HUB.listCandidates(g).map((x) => x.id), ['dear#6']);
-  // no Premium: the first sale is refused from the field -> walk to the merchant, sell there
-  let atShop = false; const went = [];
-  HUB.isPremium = () => false; HUB.goToNpc = async (id, gg, o) => { went.push(o.act); atShop = true; return { ok: true }; };
-  HUB.sendInput = async (id, m) => { if (m.type === 'sell') { if (!atShop) { g.lastNotice = { text: 'ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium — ไปคุยกับร้านค้า (NPC) ในเมือง', at: Date.now() }; return true; } inv.delete(m.itemId); g.data.stats.weightPct -= 20; } return true; };
-  const r = await HUB.bankTrip(1, 'test');
-  assert.strictEqual(r.ok, true); assert.strictEqual(r.sold, 2); assert.deepStrictEqual(went, ['sell']);
-  assert.ok(!inv.has('cheap#1') && !inv.has('ep_cheap#3') && inv.has('cheap2#7') && inv.has('cheap+2#2') && inv.has('x_tide#4'), 'cheapest first, stops at the target weight');
-  assert.strictEqual(g.loopBack.why, 'bank', 'back to the farm spot after the shop');
-  Object.assign(HUB, keep);
-});
-t('adapter: the bank list and the remote bank bag are read', () => {
-  const { BinderTownAdapter } = require(path.join(__dirname, '..', 'src', 'game-adapter'));
-  const a = new BinderTownAdapter(); const out = [];
-  a.server({ type: 'bank', vaults: [[{ id: 'potion', qty: 1 }], []], gold: 5 }, Date.now(), out);
-  assert.strictEqual(a.bank.vaults.length, 2); assert.deepStrictEqual(a.bank.vaults[0][0], { id: 'potion', qty: 1 }); assert.strictEqual(a.bank.gold, 5);
-  a.server({ type: 'pass', state: {}, remoteBankUntil: 123, bought: [], firstTopup: [] }, Date.now(), out);
-  assert.strictEqual(a.remoteBankUntil, 123);
 });
 // ---- a long outage (25 Nov: 4+ hours, the old code stopped after 5 tries an hour) ----
 t('reconnect: past the 5 fast tries it keeps trying every 10 minutes, and at once when the server answers', async () => {
@@ -490,14 +384,14 @@ t('telegram commands: help, switches, one account, alerts, map move needs the li
   const g2 = { win: null, alerts: new Set(), data: { stats: {} } };
   HUB.rt = (id) => (id === 1 ? g1 : g2); HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id); HUB.games = new Map([[1, g1], [2, g2]]);
   const help = (await HUB.remoteCommand('/help')).text;
-  for (const c of ['/acc', '/money', '/shot', '/bank', '/maps', '/go', '/set', '/update', '/claim', '/reload']) assert.ok(help.includes(c), c);
+  for (const c of ['/acc', '/money', '/shot', '/clean', '/maps', '/set', '/update', '/claim', '/reload']) assert.ok(help.includes(c), c);
   assert.ok(/ปิดอยู่/.test(await HUB.remoteCommand('/acc 1')));
   const al = await HUB.remoteCommand('/alerts');
   assert.ok(/ยาใกล้หมด hi_potion/.test(al) && /ต้องล็อกอินใหม่/.test(al), al);
-  assert.ok(/✅ ขาย/.test(await HUB.remoteCommand('/set')) && /⬜ บอสโลก/.test(await HUB.remoteCommand('/set')));
-  assert.ok(/ปิด/.test(await HUB.remoteCommand('/set ขาย off'))); assert.strictEqual(HUB.store.data.settings.autoSell, false);
-  await HUB.remoteCommand('/set worldBossAuto on'); assert.strictEqual(HUB.store.data.settings.worldBossAuto, true);
-  assert.ok(/\/maps/.test(await HUB.remoteCommand('/go 1')));
+  assert.ok(/✅ แยกชิ้น/.test(await HUB.remoteCommand('/set')) && !/บอสโลก|ฝาก|ย้าย/.test(await HUB.remoteCommand('/set')));
+  assert.ok(/ปิด/.test(await HUB.remoteCommand('/set แยกชิ้น off'))); assert.strictEqual(HUB.store.data.settings.autoSalvage, false);
+  await HUB.remoteCommand('/set bagAuto off'); assert.strictEqual(HUB.store.data.settings.bagAuto, false);
+  assert.ok(/ไม่รู้จัก/.test(await HUB.remoteCommand('/go 1 2')) && /ไม่รู้จัก/.test(await HUB.remoteCommand('/wb')) && /ไม่รู้จัก/.test(await HUB.remoteCommand('/finder on 1')), 'the walking commands are gone');
   assert.ok(/ไม่รู้จัก/.test(await HUB.remoteCommand('/nope')));
   Object.assign(HUB, keep);
 });
@@ -507,17 +401,18 @@ t('telegram commands: every system (numbers, notices, mute, market watch, spam, 
   const keep = { rt: HUB.rt, account: HUB.account, games: HUB.games, pushState: HUB.pushState, spamSet: HUB.spamSet, gameCommand: HUB.gameCommand, POTIONS: HUB.POTIONS, mwSearch: HUB.mwSearch, mwAdd: HUB.mwAdd, mwList: HUB.mwList, mwSet: HUB.mwSet, mwRemove: HUB.mwRemove, marketLive: HUB.marketLive, isPremium: HUB.isPremium, restartApp: HUB.restartApp, applySettings: HUB.applySettings, tgMuteUntil: HUB.tgMuteUntil };
   delete HUB.applySettings;
   HUB.store.data.accounts = [{ id: 1, name: 'A' }, { id: 2, name: 'B', premium: 'no' }];
-  HUB.store.data.settings = { sellBelow: 100000, goldKeep: 500000, autoBuy: { on: false, below: 50 }, notify: { death: true, levelUp: false } };
+  HUB.store.data.settings = { listMin: 100000, bagAt: 60, autoBuy: { on: false, below: 50 }, notify: { death: true, levelUp: false } };
   const g1 = { win: {}, inGame: true, alerts: new Set(), data: { stats: { name: 'Mage1', dead: false } } };
   HUB.rt = () => g1; HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id); HUB.games = new Map([[1, g1]]); HUB.pushState = () => {};
   const help = (await HUB.remoteCommand('/help')).text;
-  for (const c of ['/wb', '/bounty', '/finder', '/spam', '/refine', '/buy', '/respawn', '/guard', '/watch', '/listings', '/premium', '/advice', '/report', '/notify', '/mute', '/say', '/restart', '/windows']) assert.ok(help.includes(c), c);
+  for (const c of ['/bounty', '/spam', '/refine', '/buy', '/respawn', '/guard', '/watch', '/listings', '/premium', '/advice', '/report', '/notify', '/mute', '/say', '/restart', '/windows']) assert.ok(help.includes(c), c);
   // numbers: 150k is read as 150,000; switches with a nested value
-  assert.ok(/ขายต่ำกว่า = 100.0K/.test(await HUB.remoteCommand('/set')));
-  await HUB.remoteCommand('/set ขายต่ำกว่า 150k'); assert.strictEqual(HUB.store.data.settings.sellBelow, 150000);
-  await HUB.remoteCommand('/set goldKeep 1.5m'); assert.strictEqual(HUB.store.data.settings.goldKeep, 1500000);
+  assert.ok(/ลงตลาดตั้งแต่ = 100.0K/.test(await HUB.remoteCommand('/set')));
+  await HUB.remoteCommand('/set ลงตลาดตั้งแต่ 150k'); assert.strictEqual(HUB.store.data.settings.listMin, 150000);
+  await HUB.remoteCommand('/set listMin 1.5m'); assert.strictEqual(HUB.store.data.settings.listMin, 1500000);
+  await HUB.remoteCommand('/set จัดกระเป๋าที่ 70'); assert.strictEqual(HUB.store.data.settings.bagAt, 70);
   await HUB.remoteCommand('/set ซื้อยา on'); assert.deepStrictEqual(HUB.store.data.settings.autoBuy, { on: true, below: 50 });
-  assert.ok(/ใช้แบบนี้/.test(await HUB.remoteCommand('/set ขายต่ำกว่า abc')));
+  assert.ok(/ใช้แบบนี้/.test(await HUB.remoteCommand('/set ลงตลาดตั้งแต่ abc')));
   // notices by kind, mute for a while
   assert.ok(/✅ death/.test(await HUB.remoteCommand('/notify')) && /⬜ levelUp/.test(await HUB.remoteCommand('/notify')));
   await HUB.remoteCommand('/notify ตาย off'); assert.strictEqual(HUB.store.data.settings.notify.death, false);
@@ -577,15 +472,14 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('สถานะ'), ['/status']);
   assert.deepStrictEqual(c('สถานะจอ 2'), ['/acc 2']);
   assert.deepStrictEqual(c('เกิดใหม่ทุกจอ'), ['/respawn all']);
-  assert.deepStrictEqual(c('ฝากของจอ 1'), ['/bank 1']);
+  assert.deepStrictEqual(c('จัดกระเป๋าจอ 1'), ['/clean 1']); assert.deepStrictEqual(c('เคลียร์กระเป๋าทุกจอ'), ['/clean all']);
   assert.deepStrictEqual(c('ขายขยะทุกจอ'), ['/junk all']); assert.deepStrictEqual(c('ปลดล็อกของจอ 2'), ['/unlock 2']); assert.deepStrictEqual(c('ปลดล็อค'), ['/unlock all']); assert.deepStrictEqual(c('ขายขยะจอ 2'), ['/junk 2']);
   assert.deepStrictEqual(c('ปิดค่าหัวจอ 3'), ['/bounty off 3']);
   assert.deepStrictEqual(c('หยุดตีบวกจอ 1'), ['/refine 1 stop']);
-  assert.deepStrictEqual(c('ไปแมพ 4 จอ 2'), ['/go 2 4']);
   assert.deepStrictEqual(c('เงียบ 30 นาที'), ['/mute 30m']);
   assert.deepStrictEqual(c('เงียบ 2 ชม.'), ['/mute 2h']);
   assert.deepStrictEqual(c('ซ่อนจอ'), ['/windows hide']); assert.deepStrictEqual(c('ปิดจอทั้งหมด'), ['/windows hide']); assert.deepStrictEqual(c('เปิดจอ'), ['/windows show']);
-  assert.deepStrictEqual(c('บอสโลก'), ['/wb']);
+  assert.deepStrictEqual(c('บอสโลก'), ['/bosses'], 'only the board: nothing goes to the boss');
   assert.deepStrictEqual(c('ราคา ยามานา'), ['/watch find ยามานา']);
   assert.ok(c('รีโหลด').text && c('ปิดเกม').text, 'reload / close ask which screen');
   assert.strictEqual(c('อะไรนะ'), null);
@@ -632,23 +526,4 @@ const junkEnv = (g, premium, answer) => {
     sendInput: async (id, m) => { sent.push(m); answer(m); return true; } });
   return { sent, restore: () => Object.assign(HUB, keep) };
 };
-t('junk: Premium sells every junk stack where it stands, nothing else', async () => {
-  const g = junkAcc(); const e = junkEnv(g, true, (m) => { g.adapter.inv.delete(m.itemId); g.soldSilver = (g.soldSilver || 0) + 100; });
-  HUB.store.data.settings = {}; await HUB.junkTick();
-  assert.deepStrictEqual(e.sent.map((m) => [m.type, m.itemId, m.qty]), [['sell', 'drop_sprout', 40], ['sell', 'drop_storm_petrel', 3]]);
-  assert.ok(g.adapter.inv.has('sword_t10#a') && g.adapter.inv.has('deep_stone')); assert.ok(g.sysJunk.ok && /43 ชิ้น/.test(g.sysJunk.why), g.sysJunk.why);
-  e.restore();
-});
-t('junk: waits under junkSellAt, and leaves non-Premium to the bag-full trip', async () => {
-  const g1 = junkAcc({ data: { stats: { weightPct: 40 } } }); let e = junkEnv(g1, true, () => {}); await HUB.junkTick(); assert.strictEqual(e.sent.length, 0); e.restore();
-  const g2 = junkAcc(); e = junkEnv(g2, false, () => {}); await HUB.junkTick(); assert.strictEqual(e.sent.length, 0); e.restore();
-});
-t('junk: a "Premium only" refusal stops remote selling for 6 h', async () => {
-  const g = junkAcc(); const e = junkEnv(g, true, () => { g.lastNotice = { at: Date.now(), text: 'ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium' }; });
-  await HUB.junkTick(); assert.strictEqual(e.sent.length, 1); assert.ok(g.junkRemoteNoUntil > Date.now() + 5 * 3600000); assert.ok(!g.sysJunk.ok);
-  g.junkNextAt = 0; await HUB.junkTick(); assert.strictEqual(e.sent.length, 1, 'no retry'); e.restore();
-});
-t('junk: switched off = nothing', async () => {
-  const g = junkAcc(); const e = junkEnv(g, true, () => {}); HUB.store.data.settings = { autoJunk: false }; await HUB.junkTick(); assert.strictEqual(e.sent.length, 0); HUB.store.data.settings = {}; e.restore();
-});
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

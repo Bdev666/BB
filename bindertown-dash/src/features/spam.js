@@ -3,7 +3,7 @@ const HUB = require('../core/hub');
 // ---------- skill spam: press the chosen hotbar keys (1-9) over and over, like a player tapping them ----------
 // The game's AUTO keeps choosing targets and walking; the keys only make the chosen skills go off the moment they are
 // ready (AUTO waits between skills). Keys go in as real key presses (they reach a hidden window too: tested).
-// It presses only while AUTO fights: not dead, not asleep, not on a trip (travel, way back, crowd move …), and never
+// It presses only while AUTO fights: not dead, not asleep, not on a bounty trip, and never
 // while a text box in the game has the cursor (chat), so nothing gets typed into a message.
 const DEFAULT = { on: false, slots: [], everyMs: 300 };
 HUB.spamCfg = (id) => ({ ...DEFAULT, ...(((HUB.store.data.spam || {})[id]) || {}) });

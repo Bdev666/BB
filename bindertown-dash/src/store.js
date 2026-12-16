@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const STATS_KEYS = ['fights', 'calib', 'farm', 'marketHist', 'worldLen', 'bossTowns'];
+const STATS_KEYS = ['fights', 'calib', 'farm', 'marketHist', 'worldLen'];
 const DEFAULTS = {
   accounts: [{ id: 1, name: 'บัญชี 1' }],
   nextId: 2,
@@ -17,18 +17,15 @@ const DEFAULTS = {
     gameUrl: '',             // empty = default server; takes effect after restart
     gpuBoost: true,          // use the graphics card fully (GPU switches at start; takes effect after a restart)
     lowFpsHidden: false,     // off: every game runs at full speed even hidden/minimized (the player's choice: 4 fps made a minimized game sluggish)
-    guardMode: 'lock',    // item guard: 'observe' (report only) | 'lock' (also lock valuables) | 'full' (also salvage proven junk when heavy)
-    guardSalvageAt: 90, guardSalvageTo: 75, guardLockCap: 30, guardSalvageCap: 40,
-    guardDigest: true,       // the morning summary: where each account's gear goes (lock / market / shop / bank / salvage)
+    guardMode: 'lock',    // item guard: 'observe' (report only) | 'lock' (lock what the player invested in: refine +7, seal, star, MW, pact)
+    guardLockCap: 30,
+    guardDigest: true,       // the morning summary: where each account's gear goes (lock / market / salvage)
     guardDigestHour: 8,
-    bankTrip: true,          // bag at bankAt % while farming unattended: put the valuable gear into the bank (town keeper), back to the spot
-    bankAt: 95, bankTo: 70,
-    autoJunk: true, junkSellAt: 60, // since 10 Dec a kill pays in junk: sell it to the NPC (Premium: where it stands from junkSellAt %; else on the bag-full trip)
-    autoSell: true, sellBelow: 100000, // bag full: gear with a known market price under this goes to the NPC shop first
-    autoList: true, listMin: 1000000,   // ... gear at or over this goes on the central market at its known price (Premium)
-    bankBuyVault: true, goldKeep: 500000, // ... every vault full: vaults 2-5 for Gold (30k-60k), never below goldKeep in hand
+    bagAuto: true, bagAt: 60, // bag at bagAt %: cleared where the character stands (nothing walks to a bank / shop any more)
+    autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)
+    autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
+    autoList: true, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
     autoUpdateAway: true,               // an update downloaded: install it once the PC has been idle 20 minutes (accounts reopen)
-    deathAutoMove: true,                // 20+ deaths an hour on a map: move to the better map the ledger knows (unattended)
     autoResume: true,        // AUTO found off on a farm map with nobody at the game window for 10 min: put back on
     stopNoPotion: false,     // opt-in: AUTO off when the HP potions are gone, can not be bought and the character keeps dying; back on when potions are there
     autoRam: false,          // restart a game page whose memory passes ramLimitMB: off (it costs farming time); pages are restarted only when frozen or cut off
@@ -46,12 +43,8 @@ const DEFAULTS = {
     autoBuy: { on: false, below: 50, rounds: 3, keepSilver: 5000 }, // buy potions by themselves when about to run out (rounds x 99)
     autoRespawnHere: false, // spends Gold in fields (5,000 G a death): new users switch it on themselves
     stuckFix: true, // AUTO on but no hit for 3 minutes: AUTO off and on again (free)
-    farmTrialMinutes: 10, // "find the best farm": minutes on each map tried
-    crowdSwitch: false, crowdPlayers: 3, crowdMinutes: 2, // crowded spot: quietest channel of the same map
     bountyOnlyTarget: true, // while on a bounty, AUTO hits only that monster (the game's own target switches)
     bountyAutoClaim: true, // claim finished daily bounties by themselves (free)
-    worldBossAuto: false, // send every online account to the world boss when it starts
-    worldBossReturn: true, // and take them back when it ends
     deathLoopGuard: false, // 4 deaths in 2 minutes = respawn in place off for 10 minutes    // tick the game's Auto Respawn (respawn in place, Premium) + press respawn for hidden dead characters
     marketWatchMin: 2,        // refresh each watched market item every N minutes
     salvageByPrice: true,     // salvage only gear the central market says is worth little
@@ -117,6 +110,17 @@ class Store {
       if (!this.data.settings.valuable1m) {
         if (this.data.settings.valuableMinGold < 1000000) this.data.settings.valuableMinGold = 1000000;
         this.data.settings.valuable1m = true;
+      }
+      // 16 Dec, the player: nothing walks the characters around any more (bank trips, way back, map finder, channel moves, world-boss
+      // trips are gone) and the bag is cleared where it stands; the old settings go, once
+      if (!this.data.settings.inPlace1) {
+        const st = this.data.settings;
+        if (Number.isFinite(Number(st.junkSellAt))) st.bagAt = Math.max(20, Math.min(95, Number(st.junkSellAt)));
+        if (st.listMin === 1000000) st.listMin = 100000;
+        if (st.guardMode === 'full') st.guardMode = 'lock';
+        for (const k of ['bankTrip', 'bankAt', 'bankTo', 'junkSellAt', 'autoSell', 'sellBelow', 'bankBuyVault', 'goldKeep', 'deathAutoMove', 'farmTrialMinutes', 'crowdSwitch', 'crowdPlayers', 'crowdMinutes', 'worldBossAuto', 'worldBossReturn', 'guardSalvageAt', 'guardSalvageTo', 'guardSalvageCap']) delete st[k];
+        delete this.data.bossTowns;
+        st.inPlace1 = true;
       }
     } catch { /* keep defaults */ }
     { const tg = this.data.settings.telegram; const C = Store.secretCodec;

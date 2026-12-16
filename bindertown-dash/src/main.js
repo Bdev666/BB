@@ -122,7 +122,6 @@ function publicState() {
         advice: g.advice || [],
         health: (() => { try { return HUB.sysHealth(a.id, g); } catch { return []; } })(),
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
-        finder: HUB.finderStatus(g),
         driver: (() => { const d = HUB.driverOf(g); return d ? HUB.DRIVE_TH[d] : ''; })(),
         deaths: HUB.deathCost(a.id, g),
         autoRespawn: g.autoRespawn ? { on: !!g.autoRespawn.on, why: g.autoRespawn.why || '', count: g.autoRespawns || 0 } : null,
@@ -579,15 +578,14 @@ function handleEvents(id, events) {
         setTimeout(() => HUB.backupRespawn(id, 0), 2500); // a death screen that shows up after the revive gets closed
         // AUTO was on at the death and is off once up again: back on. A log (3 Dec 22:25): after a respawn the Mage stood still for
         // 14 hours (4 damage/s, reflect only), AUTO was not running any more and nothing put it back
-        if (g.autoAtDeath && !g.bossTrip) setTimeout(async () => {
+        if (g.autoAtDeath) setTimeout(async () => {
           try {
-            if (!g.inGame || g.status !== 'online' || g.data.stats.dead || !HUB.isFieldMap(HUB.mapOf(g)) || HUB.inRaid(g) || g.bankBusy) return;
+            if (!g.inGame || g.status !== 'online' || g.data.stats.dead || !HUB.isFieldMap(HUB.mapOf(g)) || HUB.inRaid(g)) return;
             const ui = await HUB.liveUi(id); if (ui.auto || ui.sleeping || g.potionStopped) return;
             HUB.log.info(`acc ${id}: AUTO was on at the death and is off after the respawn -> AUTO on`); HUB.selftest.count(id, 'autoAfterRespawn');
             await HUB.gameCommand(id, 'auto', {}); g.autoSeenOffAt = Date.now();
           } catch { /* the stuck check catches it within minutes */ }
         }, 3000);
-        if (g.bossTrip && HUB.WORLD_ARENAS.has(HUB.mapOf(g)) && !g.bossWalking) { g.bossWalking = true; setTimeout(() => HUB.walkToBossThenAuto(id, g.bossTrip ? g.bossTrip.kind : '', true).catch(() => {}).finally(() => { g.bossWalking = false; }), 1200); }
         if (g.deadSince) { const ms = Date.now() - g.deadSince; HUB.selftest.count(id, 'revives'); HUB.selftest.count(id, 'deadMs', ms); HUB.log.info(`acc ${id}: up again after ${(ms / 1000).toFixed(1)} s${ev.here ? ' (the game\'s own)' : ''}`); g.deadSince = 0; } // how long it lay dead
         clearTimeout(g.deathAlertTimer);
         if (g.alerts.has('death')) HUB.setAlert(id, 'death', false);
@@ -895,7 +893,6 @@ require('./features/farm');
 
 require('./features/rewards');
 
-require('./features/crowd');
 
 require('./features/bounty');
 
@@ -905,7 +902,7 @@ require('./features/spam');
 require('./features/refine');
 require('./features/gamedata');
 require('./features/guard');
-require('./features/bank');
+require('./features/bag');
 require('./features/health');
 require('./features/advisor');
 
@@ -1053,7 +1050,7 @@ function tick() {
     // or lies dead; small warnings (potions, bag weight) do not hold it back. AUTO is switched back on after.
     const minorOnly = [...g.alerts].every((k) => /^(potion|item|weight|weightFull|idle)/.test(k));
     const dr = HUB.driverOf(g);
-    const busy = (dr && dr !== 'bounty' && dr !== 'finder') || (g.bounty && g.bounty.on && g.bounty.phase === 'travel') || (g.finder && g.finder.on && g.finder.phase !== 'measure') || g.data.stats.dead;
+    const busy = (dr && dr !== 'bounty') || (g.bounty && g.bounty.on && g.bounty.phase === 'travel') || g.data.stats.dead;
     const otherReloading = [...HUB.games.values()].some((o) => o !== g && o.ramReloadAt && now - o.ramReloadAt < 90 * 1000);
     if (s.autoRam && g.memoryMB > s.ramLimitMB && g.status === 'online' && minorOnly && !busy && !otherReloading
         // as seldom as it can be: a fresh renderer takes ~30-40 s out of the farming. Once past the limit it waits 2 hours since the
@@ -1266,17 +1263,15 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'bankTrip', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'worldBossAuto', 'worldBossReturn', 'bountyAutoClaim', 'bountyOnlyTarget', 'crowdSwitch', 'stuckFix', 'autoJunk', 'autoSell', 'autoList', 'bankBuyVault', 'autoUpdateAway', 'deathAutoMove']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'autoJunk', 'autoSalvage', 'autoList', 'autoUpdateAway']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
-    if (patch.crowdPlayers !== undefined) s.crowdPlayers = Math.max(1, Math.min(30, Number(patch.crowdPlayers) || 3));
-    if (patch.crowdMinutes !== undefined) s.crowdMinutes = Math.max(1, Math.min(30, Number(patch.crowdMinutes) || 2));
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
     if (patch.salvageByPrice !== undefined) s.salvageByPrice = !!patch.salvageByPrice;
     if (patch.salvageMaxPrice !== undefined) s.salvageMaxPrice = Math.max(0, Number(patch.salvageMaxPrice) || 0);
     if (patch.salvageUnknownOk !== undefined) s.salvageUnknownOk = !!patch.salvageUnknownOk;
-    if (patch.guardMode !== undefined && ['observe', 'lock', 'full'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
-    for (const [k, lo, hi] of [['guardSalvageAt', 50, 100], ['guardSalvageTo', 30, 95], ['guardLockCap', 0, 300], ['guardSalvageCap', 0, 400], ['bankAt', 60, 100], ['bankTo', 20, 95], ['junkSellAt', 20, 95], ['sellBelow', 0, 100000000], ['listMin', 10000, 10000000000], ['goldKeep', 0, 10000000000]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
+    if (patch.guardMode !== undefined && ['observe', 'lock'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
+    for (const [k, lo, hi] of [['guardLockCap', 0, 300], ['bagAt', 20, 95], ['bagSalvageCap', 1, 100], ['listMin', 10000, 10000000000]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
     if (patch.salvageKeepTide !== undefined) s.salvageKeepTide = !!patch.salvageKeepTide;
     if (patch.salvageKeepVol !== undefined) s.salvageKeepVol = Math.max(0, Number(patch.salvageKeepVol) || 0);
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
@@ -1290,7 +1285,6 @@ function registerIpc() {
       const u = String(patch.gameUrl).trim();
       s.gameUrl = /^https:\/\/[^\s]+$/.test(u) && u !== DEFAULT_GAME_URL ? u : '';
     }
-    if (patch.farmTrialMinutes !== undefined) s.farmTrialMinutes = Math.min(30, Math.max(5, Number(patch.farmTrialMinutes) || 10));
     if (patch.idleMinutes !== undefined) s.idleMinutes = Math.min(120, Math.max(1, Number(patch.idleMinutes) || 5));
     if (patch.disconnectSeconds !== undefined) s.disconnectSeconds = Math.min(600, Math.max(15, Number(patch.disconnectSeconds) || 60));
     if (patch.notify) for (const k of Object.keys(s.notify)) if (k in patch.notify) s.notify[k] = !!patch.notify[k];
@@ -1342,7 +1336,6 @@ function registerIpc() {
   });
   handle('game-cmd', (id, cmd, arg) => HUB.gameCommand(id, cmd, arg || {}));
   handle('game-cmd-all', (cmd, arg) => commandAll(cmd, arg || {}));
-  handle('world-boss-go', (kind) => HUB.worldBossGo(String(kind || ''), 'ปุ่ม'));
   handle('bounty', (id, on) => HUB.bountyStart(id, on !== false));
   handle('spam-set', (id, cfg) => HUB.spamSet(id, cfg || {}));
   handle('refine-start', (id, o) => HUB.refineStart(id, o || {}));
@@ -1350,9 +1343,7 @@ function registerIpc() {
   handle('refine-worn', (id) => { const g = HUB.games.get(id); return g && g.adapter ? Object.entries((g.adapter.loadout && g.adapter.loadout.equip) || {}).map(([slot, ref]) => ({ slot, id: ref, name: HUB.itemLabel ? HUB.itemLabel(ref) : HUB.baseOf(ref) })) : []; });
   handle('spam-slots', (id) => HUB.spamSlots(id));
   handle('claim-rewards', (id) => HUB.claimRewards(id));
-  handle('farm-find', (id, on) => HUB.finderStart(id, !!on));
-  handle('farm-go', (id, map) => HUB.farmGo(id, String(map || '')));
-  handle('farm-maps', (id) => { const g = HUB.games.get(id); return { rows: HUB.farmSummary(id, (g && g.data.stats.level) || 0), level: (g && g.data.stats.level) || 0, here: g ? HUB.mapOf(g) : '', finder: g ? HUB.finderStatus(g) : null }; });
+  handle('farm-maps', (id) => { const g = HUB.games.get(id); return { rows: HUB.farmSummary(id, (g && g.data.stats.level) || 0), level: (g && g.data.stats.level) || 0, here: g ? HUB.mapOf(g) : '' }; });
   handle('ab-start', (id, phase, minutes, label) => HUB.abStart(id, phase, minutes, label));
   handle('ab-get', (id) => { const g = HUB.games.get(id); return g ? HUB.abResult(g) : null; });
   handle('ab-stop', (id) => { const g = HUB.games.get(id); if (g && g.ab) g.ab.phase = null; return { ok: true }; });
@@ -1546,6 +1537,7 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
     HUB.store.save(); HUB.pushState(); return { ok: true };
   });
   handle('guard-unlock', async (id) => { const out = []; for (const [aid, g] of HUB.openGames()) if ((id == null || aid === id) && g.inGame && !g.demo) out.push({ id: aid, ...(await HUB.guardUnlock(aid)) }); return out; }); // eslint-disable-line no-await-in-loop
+  handle('bag-run', async (id) => { const out = []; for (const [aid, g] of HUB.openGames()) if ((id == null || aid === id) && g.inGame && !g.demo) out.push({ id: aid, ...(await HUB.bagRun(aid, 'ปุ่ม')) }); return out; }); // eslint-disable-line no-await-in-loop
   handle('guard-report', async (refresh) => (refresh || !HUB.guardLast ? HUB.guardRun(false) : HUB.guardLast));
   handle('advice-hide', (id, key) => HUB.adviseHide(id, key));
   handle('advice-now', async () => { await HUB.adviseTick(); return true; });
@@ -1650,13 +1642,13 @@ app.whenReady().then(() => {
   });
   // ---------- an update waiting while nobody is at the PC: install it (the player's choice, 5 Dec: 7 days unattended) ----------
   // A log (5 Dec): the PC ran 1.7.2 for a day while 1.7.4 sat downloaded. Installs only with the PC idle 20+ minutes (no mouse /
-  // keyboard), no account at a boss / Raid / bank / travel, and at most once in 6 hours; the open accounts come back by themselves.
+  // keyboard), no account in a Raid / clearing its bag / on a bounty trip, and at most once in 6 hours; the open accounts come back by themselves.
   HUB.awayUpdateTick = function awayUpdateTick() {
     const s = HUB.store.data.settings; if (s.autoUpdateAway === false) return;
     const st = updater.state(); if (st.status !== 'ready' || st.manualOnly) return;
     let idle = 0; try { idle = powerMonitor.getSystemIdleTime(); } catch { return; }
     if (idle < 20 * 60) return;
-    const busy = HUB.openGames().find(([, g]) => HUB.driverOf(g) || g.bankBusy || g.travelling || g.status === 'reconnecting');
+    const busy = HUB.openGames().find(([, g]) => HUB.driverOf(g) || g.bagBusy || g.travelling || g.status === 'reconnecting');
     if (busy) return;
     if (HUB.awayUpdateAt && Date.now() - HUB.awayUpdateAt < 6 * 3600000) return;
     HUB.awayUpdateAt = Date.now();
@@ -1674,14 +1666,11 @@ app.whenReady().then(() => {
     ['boss fight timer', HUB.fightTick, 5000],
     ['alerts, idle, RAM', tick, 15000],
     ['boss clocks', HUB.bossTick, 15000],
-    ['world boss watchdog', HUB.bossWatchdog, 15000],
     ['market listings', HUB.marketTick, 15000],
     ['respawn in place', HUB.autoRespawnTick, 15000],
-    ['farm: ledger, stuck AUTO, way back, finder', HUB.farmTick, 15000],
+    ['farm: ledger, stuck AUTO, town / death notes', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],
-    ['bag full: bank trip', HUB.bankTick, 60000, 90000],
-    ['junk: sell to the NPC (Premium)', HUB.junkTick, 60000, 75000],
-    ['crowded channel', HUB.crowdTick, 20000],
+    ['bag: junk / salvage / market where it stands', HUB.bagTick, 60000, 75000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['remember the open accounts (reopened after a PC restart)', () => { const ids = HUB.openGames().filter(([, g]) => !g.demo).map(([id]) => id); if (JSON.stringify(ids) !== JSON.stringify(HUB.store.data.openAtExit || [])) { HUB.store.data.openAtExit = ids; HUB.store.save(); } }, 60000, 60000],
     ['update while nobody is at the PC', HUB.awayUpdateTick, 5 * 60000, 10 * 60000],

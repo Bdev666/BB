@@ -26,10 +26,11 @@ HUB.refineStart = async function refineStart(id, o) {
   const t = g.turbo = { itemId: String(o.itemId || ''), level: levelOf(o.itemId), target, protect: !!o.protect, stopOnDrop: o.stopOnDrop !== false, keepSilver: Math.max(0, Number(o.keepSilver) || 0), n: 0, ok: 0, fail: 0, drop: 0, running: true, startedAt: Date.now(), why: '' };
   if (!t.itemId) { g.turbo = null; return { ok: false, error: 'ยังไม่ได้เลือกชิ้น' }; }
   if (t.level >= target) { t.running = false; t.why = `ชิ้นนี้ ${lvName(t.level)} แล้ว`; t.endedAt = Date.now(); return { ok: true }; }
-  // the game refines only at the town's blacksmith: get there first (warp to a town with Premium, walk to the smith, talk to him)
-  t.why = 'กำลังไปช่างตีเหล็ก…';
-  const go = await HUB.goToNpc(id, g, { act: 'repair', kind: 'smith' });
-  if (!go.ok) { t.running = false; t.why = `ตีบวกได้ที่ช่างตีเหล็กในเมืองเท่านั้น · ${go.error}`; t.endedAt = Date.now(); return { ok: false, error: t.why }; }
+  // the game refines only at the town's blacksmith: nothing walks there any more (16 Dec), the character has to stand next to him
+  const smith = await HUB.findNpc(g, { act: 'repair', kind: 'smith' });
+  const near = smith && smith.me && Math.hypot(smith.me[0] - smith.x, smith.me[1] - smith.y) <= 3;
+  if (!near) { t.running = false; t.why = 'ตีบวกได้ที่ช่างตีเหล็กในเมืองเท่านั้น · พาตัวละครไปยืนข้างช่างก่อน แล้วกดใหม่'; t.endedAt = Date.now(); return { ok: false, error: t.why }; }
+  await HUB.talkNpc(g, smith.id);
   await HUB.sleep(700);
   t.why = '';
   HUB.log.info(`acc ${id}: turbo refine start ${t.itemId.split('|')[0]} -> +${target}${t.protect ? ' (protect)' : ''}`);

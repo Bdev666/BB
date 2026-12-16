@@ -24,26 +24,16 @@ HUB.sysHealth = function sysHealth(id, g) {
   // respawn in place
   const ar = g.autoRespawn;
   add('เกิดที่เดิม', ar ? (ar.on ? 'ok' : 'warn') : 'idle', ar ? (ar.on ? `เปิดอยู่ · เกิดแล้ว ${g.autoRespawns || 0} ครั้ง` : ar.why || 'ยังเปิดไม่ได้') : 'ยังไม่ได้ตรวจ');
-  // the way back to the farm spot (after a boss / being sent to town)
-  const L = g.loopBack; const sr = g.sysReturn;
-  if (L && !L.done) add('กลับจุดฟาร์ม', 'ok', `กำลังกลับ ${HUB.mapName ? HUB.mapName(L.map) : L.map}`);
-  else if (sr) add('กลับจุดฟาร์ม', sr.ok ? 'ok' : 'warn', `${sr.why} (${ago(sr.at)})`);
-  else add('กลับจุดฟาร์ม', 'idle', 'ยังไม่ต้องใช้');
   // the item guard
   const gm = s.guardMode || 'observe';
-  add('กันของมีค่า', gm === 'observe' ? 'idle' : 'ok', `${gm === 'observe' ? 'สังเกตการณ์' : gm === 'lock' ? 'ล็อก' : 'เต็ม'}${g.guardNote ? ' · ' + g.guardNote : ''}`);
-  // monster junk -> the NPC shop (since 10 Dec the Gold of the kills)
-  const jk = g.sysJunk;
-  if (s.autoJunk === false) add('ขายขยะมอน', 'off', 'ปิดอยู่');
-  else if (g.junkBusy) add('ขายขยะมอน', 'ok', 'กำลังขาย');
-  else if (jk) add('ขายขยะมอน', jk.ok ? 'ok' : 'warn', `${jk.why} (${ago(jk.at)})`);
-  else add('ขายขยะมอน', 'idle', HUB.isPremium && HUB.isPremium(id, g) ? `Premium: ขายที่จุดยืนเมื่อกระเป๋าถึง ${s.junkSellAt ?? 60}%` : `ไม่มี Premium: ขายที่ร้านค้าตอนกระเป๋าถึง ${s.bankAt ?? 95}%`);
-  // bag full -> bank
-  const bk = g.sysBank;
-  if (s.bankTrip === false) add('ฝากของเข้าคลัง', 'off', 'ปิดอยู่');
-  else if (g.bankBusy) add('ฝากของเข้าคลัง', 'ok', 'กำลังฝาก');
-  else if (bk) add('ฝากของเข้าคลัง', bk.ok ? 'ok' : 'warn', `${bk.why} (${ago(bk.at)})`);
-  else add('ฝากของเข้าคลัง', 'idle', `รอกระเป๋าถึง ${s.bankAt ?? 95}%`);
+  add('กันของมีค่า', gm === 'observe' ? 'idle' : 'ok', `${gm === 'observe' ? 'สังเกตการณ์' : 'ล็อกของที่ลงทุนแล้ว'}${g.guardNote ? ' · ' + g.guardNote : ''}`);
+  // the bag, cleared where it stands: junk -> NPC (Premium), worthless gear -> salvage, dear gear -> market
+  const bg = g.sysBag; const jk = g.sysJunk;
+  if (s.bagAuto === false) add('จัดกระเป๋า', 'off', 'ปิดอยู่');
+  else if (g.bagBusy) add('จัดกระเป๋า', 'ok', 'กำลังขายขยะ/แยกชิ้น/ลงตลาด');
+  else if (bg) add('จัดกระเป๋า', bg.ok ? 'ok' : 'warn', `${bg.why} (${ago(bg.at)})`);
+  else add('จัดกระเป๋า', 'idle', `รอกระเป๋าถึง ${s.bagAt ?? 60}% · ทำตรงที่ยืน ไม่เดินไปไหน`);
+  if (jk && !jk.ok) add('ขายขยะมอน', 'warn', `${jk.why} (${ago(jk.at)})`);
   // who drives the character now
   const d = HUB.driverOf(g); if (d) add('ระบบที่คุมตัวละคร', 'ok', HUB.DRIVE_TH[d] || d);
   return rows;

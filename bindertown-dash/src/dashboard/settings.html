@@ -31,29 +31,14 @@
           <label class="switch"><input type="checkbox" data-set="bountyAutoClaim"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🔧 AUTO ค้าง: เปิดใหม่ให้เอง</b><p>AUTO เปิดอยู่แต่ไม่ได้ตีอะไรเลย 3 นาที (ติดกำแพง, AUTO หลุด) ปิดแล้วเปิด AUTO ใหม่ให้ · ไม่เกิน 4 ครั้งต่อชั่วโมง · ไม่ทำถ้าคุณปิด AUTO เอง หรือตอนเดินทาง/ตีบอสโลก · ฟรี</p></div>
+          <div><b>🔧 AUTO ค้าง: เปิดใหม่ให้เอง</b><p>AUTO เปิดอยู่แต่ไม่ได้ตีอะไรเลย 3 นาที (ติดกำแพง, AUTO หลุด) ปิดแล้วเปิด AUTO ใหม่ให้ · ไม่เกิน 4 ครั้งต่อชั่วโมง · ไม่ทำถ้าคุณปิด AUTO เอง หรือตอนเดินทางทำค่าหัว · ฟรี</p></div>
           <label class="switch"><input type="checkbox" data-set="stuckFix"><i></i></label>
-        </div>
-        <div class="row">
-          <div><b>🔎 หาที่ฟาร์มคุ้มสุด: ลองแมพละ</b><p>ปุ่ม "🔎 หาที่ฟาร์มคุ้มสุด" ในแต่ละบัญชี ลองฟาร์มจริงแมพละ <input type="number" id="farmTrialMinutes" min="5" max="30" value="10" class="w60"> นาที (นานขึ้น = แม่นขึ้น) · ตายเกิน 3 ครั้งในแมพไหนข้ามแมพนั้น (ถ้าเกิดที่เดิมได้ด้วย Premium ข้ามเมื่อเกิน 8 ครั้ง เพราะเวลาที่เสียตอนตายถูกหักในกำไรที่วัดอยู่แล้ว)</p></div>
-        </div>
-        <div class="row">
-          <div><b>👥 คนเยอะ ย้าย Channel กลับจุดเดิม</b><p>ตอน AUTO ฟาร์ม ถ้ามีผู้เล่นอื่นในวง AUTO ตั้งแต่ <input type="number" id="crowdPlayers" min="1" max="30" value="3" class="w60"> คน นาน <input type="number" id="crowdMinutes" min="1" max="30" value="2" class="w60"> นาที ย้ายไป Channel ที่คนน้อยสุดของแมพเดียวกัน (ไม่เข้า PvP) เดินกลับจุดเดิมแล้วเปิด AUTO วงเดิม · ห่างกันอย่างน้อย 10 นาที · ไม่ทำตอนทำค่าหัว/ตีบอสโลก</p></div>
-          <label class="switch"><input type="checkbox" data-set="crowdSwitch"><i></i></label>
         </div>
         <div class="row">
           <div><b>📜 ทำค่าหัว: ตีเฉพาะมอนเป้าหมาย</b><p>ระหว่างล่าค่าหัว ปิดมอนชนิดอื่นในตั้งค่า Auto ของเกม (เป้าหมายในแมพนี้) ให้ AUTO ตีแค่มอนในใบค่าหัว เสร็จเร็วกว่า · ก่อนออกจากแมพและตอนจบเปิดกลับให้เหมือนเดิม · ไม่แตะบอส</p></div>
           <label class="switch"><input type="checkbox" data-set="bountyOnlyTarget"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🌋 ไปตี World Boss เอง (ก่อนบอสเกิด 1 นาที)</b><p>ส่งทุกบัญชีที่ออนไลน์เข้าสนามก่อนบอสเกิด 1 นาที (เผื่อเวลาวาร์ป) รอบอสเกิดแล้วเดินไปหา เปิด AUTO (ฟรี ตายไม่เสียอะไร) · ตายแล้วกดเกิดที่เดิมให้ทันที · ปุ่ม "⚔ ไปตีทุกตัว" ในช่องบอสของ Dashboard ใช้ได้เสมอ</p></div>
-          <label class="switch"><input type="checkbox" data-set="worldBossAuto"><i></i></label>
-        </div>
-        <div class="row">
-          <div><b>จบ World Boss แล้วพากลับที่เดิม</b><p>เฉพาะบัญชีที่ BinderDash ส่งไป · ออกจากสนามแล้วเปิด AUTO ฟาร์มต่อ</p></div>
-          <label class="switch"><input type="checkbox" data-set="worldBossReturn"><i></i></label>
-        </div>
-                <div class="row">
           <div><b>🧪 ยาในช่องลัดเหลือน้อย ซื้อให้เอง (Premium หรือยืนใกล้ร้าน)</b><p>ยาในช่องลัด (Q/E/R) เหลือไม่เกินจำนวนที่ตั้ง (นับทุกเกรดรวมกัน) จะกดซื้อทีละ 99 ขวดตามจำนวนรอบ ซื้อซ้ำได้อีกหลัง 10 นาที</p>
             <p>ซื้อเมื่อเหลือ <input type="number" id="autoBuyBelow" min="1" max="9999" value="50" class="w70"> ขวด · รอบ: <input type="number" id="autoBuyRounds" min="1" max="10" value="3" class="w60"> × 99 ขวด · เก็บ Silver ไว้อย่างน้อย <input type="number" id="autoBuyKeep" min="0" step="1000" value="5000" class="w100"></p></div>
           <label class="switch"><input type="checkbox" id="autoBuyOn"><i></i></label>
@@ -106,32 +91,24 @@
           <label class="switch"><input type="checkbox" data-set="lowFpsHidden"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🛡 ระบบกันของมีค่า (ฟาร์มข้ามคืน)</b><p>ตัดสินของทุกชิ้นจากราคาตลาดจริง: 🔒 ล็อกของพิเศษ (Tidebound/ผนึก/ตีบวก/เฝ้าตลาด/Epic ไม่รู้ราคา: เกมจะไม่ขาย/ลงตลาด/ทิ้ง) · 🏷 ลงตลาด · 💸 ขาย NPC · 🏦 ฝากคลัง (ทำตอนกระเป๋าเต็ม ตั้งด้านล่าง) · สังเกตการณ์ = แค่สรุป ไม่ล็อก · ล็อก = ล็อกของพิเศษ (ค่าเริ่มต้น) · เต็ม = + ย่อย Normal/Magic Tier ต่ำที่ไม่มีราคาเมื่อกระเป๋าหนัก (เริ่มเมื่อ <input type="number" id="guardSalvageAt" min="50" max="100" class="w70">% ย่อยจนเหลือ <input type="number" id="guardSalvageTo" min="30" max="95" class="w70">%) · ไม่ทำตอนหน้าต่างเกมเปิดอยู่ข้างหน้า</p></div>
-          <select id="guardMode"><option value="observe">สังเกตการณ์</option><option value="lock">ล็อก</option><option value="full">เต็ม</option></select>
+          <div><b>🔒 ล็อกอุปกรณ์ที่ลงทุนแล้ว</b><p>ล็อกเฉพาะชิ้นที่ตีบวก +7 ขึ้นไป · ผนึกวิญญาณ · ใช้ Binder Star · Masterwork · มี Pact · อยู่ในรายการเฝ้าตลาด (เกมและโปรแกรมจะไม่ขาย/ลงตลาด/แยกชิ้น) · สังเกตการณ์ = แค่สรุป ไม่ล็อก · ไม่ทำตอนหน้าต่างเกมเปิดอยู่ข้างหน้า</p></div>
+          <select id="guardMode"><option value="observe">สังเกตการณ์</option><option value="lock">ล็อก</option></select>
         </div>
         <div class="row">
-          <div><b>🏦 กระเป๋าเต็ม: ฝากอุปกรณ์เข้าคลังอัตโนมัติ</b><p>เปิดไว้เป็นค่าเริ่มต้น: ตอนฟาร์มโดยไม่มีคนอยู่หน้าเกมและกระเป๋าหนักถึง <input type="number" id="bankAt" min="60" max="100" class="w70">% จะวาร์ปเข้าเมือง เดินไปผู้ดูแลคลัง ฝากอุปกรณ์ที่ควรเก็บ (Tier สูง/Epic/Rare/ไม่รู้ราคา/ที่ล็อกไว้) จนกระเป๋าเหลือ <input type="number" id="bankTo" min="20" max="95" class="w70">% แล้วกลับจุดฟาร์มเปิด AUTO · ไม่ย่อย ไม่ฝากยา/วัตถุดิบ · ถ้าเช่ากระเป๋าคลังระยะไกลไว้จะฝากตรงนั้นเลย</p></div>
-          <label class="switch"><input type="checkbox" data-set="bankTrip"><i></i></label>
+          <div><b>🎒 จัดกระเป๋าตรงจุดที่ยืน (ไม่เดินไปไหน)</b><p>เมื่อกระเป๋าหนักถึง <input type="number" id="bagAt" min="20" max="95" class="w70">% ทำตรงที่ฟาร์มอยู่ AUTO ตีต่อ (อย่างมากทุก 10 นาที): ขายขยะมอน → แยกชิ้นอุปกรณ์ไร้ค่า → ลงตลาดอุปกรณ์ราคาสูง · ไม่แตะวัตถุดิบ ยา การ์ด ของที่ล็อก/ผูกตัว/ใส่อยู่ · ไม่ฝากคลังและไม่ขายอุปกรณ์ให้ NPC แล้ว (ร้านให้แค่ร้อยกว่า G)</p></div>
+          <label class="switch"><input type="checkbox" data-set="bagAuto"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🪙 ขายขยะมอนให้ร้าน NPC อัตโนมัติ</b><p>ตั้งแต่แพตช์ 10 ธ.ค. มอนไม่ดรอป Gold แล้ว เงินอยู่ในขยะมอนทั้งหมด (หนักชิ้นละ 1) · Premium: ขายตรงจุดที่ยืนเมื่อกระเป๋าหนักถึง <input type="number" id="junkSellAt" min="20" max="95" class="w70">% (ไม่ต้องเดินทาง ไม่หยุดฟาร์ม) · ไม่มี Premium: ขายเป็นอย่างแรกตอนกระเป๋าเต็ม (เดินไปร้านค้าในเมือง) · ขายเฉพาะขยะมอน (drop_) ไม่แตะอุปกรณ์ หิน วัตถุดิบ ตั๋ว</p></div>
+          <div><b>🪙 ขายขยะมอนให้ร้าน NPC อัตโนมัติ</b><p>ตั้งแต่แพตช์ 10 ธ.ค. มอนไม่ดรอป Gold แล้ว เงินอยู่ในขยะมอนทั้งหมด (หนักชิ้นละ 1) · ขายผ่าน HUD ตรงจุดที่ยืน (ต้อง Premium: ไม่มี Premium เกมให้ขายที่ร้านในเมืองเท่านั้น ต้องไปขายเอง) · ขายเฉพาะขยะมอน (drop_) ไม่แตะอุปกรณ์ หิน วัตถุดิบ ตั๋ว</p></div>
           <label class="switch"><input type="checkbox" data-set="autoJunk"><i></i></label>
         </div>
         <div class="row">
-          <div><b>💸 กระเป๋าเต็ม: ขายอุปกรณ์ราคาถูกให้ร้าน NPC ก่อนฝาก</b><p>อุปกรณ์ที่ราคาตลาดต่ำกว่า <input type="number" id="sellBelow" min="0" class="w100"> G ขายร้าน NPC ได้ Gold (Premium ขายจากที่ไหนก็ได้ ไม่ใช่ Premium เดินไปร้านค้าในเมือง) · ไม่ขาย: ของล็อก/ผูกตัว/Tidebound/ผนึก/ตีบวก/Epic/ในรายการเฝ้าตลาด/ไม่รู้ราคา</p></div>
-          <label class="switch"><input type="checkbox" data-set="autoSell"><i></i></label>
+          <div><b>🔨 แยกชิ้นอุปกรณ์ไร้ค่า</b><p>อุปกรณ์ที่ไม่ได้ล็อกและไม่มีราคาขายจริงถึงเกณฑ์ลงตลาด → แยกชิ้น (ได้ Gold ครึ่งราคาร้าน + ลุ้น Essence 25% ต่อแถว Affix + ชุดซ่อม 5% · Inscription บันทึกลง Codex ถาวร: ค่าจากโค้ดเกม) · Rare/Epic/ของมีเครื่องหมาย ถามราคาตลาดก่อนเสมอ · ครั้งละไม่เกิน <input type="number" id="bagSalvageCap" min="1" max="100" class="w70"> ชิ้น</p></div>
+          <label class="switch"><input type="checkbox" data-set="autoSalvage"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🏷 กระเป๋าเต็ม: ลงตลาดอุปกรณ์ราคาสูง</b><p>อุปกรณ์ที่ราคาตลาดตั้งแต่ <input type="number" id="listMin" min="10000" class="w100"> G ลงตลาดกลางที่ราคาตลาดล่าสุด (Premium เท่านั้น ครั้งละไม่เกิน 5 ชิ้น ไม่เกิน 40 ช่อง)</p></div>
+          <div><b>🏷 ลงตลาดอุปกรณ์ราคาสูง</b><p>อุปกรณ์ที่เคยขายออกจริงตั้งแต่ <input type="number" id="listMin" min="10000" class="w100"> G ลงตลาดกลางที่ราคาตลาดล่าสุด (Premium เท่านั้น ครั้งละไม่เกิน 5 ชิ้น ไม่เกิน 40 ช่อง)</p></div>
           <label class="switch"><input type="checkbox" data-set="autoList"><i></i></label>
-        </div>
-        <div class="row">
-          <div><b>🏦 คลังเต็ม: เปิดคลัง 2-5 ด้วย Gold</b><p>30k / 40k / 50k / 60k Gold (รวม 180k, คลังละ 100 ช่อง) · เหลือ Gold ในมือไม่ต่ำกว่า <input type="number" id="goldKeep" min="0" class="w100"> G · คลัง 6 ขึ้นไปใช้เพชร ไม่ซื้อให้</p></div>
-          <label class="switch"><input type="checkbox" data-set="bankBuyVault"><i></i></label>
-        </div>
-        <div class="row">
-          <div><b>☠ ตายบ่อย: ย้ายไปแมพที่คุ้มกว่าเอง</b><p>ตาย 20 ครั้งขึ้นไปใน 1 ชม. และไม่มีคนอยู่หน้าเกม → ย้ายไปแมพที่ตายน้อยกว่าครึ่งและได้เงินสุทธิมากกว่า (จากตัวเลขที่เคยฟาร์มจริง)</p></div>
-          <label class="switch"><input type="checkbox" data-set="deathAutoMove"><i></i></label>
         </div>
         <div class="row">
           <div><b>⬆ ติดตั้งอัปเดตเองตอนไม่อยู่จอ</b><p>มีเวอร์ชันใหม่โหลดไว้แล้ว และไม่ได้แตะเมาส์/คีย์บอร์ด 20 นาที ไม่มีบัญชีไหนตีบอส/Raid/ฝากของอยู่ → ติดตั้ง แล้วเปิดบัญชีที่เปิดอยู่กลับมาเอง</p></div>

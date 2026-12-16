@@ -497,14 +497,14 @@ async function openAll() {
     el('div', { class: 'quick', id: 'salv-r' }, el('span', { class: 'hint' }, 'เกรดที่จะย่อย: '),
       RARITIES.map(([r, label]) => el('label', { class: 'rpick' }, el('input', { type: 'checkbox', value: r, ...(r === 'normal' || r === 'magic' ? { checked: '' } : {}) }), ` ${label}`))),
     salvUi.node,
-    el('div', { class: 'quick' }, el('button', { title: 'ของแต่ละชิ้นในกระเป๋าจะไปไหน (ล็อก / ลงตลาด / ขาย NPC / ฝากคลัง / ย่อย) และเพราะอะไร', onclick: () => openGuard() }, '🛡 ของในกระเป๋าจะไปไหน')),
+    el('div', { class: 'quick' }, el('button', { title: 'ของแต่ละชิ้นในกระเป๋าจะไปไหน (ล็อก / ลงตลาด / แยกชิ้น) และเพราะอะไร', onclick: () => openGuard() }, '🛡 ของในกระเป๋าจะไปไหน')),
     el('details', { class: 'salv-sets' }, el('summary', {}, '📁 ตั้งชุดย่อยแยกรายบัญชี (แต่ละบัญชีมีเกรด/ราคา/ข้อ Tidebound ของตัวเอง)'), ...setRows),
     el('label', {}, '🧪 ซื้อยา ', sel, qty, el('button', { onclick: () => run('buy', { itemId: sel.value, qty: Number(qty.value) }, 'ซื้อยา') }, 'ซื้อทุกบัญชี')),
     el('p', { class: 'hint' }, 'ซื้อ/ขายจากระยะไกลใช้ได้เฉพาะบัญชี Premium (กฎของเกม)'),
     out,
   ]);
 }
-// the item guard: where each gear piece goes (lock / market / NPC shop / bank / salvage), with the rule behind every piece
+// the item guard: where each gear piece goes (lock / market / salvage, or waiting for a market price), with the rule behind every piece
 async function openGuard() {
   const body = el('div', {}, el('p', { class: 'hint' }, 'กำลังอ่านกระเป๋าและถามราคา…'));
   openModal('🛡 ของในกระเป๋าจะไปไหน', [body]);
@@ -517,13 +517,14 @@ async function openGuard() {
       list.length > 60 ? el('small', { class: 'hint' }, `…และอีก ${list.length - 60} ชิ้น`) : null);
   };
   const mode = rep.mode || 'lock';
-  body.replaceChildren(el('p', { class: 'hint' }, `อ่านเมื่อ ${hhmmss(rep.at)} · ${mode === 'observe' ? 'โหมดสังเกตการณ์: ยังไม่ล็อก/ย่อย' : mode === 'lock' ? 'ล็อกของพิเศษให้แล้ว' : 'ล็อกของพิเศษ + ย่อยของไร้ค่าเมื่อกระเป๋าหนัก'} · ขาย/ลงตลาด/ฝาก ทำตอนกระเป๋าเต็ม (ปิดแต่ละอย่างได้ในตั้งค่า)`),
-    ...rep.accounts.map((a) => el('div', { class: 'acc-guard' }, el('b', {}, a.name), el('small', { class: 'hint' }, ` · ของ ${a.gear} ชิ้น (ล็อกอยู่แล้ว ${a.locked}) · 🔒 ${a.lock} · 🏷 ${a.list} · 💸 ${a.sell} · 🏦 ${a.bank} · 🔨 ${a.salvage}`),
+  body.replaceChildren(el('p', { class: 'hint' }, `อ่านเมื่อ ${hhmmss(rep.at)} · ${mode === 'observe' ? 'โหมดสังเกตการณ์: ยังไม่ล็อก' : 'ล็อกของที่ลงทุนแล้วให้'} · ขายขยะมอน/แยกชิ้น/ลงตลาด ทำตรงที่ยืนเมื่อกระเป๋าหนัก ไม่เดินไปไหน (ปิดแต่ละอย่างได้ในตั้งค่า)`),
+    ...rep.accounts.map((a) => el('div', { class: 'acc-guard' }, el('b', {}, a.name), el('small', { class: 'hint' }, ` · ของ ${a.gear} ชิ้น (ล็อกอยู่แล้ว ${a.locked}) · 🔒 ${a.lock} · 🏷 ${a.list} · 🔨 ${a.salvage} · ⏳ ${a.wait}`),
       a.unlockable && a.unlockable.length ? el('details', { open: '' }, el('summary', {}, `🔓 ล็อกอยู่แต่ไม่ควรล็อก ${a.unlockable.length}`),
         ...a.unlockable.slice(0, 60).map((x) => el('div', { class: 'gearrow' }, el('span', { class: 'rar r-' + x.rarity }, x.rarity), el('span', { class: 'nm' }, x.label, el('small', {}, '→ ' + x.why.join(' · '))), el('small', { class: 'pr' }, x.price ? `${short(x.price)} G` : 'ไม่รู้ราคา'))),
         el('button', { class: 'ctl', onclick: async (e) => { if (!confirm(`ปลดล็อก ${a.unlockable.length} ชิ้นของ ${a.name}? (ของที่ตีบวก +7 ขึ้นไป/ผนึก/Binder Star/Masterwork/Pact/เฝ้าตลาด ยังล็อกไว้)`)) return; e.target.disabled = true; const r = await dash.invoke('guard-unlock', a.id); e.target.textContent = `ปลดล็อกแล้ว ${(r[0] && r[0].n) || 0} ชิ้น`; } }, '🔓 ปลดล็อกทั้งหมด')) : null,
-      sect(a, 'lock', '🔒 ล็อกไว้ (ของที่ลงทุนแล้ว: ตีบวก +7 ขึ้นไป/ผนึกวิญญาณ/Binder Star/Masterwork/Pact/เฝ้าตลาด)', 'keep'), sect(a, 'list', '🏷 ลงตลาด (ราคาตั้งแต่ที่ตั้งไว้)', 'keep'), sect(a, 'sell', '💸 ขายร้าน NPC (ขายจริงต่ำกว่าที่ตั้งไว้)', ''),
-      sect(a, 'bank', '🏦 ฝากคลัง (ราคากลางๆ / ยังไม่มีราคา: Epic, Rare, Tide, Inscription, Region Set)', 'keep'), sect(a, 'salvage', '🔨 ย่อย (Normal/Magic Tier ต่ำ ไม่มีราคา)', ''))));
+      sect(a, 'lock', '🔒 ล็อกไว้ (ของที่ลงทุนแล้ว: ตีบวก +7 ขึ้นไป/ผนึกวิญญาณ/Binder Star/Masterwork/Pact/เฝ้าตลาด)', 'keep'), sect(a, 'list', '🏷 ลงตลาด (เคยขายจริงตั้งแต่ที่ตั้งไว้)', 'keep'),
+      sect(a, 'salvage', '🔨 แยกชิ้น (ได้ Gold + ลุ้น Essence · ไม่มีราคาขายจริงถึงเกณฑ์)', ''), sect(a, 'wait', '⏳ รอถามราคาตลาด (Rare/Epic/ของมีเครื่องหมาย)', 'keep'),
+      el('button', { class: 'ctl', onclick: async (e) => { e.target.disabled = true; const r = await dash.invoke('bag-run', a.id); const x = r && r[0]; e.target.textContent = x && x.ok ? `เสร็จ: ขยะ ${x.junk} · แยกชิ้น ${x.salvaged} · ลงตลาด ${x.listed}` : (x && x.error) || 'ไม่สำเร็จ'; } }, '🎒 จัดกระเป๋าตอนนี้'))));
 }
 $('#all-btn').addEventListener('click', openAll);
 
@@ -546,10 +547,7 @@ function renderBosses() {
   if (!rows.length) { rebuild($('#bosses'), 'none', () => [el('div', { class: 'empty' }, 'รอข้อมูลจากเกม · เปิดเกมอย่างน้อย 1 บัญชี')]); return; }
   rebuild($('#bosses'), JSON.stringify(rows), () => rows.map((r) => el('div', { class: 'boss ' + r.cls },
     el('span', { class: 'bi' }, r.icon), el('div', { class: 'bn' }, r.name, el('small', {}, r.sub)), el('b', {}, r.when),
-    r.kind && r.live ? el('button', { class: 'tiny primary', title: 'ส่งทุกบัญชีที่ออนไลน์เข้าสนาม World Boss (ฟรี) แล้วเปิด AUTO · จบแล้วพากลับที่เดิม', onclick: async (e) => {
-      e.target.disabled = true; const res = await dash.invoke('world-boss-go', r.kind);
-      showBanner(res && res.sent ? `⚔ ส่ง ${res.sent} บัญชีไปตี ${r.name} แล้ว` : 'ไม่มีบัญชีที่ออนไลน์'); setTimeout(() => { $('#banner').hidden = true; }, 3000);
-    } }, '⚔ ไปตีทุกตัว') : null)));
+  )));
 }
 
 // ---------- game controls ----------
@@ -587,7 +585,7 @@ async function openFarmMaps(accId) {
       el('tr', {}, ...['แมพ', 'กำไร/ชม.', 'จากมอน/ชม.', 'ฆ่า/ชม.', 'ตาย/ชม.', 'วัดแล้ว', 'ล่าสุด', ''].map((h) => el('th', {}, h))),
       ...rows.map((x) => el('tr', { class: x.map === r.here ? 'on' : '' },
         el('td', {}, x.name + (x.map === r.here ? ' (อยู่ตอนนี้)' : '')), el('td', { title: x.est ? 'ประมาณ: รายได้จากมอน (Gold + ขยะ) ใน log สถิติ × สัดส่วนกำไร/เงินจากมอนของตัวนี้ในแมพที่วัดจริง (log สถิติไม่มีเงินขายอัตโนมัติ)' : 'วัดจริง: Silver ในตัวที่เพิ่มขึ้น + ETC − ยา' }, el('b', {}, (x.est ? '≈ ' : '') + num(x.netHr))), el('td', {}, num(x.killSilverHr)), el('td', {}, num(x.killsHr)), el('td', { class: x.deathsHr >= 5 ? 'neg' : '', title: x.deathsHr ? `ค่าเกิดที่เดิม ~${num(Math.round(x.deathsHr * 5000))} G/ชม. (หักออกจากกำไรแล้ว)` : '' }, x.deathsHr != null ? String(x.deathsHr) : '-'), el('td', {}, [x.minutes ? `วัด ${x.minutes} นาที` : '', x.histMinutes ? `log ${x.histMinutes} นาที` : ''].filter(Boolean).join(' · ')), el('td', {}, ago(x.last)),
-        el('td', {}, x.map === r.here ? '' : el('button', { class: 'tiny', onclick: async () => { const g = await dash.invoke('farm-go', accId, x.map); showBanner(g && g.ok ? `🚶 กำลังไป ${x.name} · ถึงแล้วเปิด AUTO ทั้งแมพ` : (g && g.error) || 'ไปไม่ได้'); closeModal(); } }, 'ไปฟาร์ม'))))) : el('p', {}, 'ยังไม่มีข้อมูล · เปิด AUTO ฟาร์มสักพัก หรือกด "🔎 หาที่ฟาร์มคุ้มสุด"'),
+        el('td', {}, '')))) : el('p', {}, 'ยังไม่มีข้อมูล · เปิด AUTO ฟาร์มสักพัก หรือกด "🔎 หาที่ฟาร์มคุ้มสุด"'),
   ]);
 }
 
