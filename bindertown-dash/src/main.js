@@ -203,7 +203,7 @@ const VIS_JS = (hidden) => `(() => { try { const h = ${hidden ? 'true' : 'false'
   document.dispatchEvent(new Event('visibilitychange')); return true; } catch (e) { return false; } })()`;
 HUB.syncVisibility = function syncVisibility(g) {
   if (!g || !g.win || g.win.isDestroyed()) return;
-  const hidden = HUB.store.data.settings.lowFpsHidden !== false && (!g.win.isVisible() || g.win.isMinimized());
+  const hidden = HUB.store.data.settings.lowFpsHidden !== false && (!g.win.isVisible() || g.win.isMinimized()) && !g.screenOn; // shown in 📺: full rate
   if (g.pageHidden === hidden) return;
   g.pageHidden = hidden;
   g.win.webContents.executeJavaScript(VIS_JS(hidden), true).catch(() => { g.pageHidden = undefined; });

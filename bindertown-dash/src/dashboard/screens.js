@@ -3,7 +3,6 @@
 
 const SCR_MAX = 3;
 let scrOn = false; let scrIds = []; let scrActive = null;
-const scrUrls = new Map();
 
 const scrOpen = () => ((state && state.accounts) || []).filter((a) => a.status !== 'closed' && a.status !== 'demo');
 function scrSend() { dash.invoke('screens', scrOn && !document.hidden ? scrIds : []); }
@@ -20,7 +19,6 @@ function closeScreens() {
   scrOn = false; scrActive = null;
   $('#screens').hidden = true; document.body.classList.remove('screens-view'); $('#screens-btn').classList.remove('on');
   scrSend();
-  for (const u of scrUrls.values()) URL.revokeObjectURL(u); scrUrls.clear();
   $('#scr-grid').dataset.key = '';
 }
 function scrToggle(id) {
@@ -51,7 +49,7 @@ function renderScreens() {
 }
 
 function scrTile(id) {
-  const img = el('img', { class: 'scr-img', alt: '', draggable: 'false' });
+  const img = el('canvas', { class: 'scr-img' }); // frames are decoded off the page thread (createImageBitmap) and drawn here
   const view = el('div', { class: 'scr-view' }, img, el('div', { class: 'scr-wait' }, 'กำลังโหลดภาพ…'));
   const tile = el('div', { class: 'scr-tile', 'data-id': String(id) },
     el('div', { class: 'scr-bar' },
@@ -62,7 +60,7 @@ function scrTile(id) {
     view);
   // where on the game a point of the picture is (the picture keeps its shape inside the box)
   const at = (e) => {
-    const r = img.getBoundingClientRect(); const nw = Number(img.dataset.w) || img.naturalWidth; const nh = Number(img.dataset.h) || img.naturalHeight;
+    const r = img.getBoundingClientRect(); const nw = Number(img.dataset.w) || img.width; const nh = Number(img.dataset.h) || img.height;
     if (!nw || !nh) return null;
     const k = Math.min(r.width / nw, r.height / nh); const dw = nw * k; const dh = nh * k;
     const x = (e.clientX - r.left - (r.width - dw) / 2) / dw; const y = (e.clientY - r.top - (r.height - dh) / 2) / dh;
@@ -75,7 +73,6 @@ function scrTile(id) {
   view.addEventListener('mousemove', (e) => { const now = Date.now(); if (now - lastMove < (e.buttons ? 30 : 80)) return; lastMove = now; const p = at(e); if (p) send({ type: 'mouseMove', ...p }); });
   view.addEventListener('wheel', (e) => { e.preventDefault(); const p = at(e); if (p) send({ type: 'mouseWheel', ...p, dx: e.deltaX, dy: e.deltaY }); }, { passive: false });
   view.addEventListener('contextmenu', (e) => e.preventDefault());
-  img.addEventListener('load', () => { const old = img.dataset.old; if (old) URL.revokeObjectURL(old); img.dataset.old = ''; });
   return tile;
 }
 
@@ -93,11 +90,14 @@ function scrKey(e) {
 function initScreens() {
   dash.onFrame((f) => {
     if (!scrOn) return;
-    const img = document.querySelector(`.scr-tile[data-id="${f.id}"] .scr-img`); if (!img) return;
-    const url = URL.createObjectURL(new Blob([f.jpg], { type: 'image/jpeg' }));
-    const prev = scrUrls.get(f.id); if (prev) img.dataset.old = prev;
-    scrUrls.set(f.id, url); img.dataset.w = f.w; img.dataset.h = f.h; img.src = url;
-    const wait = img.nextElementSibling; if (wait) wait.hidden = true;
+    const cv = document.querySelector(`.scr-tile[data-id="${f.id}"] .scr-img`); if (!cv || cv.dataset.busy === '1') return; // still drawing the last one: skip
+    cv.dataset.busy = '1';
+    createImageBitmap(new Blob([f.jpg], { type: 'image/jpeg' })).then((bmp) => {
+      if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; }
+      cv.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
+      cv.dataset.w = f.w; cv.dataset.h = f.h;
+      const wait = cv.nextElementSibling; if (wait) wait.hidden = true;
+    }).catch(() => {}).finally(() => { cv.dataset.busy = ''; });
   });
   $('#screens-btn').addEventListener('click', () => (scrOn ? closeScreens() : openScreens()));
   $('#scr-close').addEventListener('click', closeScreens);
