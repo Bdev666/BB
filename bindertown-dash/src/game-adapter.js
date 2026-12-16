@@ -157,6 +157,55 @@ function marketPrice(guide, now = Date.now()) {
   return null;
 }
 
+// A price a piece really SELLS at (16 Dec: 1.8.3 listed boots at 40,000,000 and a herd charm at 18,600,000 - nobody buys those). The
+// game's own sell window (build 20261212, "ราคาประเมินจากระบบ") takes the median of the sales in 14 days (a sale in the last 3 days counts
+// twice) once there are 2+ sales, then jumps to the cheapest listing whatever it is. Live 16 Dec the market holds troll prices both
+// ways: boots_t10 sold 20,375 / 70,000 / 195,000 and also 90,000,000 / 300,000,000; every listing was 38M-300M. So here:
+//   fair  = that same weighted median, then again over only the sales within 1/3x..3x of it (one 300M "sale" does not move it)
+//   ask   = fair, or 1% under the cheapest listing when that is lower (a cheaper piece sells first); listings over 3x fair are ignored
+//   sellable only with 2+ sales in 14 days AND 1+ in 7 days (a listing lives 3 days), 60%+ of the sales near the median (boots_t10:
+//   10 of 17 sales were 3x away - no price there), and an ask at least half of fair (necklace_t10 Rare "sold" ~960k while one listed at
+//   217k sat unsold for 11 h: the buyers come in bursts, a listing there just sits; a busy market - ring_t10 Rare, 40 sales in 7 days -
+//   takes the cheap one first, then ours)
+// sales = [{ t, unit }] (marketGuide), or rebuilt from the board's 7-day series [{ t, avg, min, max, vol }] when there is no guide yet.
+const DAY = 864e5;
+const median = (a) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); const h = b.length >> 1; return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; };
+function salesFromSeries(series) {
+  const out = [];
+  for (const d of series || []) {
+    const vol = Math.max(0, Math.round(Number(d.vol) || 0)); if (!vol || !(d.avg > 0)) continue;
+    if (vol === 1) { out.push({ t: d.t, unit: d.avg }); continue; }
+    out.push({ t: d.t, unit: d.min || d.avg }, { t: d.t, unit: d.max || d.avg });
+    // the middle sales: whatever the day's total left after its min and max, kept between them
+    const mid = vol > 2 ? Math.min(d.max || d.avg, Math.max(d.min || d.avg, (d.avg * vol - (d.min || d.avg) - (d.max || d.avg)) / (vol - 2))) : 0;
+    for (let i = 2; i < vol; i++) out.push({ t: d.t, unit: mid });
+  }
+  return out;
+}
+function marketQuote(q, now = Date.now()) {
+  const src = Array.isArray(q.sales) ? 'sales' : 'series';
+  const all = (src === 'sales' ? q.sales : salesFromSeries(q.series)).filter((x) => x && x.unit > 0 && now - x.t <= 14 * DAY);
+  const listed = (q.listed || []).map(Number).filter((n) => n > 0);
+  const weigh = (a) => median(a.flatMap((x) => (now - x.t < 3 * DAY ? [x.unit, x.unit] : [x.unit])));
+  const m0 = weigh(all);
+  const kept = m0 ? all.filter((x) => x.unit >= m0 / 3 && x.unit <= m0 * 3) : [];
+  const fair = Math.round(weigh(kept.length ? kept : all));
+  const sold14 = kept.length; const sold7 = kept.filter((x) => now - x.t <= 7 * DAY).length;
+  const real = fair ? listed.filter((n) => n <= fair * 3) : listed;
+  const lowest = real.length ? Math.min(...real) : 0;
+  const undercut = lowest ? lowest - Math.max(1, Math.round(lowest * 0.01)) : 0;
+  const ask = fair ? Math.round(undercut ? Math.min(fair, undercut) : fair) : 0;
+  const G = (n) => Math.round(n).toLocaleString('en-US');
+  let why = '';
+  const span = src === 'sales' ? 14 : 7; // the board's series covers 7 days
+  if (!all.length) why = `ไม่มีคนซื้อเลยใน ${span} วัน`;
+  else if (sold14 < 2) why = `ขายจริงแค่ ${sold14 || all.length} ครั้งใน ${span} วัน`;
+  else if (kept.length < all.length * 0.6) why = `ราคาที่ขายจริงกระจายมาก (${all.length - kept.length} จาก ${all.length} ครั้งห่างจากราคากลางเกิน 3 เท่า) ตลาดไม่นิ่ง`;
+  else if (!sold7) why = '7 วันล่าสุดไม่มีใครซื้อ';
+  else if (ask < fair * 0.5 && sold7 < 5) why = `มีคนตั้งขาย ${G(lowest)} G ต่ำกว่าราคาที่ขายได้จริง (${G(fair)} G) มาก ตลาดไม่นิ่ง`;
+  return { fair, ask, sellable: !why, why, sold14, sold7, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
+}
+
 // Season Pass bonus boxes (build 20261212, game code): past the last tier every xpPerTier XP gives one box, free, until the season ends;
 // waiting = floor((xp - tiers x xpPerTier) / xpPerTier) - opened (state.bonusGot). Season 2 (to 11 Jan 2027): 50 tiers x 440 XP.
 const PASS_TIERS = 50; const PASS_XP_PER_TIER = 440;
@@ -480,10 +529,14 @@ class BinderTownAdapter {
         // the market board's own row for this item kind + grade: "cheapest now" is what the board shows
         const v = e.view || {};
         if (!v.itemId) break;
+        this.marketViews = this.marketViews || new Map(); this.marketViews.set(v.key || v.itemId, { ...v, at }); // the whole board view (price checks)
+        if (this.marketViews.size > 300) this.marketViews.delete(this.marketViews.keys().next().value);
         const gear = String(v.itemId).includes('|') || String(v.itemId).includes('#');
         // the last sale first (what buyers really paid), the cheapest listing only when nothing has sold
         const price = v.last > 0 ? v.last : v.low > 0 ? v.low : null;
-        out.push({
+        const listedUnits = Array.isArray(v.listings) && v.listings.length ? v.listings.map((l) => Math.ceil((l.price || 0) / Math.max(1, l.qty || 1))) : v.low > 0 ? [v.low] : [];
+        const q = marketQuote({ series: v.series || [], listed: listedUnits }, at);
+        out.push({ q,
           type: 'market', id: v.itemId, key: v.key || '', fromBoard: true, t: at,
           item: gear ? `${pretty(v.itemId)} (${RARITY_LABEL[rarityOf(v.itemId)]})` : pretty(v.itemId),
           bagName: pretty(v.itemId),
@@ -508,8 +561,8 @@ class BinderTownAdapter {
         out.push({ type: 'marketResult', ok: !!e.ok, reason: e.reason ? String(e.reason) : '', t: at });
         break;
       case 'marketGuide': {
-        const p = marketPrice(e, at);
-        out.push({ type: 'market', id: e.itemId, item: pretty(e.itemId), ...(p || { price: null }), t: at });
+        const p = marketPrice(e, at); const q = marketQuote({ sales: e.sales || [], listed: e.listed || [] }, at); this.marketGuides = this.marketGuides || new Map(); this.marketGuides.set(String(e.itemId), { sales: e.sales || [], listed: e.listed || [], at }); if (this.marketGuides.size > 300) this.marketGuides.delete(this.marketGuides.keys().next().value);
+        out.push({ type: 'market', id: e.itemId, item: pretty(e.itemId), ...(p || { price: null }), q, t: at });
         break;
       }
       case 'beacon': { // the Tidewatch Beacon view (answer to beaconQuery): a finished floor = a server-wide buff until buffUntil
@@ -730,4 +783,4 @@ class BinderTownAdapter {
   }
 }
 
-module.exports = { ItemKeySet, passBonusBoxes, pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };
+module.exports = { ItemKeySet, passBonusBoxes, pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, marketQuote, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };

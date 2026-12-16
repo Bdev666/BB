@@ -49,7 +49,7 @@ HUB.listingFee = (total) => Math.max(100, Math.ceil(Math.max(0, total) * 0.01));
 HUB.ledgerValue = function ledgerValue(L) {
   let ess = 0; let essKnown = 0;
   for (const [eid, q] of Object.entries(L.ess || {})) {
-    let best = 0; for (const [, g] of HUB.games) { const p = g.data && g.data.itemPrices && g.data.itemPrices.get(eid); if (p) best = Math.max(best, HUB.fairPrice ? HUB.fairPrice({ last: p.last || (p.basis === 'last' ? p.price : 0), low: p.low || (p.basis === 'listed' ? p.price : 0) }) : p.price || 0); }
+    let best = 0; for (const [, g] of HUB.games) { const p = g.data && g.data.itemPrices && g.data.itemPrices.get(eid); if (p) best = Math.max(best, HUB.fairPrice ? HUB.fairPrice({ last: p.last || (p.basis === 'last' ? p.price : 0), low: p.low || (p.basis === 'listed' ? p.price : 0), q: p.q }) : p.price || 0); }
     if (best) { ess += best * q; essKnown += q; }
   }
   return { gold: (L.junkGold || 0) + (L.salvGold || 0) + (L.soldGold || 0) - (L.fees || 0), ess: Math.round(ess), essKnown };
@@ -121,7 +121,12 @@ async function salvageGear(id, g, cap) {
 async function listGear(id, g) {
   const out = []; const mine = g.myListings && g.myListings.list ? g.myListings.list.length : null;
   let room = Math.min(5, mine == null ? 3 : Math.max(0, 40 - mine));
+  // a fresh look at the market first (board + each sale): a price from an hour ago is not what it sells for now
+  const first = HUB.listCandidates(g);
+  if (first.length) { try { await HUB.priceGear(id, first.slice(0, 8).map((x) => x.id)); } catch { /* the old answers stand */ } }
   for (const it of HUB.listCandidates(g)) {
+    const p = g.data.itemPrices.get(it.id);
+    if (!p || !p.q || Date.now() - p.at > 30 * 60000) continue; // no fresh sales check: not listed
     if (room <= 0) break;
     if (!free(g, it.id)) continue;
     const r = await HUB.gameCommand(id, 'marketList', { itemId: it.id, qty: it.qty, unitPrice: Math.round(it.price) }); // eslint-disable-line no-await-in-loop
@@ -150,7 +155,8 @@ HUB.staleListings = function staleListings(id, g, now = Date.now()) {
     if (!m.at || now - m.at < HUB.STALE_LISTING_MS || !HUB.isOwnListing(id, m.itemId)) return false;
     const p = g.data.itemPrices && g.data.itemPrices.get(m.itemId); if (!p || !p.low) return false;
     const unit = m.price / Math.max(1, m.qty || 1);
-    return p.low < unit; // somebody is cheaper (our own listing alone would make low == unit)
+    // somebody is cheaper (our own listing alone would make low == unit), or it asks far over what the piece really sells for
+    return p.low < unit || (p.q && p.q.fair > 0 && unit > p.q.fair * 1.5) || (p.q && !p.q.fair);
   });
 };
 HUB.marketUpkeep = async function marketUpkeep(id, g) {
@@ -175,7 +181,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break; // eslint-disable-line no-await-in-loop
     out.cancelled++; HUB.bagLedger(id).relisted++;
     const p = g.data.itemPrices.get(x.itemId);
-    HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, now ${p.low} G elsewhere) -> relist or salvage`);
+    HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, now ${p.low} G elsewhere, sells ~${(p.q && p.q.fair) || '-'} G) -> relist or salvage`);
     await HUB.sleep(600); // eslint-disable-line no-await-in-loop
   }
   return out;

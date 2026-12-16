@@ -15,15 +15,15 @@ const TIER_JUNK = 8; // under this a Normal / Magic piece is "low"
 const REFINE_LOCK = 7; // +1..+6 is cheap to redo; from +7 the refine is real work (and risk) that the player paid for
 HUB.gearValue = function gearValue(g, id) {
   const p = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
-  if (!p) return { known: false, last: 0, low: 0, vol7: 0 };
+  if (!p) return { known: false, last: 0, low: 0, vol7: 0, q: null };
   const last = p.last || (p.basis === 'last' ? p.price : 0) || 0; const low = p.low || (p.basis === 'listed' ? p.price : 0) || 0;
-  return { known: last > 0 || low > 0, last, low, vol7: p.vol7 || 0 };
+  return { known: last > 0 || low > 0, last, low, vol7: p.vol7 || 0, q: p.q || null };
 };
-// what to ask on the market: the cheapest listing (nobody buys above it), at most 2x the last sale (a troll ask). 16 Dec log: one sale of
-// a Magic leather_t12 at 40,000,000 while it was listed at 2,000,000 - the old 70%-of-the-last-sale floor would have asked 28M for it.
-HUB.listPrice = (v) => Math.round(v.last && v.low ? Math.min(v.low, v.last * 2) : v.last || v.low || 0);
-// what a piece is really worth now: the lower of the last sale and the cheapest listing (one odd sale is not a price)
-HUB.fairPrice = (v) => Math.round(v.last && v.low ? Math.min(v.last, v.low) : v.last || v.low || 0);
+// what to ask on the market: the quote's ask (median of real sales with the troll sales cut, 1% under a cheaper realistic listing -
+// game-adapter marketQuote). Without a quote (an old answer) the lower of the last sale and the cheapest listing: never a single high sale.
+HUB.listPrice = (v) => Math.round(v.q && v.q.ask ? v.q.ask : v.last && v.low ? Math.min(v.last, v.low) : v.last || v.low || 0);
+// what a piece is really worth now: the quote's fair price (median of the real sales), else the lower of last sale / cheapest listing
+HUB.fairPrice = (v) => Math.round(v.q && v.q.fair ? v.q.fair : v.last && v.low ? Math.min(v.last, v.low) : v.last || v.low || 0);
 HUB.guardRules = function guardRules(g, id) {
   const s = HUB.store.data.settings;
   const base = HUB.baseOf(id); const head = String(id).replace(/^cash:/, '').split('#')[0];
@@ -48,18 +48,26 @@ HUB.guardRules = function guardRules(g, id) {
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
   const listMin = s.listMin ?? 100000;
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
-  if (v.known && v.last >= listMin * 0.7 && HUB.listPrice(v) >= listMin) {
-    // a real sale behind it (an ask alone - 200M for a T10 Rare in the log - would sit on the market unsold for 3 days)
-    const price = HUB.listPrice(v);
-    // worth listing stays "list" even with listing off: it is kept, never turned into a salvage
-    if (true) return { action: 'list', why: [`ขายจริงล่าสุด ${G(v.last)} G${v.low && v.low < v.last ? ` · ถูกสุดในตลาด ${G(v.low)} G` : ''} · ตั้งขาย ~${G(price)} G`], tier, price };
-    return { action: 'salvage', why: [`ราคาตลาด ~${G(price)} G แต่ปิดการลงตลาดไว้`], tier, price };
+  const q = v.q;
+  if (q && q.sellable && q.src === 'sales' && q.ask >= listMin) {
+    // sold for real, again and again, lately: listed at what it sells for (worth listing stays "list" even with listing off: kept, never salvaged)
+    return { action: 'list', why: [`ขายจริง ${q.sold14} ครั้งใน 14 วัน (7 วัน ${q.sold7}) · ราคากลาง ${G(q.fair)} G${q.lowest && q.lowest < q.fair ? ` · ถูกสุดในตลาด ${G(q.lowest)} G` : ''}${q.outliers ? ` · ตัดราคาผิดปกติ ${q.outliers} ครั้ง` : ''} · ตั้งขาย ${G(q.ask)} G`], tier, price: q.ask };
+  }
+  if (q && q.fair >= listMin) {
+    // worth something but it would not sell now: kept and asked again later (never salvaged, never listed at a dream price)
+    return { action: 'wait', why: [`ยังไม่ลงขาย: ${q.why || (q.src !== 'sales' ? 'รอประวัติการขายทีละครั้ง' : `ต้องตั้ง ${G(q.ask)} G ถึงจะขายออก ต่ำกว่าขั้นต่ำ ${G(listMin)} G`)} (ราคากลาง ${G(q.fair)} G)`], tier, price: q.fair };
+  }
+  if (!q && v.known && v.last >= listMin * 0.7) {
+    // an old answer without the sales behind it: ask again (the guide), never list on one sale (1.8.3: 40,000,000 boots)
+    return { action: 'wait', why: [`รอเช็คประวัติการขายก่อน (ขายล่าสุด ${G(v.last)} G)`], tier, price: HUB.fairPrice(v) };
   }
   // the rest goes to salvage, where it stands: half the shop price in Gold + a 25% chance of an Essence per affix row (materials with a
   // market price) + a 5% repair kit, and an Inscription is kept in the Smith's Codex for good (game code, build 20261212). The NPC shop
   // pays almost nothing for gear (wiki: boots_t12 115 G, robe_t10 147 G) and the bank only filled up with it.
   const low = (rar === 'normal' || rar === 'magic') && tier < TIER_JUNK && !special && !refine;
   if (!rawP && !low) return { action: 'wait', why: ['รอถามราคาตลาดก่อน'], unknown: true, tier, price: null };
+  if (q && q.fair) return { action: 'salvage', why: [`ราคาที่ขายได้จริง ~${G(q.fair)} G (ต่ำกว่า ${G(listMin)})`], tier, price: q.fair };
+  if (q && !q.fair && (v.low || q.lowest)) return { action: 'salvage', why: [`มีแต่ราคาตั้งขาย ${G(v.low || q.lowest)} G ไม่มีใครซื้อใน ${q.src === 'sales' ? 14 : 7} วัน`], tier, price: 0 };
   if (v.known) return { action: 'salvage', why: [v.last ? `ขายจริงล่าสุด ${G(v.last)} G (ต่ำกว่า ${G(listMin)})` : `มีแต่ราคาตั้งขาย ${G(v.low)} G ยังไม่เคยขายออก`], tier, price: v.last || 0 };
   return { action: 'salvage', why: [low ? `${rar === 'normal' ? 'Normal' : 'Magic'} Tier ${tier || 'ต่ำ'}` : 'ตลาดไม่มีขาย/ไม่มีคนซื้อ'], unknown: !rawP, tier, price: null };
 };

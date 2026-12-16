@@ -1,4 +1,7 @@
 const HUB = require('../core/hub');
+// what a piece really sells for: the market quote's ask when the market is real (game-adapter marketQuote), never one odd sale (16 Dec:
+// boots_t10 "last sold 70,000,000" in a market of 20k-195k sales)
+const realPrice = (p) => (!p ? 0 : p.q ? (p.q.sellable ? p.q.ask : 0) : p.basis === 'last' && p.last && p.low ? Math.min(p.last, p.low) : 0);
 
 // ---------- what this character should do next: FACTS ONLY ----------
 // Every advice line comes from what the game itself says (the character, the bag, the hotbar, the market's last sale) or from the game's
@@ -63,8 +66,8 @@ HUB.adviseFor = function adviseFor(id, g) {
     // what fills it: gear pieces (each weighs 30-100 in the game's table) and what they last sold for
     const gear = g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#')) : [];
     const sellable = gear.filter((x) => !g.adapter.bound.has(x) && !g.adapter.locks.has(x));
-    const val = sellable.reduce((t, x) => { const p = g.data.itemPrices.get(x); return t + (p && p.basis === 'last' ? p.price : 0); }, 0);
-    add('weight', 1, `กระเป๋าหนัก ${Math.round(st.weightPct)}%`, `อุปกรณ์ในกระเป๋า ${gear.length} ชิ้น (ล็อก ${gear.filter((x) => g.adapter.locks.has(x)).length}, ขายได้ ${sellable.length}${val ? ` ราคาขายออกล่าสุดรวม ~${fmt(val)} G` : ''}) · เต็มแล้วเกมเก็บของเพิ่มไม่ได้และซื้อยาได้ไม่ครบ: โปรแกรมขายขยะ / แยกชิ้น / ลงตลาดให้ตรงที่ยืนเมื่อถึง ${s.bagAt ?? 60}% (ตั้งค่า › จัดกระเป๋า)`, 'game');
+    const val = sellable.reduce((t, x) => t + realPrice(g.data.itemPrices.get(x)), 0);
+    add('weight', 1, `กระเป๋าหนัก ${Math.round(st.weightPct)}%`, `อุปกรณ์ในกระเป๋า ${gear.length} ชิ้น (ล็อก ${gear.filter((x) => g.adapter.locks.has(x)).length}, ขายได้ ${sellable.length}${val ? ` ขายออกจริงรวม ~${fmt(val)} G` : ''}) · เต็มแล้วเกมเก็บของเพิ่มไม่ได้และซื้อยาได้ไม่ครบ: โปรแกรมขายขยะ / แยกชิ้น / ลงตลาดให้ตรงที่ยืนเมื่อถึง ${s.bagAt ?? 60}% (ตั้งค่า › จัดกระเป๋า)`, 'game');
   }
   // the game's FAQ (build 20261212): "หลายตัวจากเน็ตเดียวกันเกิน 3 ตัว ตัวที่เกินได้รางวัลลดลง" - more than 3 characters on one connection
   // get reduced rewards for the extras. Every account here shares this PC's connection.
@@ -76,9 +79,9 @@ HUB.adviseFor = function adviseFor(id, g) {
   // kills (patch note). Measured: a Guest got 20 junk from 62 Sprout kills (expected ~1 each, wiki)
   const dj = g.data; if (dj.junkKills >= 150 && dj.junkGot / dj.junkKills < 0.6) add('junkLow', 1, `ได้ขยะมอนแค่ ${Math.round(dj.junkGot / dj.junkKills * 100)}% ของตัวที่ฆ่า`, `ฆ่า ${fmt(dj.junkKills)} ตัว ได้ขยะ ${fmt(dj.junkGot)} ชิ้น (ปกติ ~1 ชิ้นต่อตัว) · แพตช์ 10 ธ.ค.: มอนไม่ดรอป Gold แล้ว Gold อยู่ในขยะ · Guest และตัวที่ 4 ขึ้นไปจากที่อยู่ (เน็ต) เดียวกัน ฆ่ามอนบางตัวไม่ได้ขยะ → ผูกบัญชี Guest กับ Google / Discord หรือเปิดไม่เกิน 3 ตัวต่อเน็ตเดียว · ตีเป็นปาร์ตี้ ขยะแบ่งตามดาเมจ`, 'measured');
   const rich = [];
-  for (const [itemId, p] of g.data.itemPrices) if (p && p.basis === 'last' && p.price >= (s.highValueGold || 5000000) && g.adapter.inv && g.adapter.inv.has(itemId) && !g.adapter.bound.has(itemId)) rich.push([itemId, p.price]);
+  for (const [itemId, p] of g.data.itemPrices) { const pr = realPrice(p); if (pr >= (s.highValueGold || 5000000) && g.adapter.inv && g.adapter.inv.has(itemId) && !g.adapter.bound.has(itemId)) rich.push([itemId, pr]); }
   rich.sort((a, b) => b[1] - a[1]);
-  if (rich.length) add('rich', 2, `ของในกระเป๋าขายได้ราคาสูง ${rich.length} ชิ้น`, rich.slice(0, 3).map(([x, pr]) => `${HUB.pretty(HUB.baseOf(x))} ขายออกล่าสุด ${fmt(pr)} G`).join(' · ') + (rich.some(([x]) => g.adapter.locks.has(x)) ? ' · (ชิ้นที่ล็อกไว้ต้องปลดล็อกก่อนลงขาย)' : ''), 'market');
+  if (rich.length) add('rich', 2, `ของในกระเป๋าขายได้ราคาสูง ${rich.length} ชิ้น`, rich.slice(0, 3).map(([x, pr]) => `${HUB.pretty(HUB.baseOf(x))} ขายได้จริง ~${fmt(pr)} G`).join(' · ') + (rich.some(([x]) => g.adapter.locks.has(x)) ? ' · (ชิ้นที่ล็อกไว้ต้องปลดล็อกก่อนลงขาย)' : ''), 'market');
   // 7) dying a lot on this map (measured) and the map's monster levels against this character (game data)
   const map = HUB.mapOf(g); const info = HUB.mapInfo ? HUB.mapInfo(map) : null;
   const dead = (g.deathLog || []).filter((t) => now - t < 3600000).length;

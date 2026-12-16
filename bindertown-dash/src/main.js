@@ -680,9 +680,9 @@ function handleEvents(id, events) {
           if (!ps || ps.price !== ev.price || Date.now() - ps.at > 30 * 60000) { HUB.priceSaid.set(pk, { price: ev.price, at: Date.now() }); HUB.log.info(`acc ${id}: market price ${pk}: ${ev.price ?? '-'} G (${ev.basis || 'no data'})`); }
           // worth = the lower of the last sale and the cheapest listing: 16 Dec log, a Magic leather "~40,000,000" from one odd sale while
           // it was listed at 2,000,000, and an Essence "404,000,000"
-          const worth = ev.last > 0 && ev.low > 0 ? Math.min(ev.last, ev.low) : ev.price;
+          const worth = ev.q ? (ev.q.sellable ? ev.q.ask : 0) : ev.last > 0 && ev.low > 0 ? Math.min(ev.last, ev.low) : ev.price;
           if (worth && worth * wait.qty >= s.valuableMinGold) {
-            HUB.notify(id, 'valuable', `💰 ดรอป ${ev.item}${wait.qty > 1 ? ' x' + wait.qty : ''} · ตลาดกลาง ~${G(worth)} G${wait.qty > 1 ? '/ชิ้น' : ''}${ev.last ? ` · ขายจริงล่าสุด ${G(ev.last)} G` : ''}${ev.low ? ` · ถูกสุดตอนนี้ ${G(ev.low)} G` : ''}`);
+            HUB.notify(id, 'valuable', `💰 ดรอป ${ev.item}${wait.qty > 1 ? ' x' + wait.qty : ''} · ตลาดกลาง ~${G(worth)} G${wait.qty > 1 ? '/ชิ้น' : ''}${ev.q ? ` · ขายจริง ${ev.q.sold14} ครั้งใน 14 วัน` : ev.last ? ` · ขายจริงล่าสุด ${G(ev.last)} G` : ''}${ev.low ? ` · ถูกสุดตอนนี้ ${G(ev.low)} G` : ''}`);
           }
         }
         break;

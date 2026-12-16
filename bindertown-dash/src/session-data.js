@@ -161,7 +161,12 @@ class AccountData {
       case 'market':
         if (ev.bagName || ev.item) this.prices.set(ev.bagName || ev.item, { price: ev.price, basis: ev.basis, at: t });
         // per piece (gear differs by grade): what the market board shows for its kind + grade
-        if (ev.id) this.itemPrices.set(ev.id, { price: ev.price, basis: ev.basis, low: ev.low || 0, last: ev.last || 0, stock: ev.stock || 0, vol7: ev.vol7 || 0, key: ev.key || '', name: ev.item, at: t });
+        if (ev.id) {
+          // the board (7-day series) and the sell guide (each sale, 14 days) both answer: the guide's quote is the finer one, kept 30 min
+          const prev = this.itemPrices.get(ev.id); const fresh = prev && t - prev.at < 30 * 60000;
+          const q = ev.q && !(fresh && prev.q && prev.q.src === 'sales' && ev.q.src !== 'sales') ? ev.q : fresh ? prev.q : ev.q;
+          this.itemPrices.set(ev.id, { price: ev.price, basis: ev.basis, low: ev.low || (fresh ? prev.low : 0) || 0, last: ev.last || (fresh ? prev.last : 0) || 0, stock: ev.stock || (fresh ? prev.stock : 0) || 0, vol7: ev.vol7 || (fresh ? prev.vol7 : 0) || 0, key: ev.key || (fresh ? prev.key : '') || '', name: ev.item, q: q || null, at: t });
+        }
         break;
       case 'premium': this.premiumUntil = ev.until; break;
       case 'pass': this.checklist.pass = { day: ev.day, daily: ev.daily, weekly: ev.weekly, bonus: ev.bonus || 0, at: t }; break;

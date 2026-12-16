@@ -172,6 +172,8 @@ t('store: the Telegram token is encrypted on disk, plain in memory, migrated fro
     st = new Store(d); assert.strictEqual(st.data.settings.telegram.token, ''); assert.strictEqual(st.tokenLost, true);
   } finally { Store.secretCodec = null; fs.rmSync(d, { recursive: true, force: true }); }
 });
+const HUB_Q = (x) => require('../src/game-adapter').marketQuote(x);
+const Q = (fair, ask) => ({ fair, ask, src: 'sales', sellable: true, why: '', sold14: 4, sold7: 2, lowest: 0, outliers: 0 });
 // ---- item guard: one verdict per piece from real market numbers (the old rules "would lock" 118 of 145 and salvage 0) ----
 t('guard: lock what the player invested in, list a proven dear sale, salvage the rest, ask the market first for Rare / Epic / marked', () => {
   const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty };
@@ -180,18 +182,22 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   HUB.mwList = () => [{ itemId: 'ring_t6|epic', base: 'ring_t6' }, { itemId: 'boots_t12|epic', base: 'boots_t12' }]; HUB.pretty = (x) => x;
   HUB.store = { data: { settings: {} } };
   const prices = new Map([
-    ['boots_t10|epic#cheap', { price: 22275, basis: 'last', last: 22275, low: 30000 }], // an Epic that really sells for 22k
-    ['axe_t12|rare#dear', { price: 9900000, basis: 'last', last: 9900000, low: 12000000 }],
-    ['bow_t12|epic#troll', { price: 1000000000, basis: 'listed', low: 1000000000 }], // only a troll ask: listed at that, never sold
-    ['bell_t10|rare#mid', { price: 400000, basis: 'last', last: 400000 }],
-    ['belt_t10|rare#askonly', { price: 50000, basis: 'listed', low: 50000 }],
-    ['amulet_t10|rare#undercut', { price: 45000, basis: 'last', last: 45000, low: 900000 }], // sold cheap once, listed far higher
+    ['boots_t10|epic#cheap', { price: 22275, basis: 'last', last: 22275, low: 30000, q: Q(22275, 22275) }], // an Epic that really sells for 22k
+    ['axe_t12|rare#dear', { price: 9900000, basis: 'last', last: 9900000, low: 12000000, q: Q(9900000, 9900000) }],
+    ['bow_t12|epic#troll', { price: 1000000000, basis: 'listed', low: 1000000000, q: HUB_Q({ sales: [], listed: [1e9] }) }], // only a troll ask: never sold
+    ['bell_t10|rare#mid', { price: 400000, basis: 'last', last: 400000, q: Q(400000, 400000) }],
+    ['belt_t10|rare#askonly', { price: 50000, basis: 'listed', low: 50000, q: HUB_Q({ sales: [], listed: [50000] }) }],
+    ['amulet_t10|rare#undercut', { price: 45000, basis: 'last', last: 45000, low: 900000, q: Q(45000, 45000) }], // sells cheap, listed far higher
+    ['cape_t12|epic#thin', { price: 18600000, basis: 'last', last: 18600000, q: HUB_Q({ sales: [{ t: Date.now() - 864e5, unit: 18600000 }], listed: [] }) }], // one sale only
+    ['helm_t12|rare#old', { price: 3000000, basis: 'last', last: 3000000 }], // an old answer without the sales behind it
     ['robe_t12|epic#asked', { price: 0, basis: '', last: 0, low: 0 }], // asked: the market has nothing
   ]);
   const g = { data: { itemPrices: prices } };
   const A = (id) => HUB.guardRules(g, id).action;
   assert.strictEqual(A('boots_t10|epic#cheap'), 'salvage', 'a real sale of 22k: salvaged'); assert.strictEqual(A('axe_t12|rare#dear'), 'list');
-  assert.strictEqual(HUB.guardRules(g, 'axe_t12|rare#dear').price, 12000000, 'the cheapest listing (within 2x the last sale)');
+  assert.strictEqual(HUB.guardRules(g, 'axe_t12|rare#dear').price, 9900000, 'what it really sells for (the cheaper listing is not undercut upward)');
+  assert.strictEqual(A('cape_t12|epic#thin'), 'wait', 'one sale is no market: kept, not listed at 18.6M (1.8.3) and not salvaged');
+  assert.strictEqual(A('helm_t12|rare#old'), 'wait', 'no sales history yet: asked again, not listed');
   assert.strictEqual(A('bell_t10|rare#mid'), 'list', '400k real sale is over the 100k default');
   assert.strictEqual(A('bow_t12|epic#troll'), 'salvage', 'an ask alone is no proof'); assert.strictEqual(A('belt_t10|rare#askonly'), 'salvage'); assert.strictEqual(A('amulet_t10|rare#undercut'), 'salvage');
   assert.strictEqual(A('robe_t12|epic#asked'), 'salvage', 'asked, nothing on the market');
@@ -233,9 +239,9 @@ t('guard modes: observe does nothing, lock locks the invested pieces only, the p
 t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / materials / unpriced Epic untouched, no walking', async () => {
   const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty, games: HUB.games, openGames: HUB.openGames, sendInput: HUB.sendInput, gameCommand: HUB.gameCommand, runCommand: HUB.runCommand, sleep: HUB.sleep, isPremium: HUB.isPremium, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty, mapOf: HUB.mapOf, inRaid: HUB.inRaid, isTidebound: HUB.isTidebound };
   HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : 'normal'); HUB.isTidebound = () => false;
-  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.farmDirty = () => {}; HUB.mapOf = () => 'valebrook'; HUB.inRaid = () => false;
+  HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.farmDirty = () => {}; HUB.mapOf = () => 'valebrook'; HUB.inRaid = () => false; keep.priceGear = HUB.priceGear; HUB.priceGear = async () => 0;
   const inv = new Map([['drop_fang', 120], ['drop_hide', 30], ['sword_t3#a', 1], ['bow_t2#b', 1], ['axe_t12|epic#dear', 1], ['robe_t12|epic#new', 1], ['ring_t8&3#s', 1], ['iron_ore', 400], ['potion', 50], ['helm_t2#bound', 1], ['shield_t10_tide#tb', 1], ['staff_t4^ins_x#in', 1]]);
-  const prices = new Map([['axe_t12|epic#dear', { price: 5000000, basis: 'last', last: 5000000, low: 6000000 }]]);
+  const prices = new Map([['axe_t12|epic#dear', { price: 5000000, basis: 'last', last: 5000000, low: 6000000, q: { fair: 5000000, ask: 5000000, src: 'sales', sellable: true, sold14: 4, sold7: 2, lowest: 6000000 }, at: Date.now() }]]);
   const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new Set(['ring_t8&3#s']), bound: new Set(['helm_t2#bound']) }, data: { stats: { weightPct: 80, dead: false }, itemPrices: prices, log: () => {} } };
   HUB.games = new Map([[1, g]]); HUB.openGames = () => [[1, g]]; HUB.isPremium = () => true; HUB.isTidebound = (x) => /_tide#/.test(x);
   const sold = []; const salv = []; const listed = []; const walked = [];
@@ -253,7 +259,7 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   assert.deepStrictEqual(salv.sort(), ['bow_t2#b', 'sword_t3#a'], 'Tidebound / Inscription never salvaged');
   assert.deepStrictEqual(listed, [], 'never listed by the timer');
   await HUB.bagRun(1, 'telegram');
-  assert.deepStrictEqual(listed, [['axe_t12|epic#dear', 6000000]]);
+  assert.deepStrictEqual(listed, [['axe_t12|epic#dear', 5000000]], 'at what it sells for, not the 6M ask');
   assert.ok(inv.has('shield_t10_tide#tb') && inv.has('staff_t4^ins_x#in'));
   sold.length = 2;
   assert.ok(inv.has('robe_t12|epic#new') && inv.has('ring_t8&3#s') && inv.has('iron_ore') && inv.has('potion') && inv.has('helm_t2#bound'), 'unpriced Epic, locked, materials, potions, bound stay');
@@ -547,11 +553,45 @@ t('16 Dec log: party task needs 150 (not 40), a refused claim is not resent ever
     assert.deepStrictEqual(claims, ['2026-12-16#g:logging'], 'the party task at 40/150 is not claimed; the done one once in three ticks');
   } finally { Object.assign(HUB, keep); }
 });
-t('16 Dec log: one odd sale is not the price (listed at the cheapest listing, never 70% of a 40M sale)', () => {
+t('16 Dec live market: realistic asks from real sales, troll sales / listings cut, thin markets not listed', () => {
+  const { marketQuote } = require('../src/game-adapter');
+  const now = 1797408363536; const D = 864e5;
+  // boots_t10 Epic/Rare as the market showed it 16 Dec: 17 sales from 20,375 to 300,000,000, listed only at 38M-300M (1.8.3 asked 40M)
+  const units = [195000, 195000, 300000000, 109688, 195000, 70000, 195000, 70000, 160000000, 52500, 300000000, 24375999, 24375, 24375, 20375, 90000000, 70000000];
+  const boots = marketQuote({ sales: units.map((u, i) => ({ t: now - (13 - i * 0.75) * D, unit: u })), listed: [38e6, 40e6, 40e6, 40e6, 40e6, 40e6, 3e8] }, now);
+  assert.ok(boots.ask < 1000000 && boots.ask > 20000, `boots ask ${boots.ask}: never the 38M-300M troll prices`);
+  assert.strictEqual(boots.sellable, false, 'and 10 of 17 sales 3x away from the median: no price there, not listed at all');
+  assert.strictEqual(boots.lowest, 0, 'listings 3x over the real price are ignored');
+  // a necklace that sells at 150k while one is listed at 217k and the rest at 2.17M
+  const neck = marketQuote({ sales: [1, 2, 3, 4, 5].map((i) => ({ t: now - i * D, unit: 150000 })), listed: [217537, 2170000, 2170000] }, now);
+  assert.deepStrictEqual([neck.fair, neck.ask, neck.sellable], [150000, 150000, true]);
+  // sells at 400k, one listed at 380k: 1% under it so it sells first
+  const under = marketQuote({ sales: [1, 2, 3].map((i) => ({ t: now - i * D, unit: 400000 })), listed: [380000] }, now);
+  assert.strictEqual(under.ask, 376200);
+  // leather_t12 Magic: "sold" at 100M x3 while listed at 471,912 -> the sales were not the market: not listed
+  const leather = marketQuote({ sales: [35e6, 1e8, 1e8, 1e8, 2270000, 1970000].map((u, i) => ({ t: now - (i + 1) * D, unit: u })), listed: [471912, 28e6] }, now);
+  assert.strictEqual(leather.sellable, false, leather.why);
+  // ring_t10 Rare live: 40 sales in 7 days at 200k, one listed at 100k - a busy market takes that one first, then ours: 1% under it
+  const ring = marketQuote({ sales: Array.from({ length: 40 }, (_, i) => ({ t: now - (i % 6 + 0.5) * D, unit: 200000 })), listed: [100000, 9e5] }, now);
+  assert.deepStrictEqual([ring.sellable, ring.ask], [true, 99000]);
+  // a herd charm nobody ever bought (1.8.3 listed it at 18.6M) / one lone sale / nothing for 7 days
+  assert.strictEqual(marketQuote({ sales: [], listed: [] }, now).sellable, false);
+  assert.strictEqual(marketQuote({ sales: [{ t: now - D, unit: 18600000 }], listed: [] }, now).sellable, false);
+  assert.strictEqual(marketQuote({ sales: [{ t: now - 9 * D, unit: 500000 }, { t: now - 10 * D, unit: 500000 }], listed: [] }, now).sellable, false);
+  // the board's 7-day series alone (before the guide answers): one 90M day does not move a 20k-195k market
+  const ser = marketQuote({ series: [{ t: now - D, avg: 24375, min: 24375, max: 24375, vol: 1 }, { t: now - 2 * D, avg: 90000000, min: 90000000, max: 90000000, vol: 1 }, { t: now - 3 * D, avg: 60000, min: 20000, max: 100000, vol: 3 }], listed: [38e6] }, now);
+  assert.ok(ser.fair < 200000 && ser.ask === ser.fair, `series fair ${ser.fair}: one 90M day out of five is cut`);
+  // the real board answer of 16 Dec (6 sales in 7 days: 24M, 24k, 24k, 20k, 90M, 70M) is never a 37M listing
+  const board = marketQuote({ series: [24375999, 24375, 24375, 20375, 90000000, 70000000].map((u, i) => ({ t: now - (6 - i) * D, avg: u, min: u, max: u, vol: 1 })), listed: [38e6, 40e6] }, now);
+  assert.strictEqual(board.sellable, false);
+  const g2 = { data: { itemPrices: new Map([['boots_t10|epic#b', { price: 70000000, basis: 'last', last: 70000000, low: 38000000, q: { ...board, sellable: true } }]]) } };
+  const keepG = { baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, isTidebound: HUB.isTidebound, store: HUB.store };
+  Object.assign(HUB, { baseOf: (x) => String(x).split(/[|#]/)[0], rarityOf: () => 'epic', isTidebound: () => false, store: { data: { settings: {} } } });
+  try { assert.notStrictEqual(HUB.guardRules(g2, 'boots_t10|epic#b').action, 'list', 'a board-only quote never lists (the sales guide must answer)'); } finally { Object.assign(HUB, keepG); }
+  // no quote: never a single high sale
   assert.strictEqual(HUB.listPrice({ last: 40000000, low: 2000000 }), 2000000);
-  assert.strictEqual(HUB.fairPrice({ last: 40000000, low: 2000000 }), 2000000);
-  assert.strictEqual(HUB.listPrice({ last: 45000, low: 900000 }), 90000, 'a listing far over the last sale: at most 2x the sale');
-  assert.strictEqual(HUB.listPrice({ last: 300000, low: 0 }), 300000);
+  assert.strictEqual(HUB.listPrice({ last: 45000, low: 900000 }), 45000);
+  assert.strictEqual(HUB.listPrice({ last: 40000000, low: 2000000, q: { ask: 150000, fair: 150000 } }), 150000);
 });
 t('16 Dec log: AUTO Gathering counts as activity (no AUTO off/on, no page reload)', async () => {
   const keep = { liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, isFieldMap: HUB.isFieldMap, mapOf: HUB.mapOf, driverOf: HUB.driverOf };

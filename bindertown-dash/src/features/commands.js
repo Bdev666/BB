@@ -32,7 +32,10 @@ HUB.requestPrice = function requestPrice(id, itemId, force = false) {
   // remember what was asked: the board may answer with its own id for the kind + grade (not the bag piece's id)
   const g = HUB.rt(id); g.priceAsks = (g.priceAsks || []).filter((a) => Date.now() - a.at < 8000); g.priceAsks.push({ id: itemId, at: Date.now() });
   // the market board's item view (kind + grade): what the game's market window asks for
-  return HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketItem', itemId, loff: 0 });
+  const ok = HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketItem', itemId, loff: 0 });
+  // and the sell window's own guide for this exact piece: each sale of 30 days + every listed price (what the game's "ราคาประเมิน" uses)
+  if (String(itemId).includes('#')) setTimeout(() => { try { HUB.sendInput(id, { type: 'marketGuide', itemId }); } catch { /* the board answer is enough */ } }, 250);
+  return ok;
 };
 
 HUB.gameCommand = async function gameCommand(id, cmd, arg) {
