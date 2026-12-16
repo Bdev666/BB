@@ -908,6 +908,7 @@ require('./features/guard');
 require('./features/bag');
 require('./features/health');
 require('./features/advisor');
+require('./features/price-check');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1456,6 +1457,10 @@ function registerIpc() {
     return { ok: false, error: 'ตลาดไม่ตอบ' };
   };
   handle('mw-check', (...a) => HUB.mwCheck(...a));
+  handle('price-bag', () => HUB.priceBag());
+  handle('price-check', (itemId, acc) => HUB.priceCheck(itemId, { acc }));
+  handle('price-mark', (text) => HUB.priceMark(text));
+  handle('price-find-mark', (text) => HUB.findMark(text));
   handle('lab-combos', () => HUB.labCall('window.__bdLab.combos()'));
   handle('lab-full', (p) => HUB.labCall(`window.__bdLab.full(${JSON.stringify(withAdj(p))})`));
   // what a kill is worth beyond its Silver: the monster part the NPC buys (wiki chance x quantity x price) and the valuables it can drop at the

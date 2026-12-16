@@ -95,6 +95,7 @@ const HELP = [
   '/respawn all — เกิดใหม่บัญชีที่ตาย',
   '/salvage all — ย่อยของไร้ค่า (ดูก่อน แล้วยืนยัน)',
   '/recall 1 — ถอนของทุกชิ้นที่วางขายในตลาดกลับเข้ากระเป๋า (ดูก่อน แล้วยืนยัน, Premium)',
+  '/price [ชื่อ|เลข] — เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง + ราคาตั้งของชิ้นแบบเดียวกัน (หรือพิมพ์ "เช็คราคา breakthrough")',
   '/buy 1 — ซื้อยาร้าน NPC (ไม่ใส่เลข = ดูรายการ)',
   '/bounty on|off all — ค่าหัวรายวัน',
   '/spam 1 on 1,2,3 300 — กดสกิลเอง',
@@ -122,7 +123,7 @@ const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc
   ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
   ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['bounty', 'ค่าหัว /bounty on all'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
-  ['refine', 'ตีบวก /refine 1'], ['say', 'แชทในเกม /say 1 ข้อความ'], ['guard', 'ของในกระเป๋าจะไปไหน'], ['watch', 'ราคาตลาดที่ติดตาม'], ['listings', 'ของที่ลงขาย'], ['report', 'รายได้ย้อนหลัง /report 7'],
+  ['refine', 'ตีบวก /refine 1'], ['say', 'แชทในเกม /say 1 ข้อความ'], ['guard', 'ของในกระเป๋าจะไปไหน'], ['watch', 'ราคาตลาดที่ติดตาม'], ['price', 'เช็คราคาละเอียดทีละชิ้น'], ['listings', 'ของที่ลงขาย'], ['report', 'รายได้ย้อนหลัง /report 7'],
   ['advice', 'คำแนะนำ'], ['set', 'สวิตช์/ตัวเลขระบบอัตโนมัติ'], ['notify', 'เลือกแจ้งเตือน'], ['mute', 'งดแจ้งเตือน /mute 2h'], ['premium', 'Premium รายบัญชี'], ['windows', 'ซ่อน/แสดงหน้าเกม'],
   ['restart', 'เปิดโปรแกรมใหม่'], ['open', 'เปิดบัญชี /open 1'], ['close', 'ปิดบัญชี /close 1'], ['update', 'อัปเดตโปรแกรม'], ['help', 'คำสั่งทั้งหมด']].map(([command, description]) => ({ command, description }));
 // ---------- plain Thai messages, no "/" needed: "ย่อยของทุกจอ", "ตั้งตีมอนจอ 2", "ภาพจอ 1", "หยุดทั้งหมด" ----------
@@ -158,6 +159,7 @@ function naturalToCommands(text) {
   const t = text.trim(); const acc = accountsIn(t); const off = /((?<!เ)ปิด|หยุด|เลิก|off|ไม่ต้อง)/i.test(t);
   const each = (cmd, def = '1') => pickAccounts(acc || def).map((id) => `${cmd} ${pickNo(id)}`);
   if (/^(ช่วย|help|เมนู|menu|คำสั่ง|สั่งอะไรได้|ทำอะไรได้|start|เริ่มต้น|สวัสดี|hi|hello)/i.test(t)) return { help: true };
+  if (/^(เช็ค|เช็ก|ตรวจ)ราคา/.test(t)) return [`/price ${t.replace(/^(เช็ค|เช็ก|ตรวจ)ราคา\s*/, '')}`.trim()];
   if (/ย่อย/.test(t)) return [`/salvage ${acc || 'all'}`];
   if (/รีสตาร์ท|restart|เปิดโปรแกรมใหม่/i.test(t)) return ['/restart'];
   if (/บอส/.test(t)) return ['/bosses'];
@@ -465,6 +467,27 @@ async function remoteCommand(text) {
       if (!out.length) return 'ไม่มีบัญชีที่เลือก';
       if (!go) return `${out.join('\n')}\n${total ? `ย่อยเฉพาะของ Normal/Magic Tier ต่ำที่ไม่มีราคาตลาด (ของล็อก/มีราคาไม่โดน) · พิมพ์ "ยืนยัน" เพื่อย่อย (หรือ /salvage ${target || 'all'} yes)` : 'ไม่มีของที่ควรย่อย'}`;
       return out.join('\n');
+    }
+    case '/price': {
+      // the price checker: one piece read part by part (Inscription / Set / affixes) and priced from the market's own data
+      const bag = HUB.priceBag();
+      const pick = (x) => `${x.label}${x.marks ? ` [${x.marks}]` : ''}${x.locked ? ' 🔒' : ''} · ${x.accName}`;
+      const n = /^\d+$/.test(arg) ? Number(arg) : 0;
+      let hit = null;
+      if (n && HUB.tgPriceList && HUB.tgPriceList[n - 1]) hit = HUB.tgPriceList[n - 1];
+      else {
+        const q = arg.toLowerCase();
+        const found = q ? bag.filter((x) => `${x.label} ${x.marks} ${x.itemId}`.toLowerCase().includes(q)) : bag.filter((x) => x.marks);
+        if (found.length === 1) hit = found[0];
+        else if (!found.length && q && HUB.findMark(q)) { const r = await HUB.priceMark(q); return `🔍 ${r.text.join('\n')}${r.ok ? '' : `\n✖ ${r.error}`}`; }
+        else {
+          const list = (found.length ? found : bag).slice(0, 15); HUB.tgPriceList = list;
+          if (!list.length) return 'ไม่มีอุปกรณ์ในกระเป๋าของบัญชีที่ออนไลน์';
+          return `🔍 ${q ? `เจอ ${found.length} ชิ้น` : 'อุปกรณ์ที่มี Inscription / Set / งานที่ลงไป'}\n${list.map((x, i) => `${i + 1}) ${pick(x)}`).join('\n')}\nเช็ค: /price <เลข> หรือ "เช็คราคา ชื่อ" (เช่น เช็คราคา breakthrough)`;
+        }
+      }
+      const r = await HUB.priceCheck(hit.itemId, { acc: hit.acc });
+      return `🔍 ${hit.accName}${hit.locked ? ' · 🔒 ล็อกอยู่' : ''}\n${(r.text || []).join('\n')}${r.ok ? '' : `\n✖ ${r.error}`}`;
     }
     case '/recall': {
       // 16 Dec: 1.8.3 listed pieces the player wanted kept; take every listing of the account down (back into the bag)

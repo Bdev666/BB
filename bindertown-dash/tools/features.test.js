@@ -553,6 +553,31 @@ t('16 Dec log: party task needs 150 (not 40), a refused claim is not resent ever
     assert.deepStrictEqual(claims, ['2026-12-16#g:logging'], 'the party task at 40/150 is not claimed; the done one once in three ticks');
   } finally { Object.assign(HUB, keep); }
 });
+t('price checker: every part of a real market id read (Inscription, Set, Star, refine, affix rows by the game\'s names)', () => {
+  require('../src/features/price-check');
+  const d = HUB.describeItem('boots_t12$!set_tinker^ins_breakthrough+15|perfectdodge:7:6#dcb4b09e-2704-4d75-8920-2ed66f148582');
+  assert.deepStrictEqual([d.base, d.insName, d.setName, d.star, d.refine, d.invested, d.rows[0].name, d.rows[0].tier], ['boots_t12', 'Breakthrough', 'Tinker', true, 15, true, 'Lucky Step', 7]);
+  const m = HUB.describeItem('moth_mask_r11$^ins_breakthrough+15|aspd:8:19,cdr:8:9,critdmg:8:55,luk:8:17#820f8d1e');
+  assert.deepStrictEqual([m.grade, m.rows.length, m.insName, m.setName], ['epic', 4, 'Breakthrough', '']);
+  const p = HUB.describeItem('necklace_t10|crit:7:6#aaaa');
+  assert.deepStrictEqual([p.ins, p.set, p.invested, p.refine, p.kind], ['', '', false, 0, 'necklace_t10|magic']);
+  assert.ok(HUB.describeText(d).some((l) => /Breakthrough/.test(l)) && HUB.describeText(d).some((l) => /Tinker/.test(l)));
+});
+t('price checker: an untagged market answer of another query is not taken (16 Dec: "Last Word" missed its 100 cheapest)', async () => {
+  require('../src/features/price-check');
+  const keep = { games: HUB.games, sendInput: HUB.sendInput, sleep: HUB.sleep, MARKET_FILTER: HUB.MARKET_FILTER };
+  const ad = { marketAnswers: [] }; const g = { inGame: true, demo: false, status: 'online', adapter: ad, data: { itemPrices: new Map() } };
+  const lw = (n, from) => Array.from({ length: n }, (_, i) => ({ itemId: `ring_t10^ins_last_word|atk:8:31#u${from + i}`, price: from + i, qty: 1 }));
+  let asked = 0;
+  Object.assign(HUB, { games: new Map([[1, g]]), MARKET_FILTER: {}, sleep: async () => {},
+    sendInput: async (id, m) => { asked++; const at = Date.now() + 1;
+      if (asked === 1) ad.marketAnswers.push({ off: 0, total: 9279, at, listings: [...lw(2, 900000), ...Array.from({ length: 98 }, (_, i) => ({ itemId: `belt_t10#x${i}`, price: 5, qty: 1 }))] }); // someone else's page first
+      ad.marketAnswers.push({ off: m.off, total: 150, at: at + 1, listings: m.off === 0 ? lw(100, 5555) : lw(50, 900000) }); return true; } });
+  try {
+    const r = await HUB.priceMark('last word');
+    assert.strictEqual(r.all.n, 150); assert.strictEqual(r.all.low, 5555, 'the real cheapest page is read');
+  } finally { Object.assign(HUB, keep); }
+});
 t('16 Dec live market: realistic asks from real sales, troll sales / listings cut, thin markets not listed', () => {
   const { marketQuote } = require('../src/game-adapter');
   const now = 1797408363536; const D = 864e5;

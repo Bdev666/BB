@@ -108,6 +108,49 @@ async function openMarketWatch() {
   mwTimer = setInterval(() => { if ($('#modal').hidden || !document.querySelector('.mw-table, .mw-found')) { clearInterval(mwTimer); return; } load(); }, 3000);
 }
 
+// the price checker: every account's gear (locked too: looking touches nothing), one piece read part by part and priced
+async function openPriceCheck() {
+  const q = el('input', { type: 'text', placeholder: 'กรอง: ชื่อ, Inscription, Set เช่น breakthrough, tinker, boots', style: 'width:420px;max-width:60vw' });
+  const onlyMarked = el('input', { type: 'checkbox', checked: true });
+  const list = el('div', { class: 'pc-list' }); const out = el('div', { class: 'pc-out' });
+  let bag = [];
+  const draw = () => {
+    const f = q.value.trim().toLowerCase();
+    const rows = bag.filter((x) => (!onlyMarked.checked || x.marks || f) && (!f || `${x.label} ${x.marks} ${x.itemId}`.toLowerCase().includes(f))).slice(0, 80);
+    markBtn(f);
+    list.replaceChildren(rows.length ? el('div', { class: 'lab-row' }, ...rows.map((x) => el('button', { class: 'tiny', title: x.itemId, onclick: () => check(x) },
+      `${x.label}${x.marks ? ` [${x.marks}]` : ''}${x.locked ? ' 🔒' : ''} · ${x.accName}`))) : el('p', { class: 'hint' }, bag.length ? 'ไม่มีชิ้นที่ตรง' : 'ไม่มีอุปกรณ์ในกระเป๋า (หรือยังไม่มีบัญชีเข้าเกม)'));
+  };
+  const check = async (x) => {
+    out.replaceChildren(el('p', { class: 'hint' }, `กำลังเช็ค ${x.label}… (ถามตลาด: ราคาขายจริง + ค้นประกาศที่มี Inscription / Set เดียวกัน ราว 5-15 วินาที)`));
+    const r = await dash.invoke('price-check', x.itemId, x.acc);
+    out.replaceChildren(el('div', { class: 'pc-report' }, el('div', { class: 'hint' }, x.itemId),
+      ...((r && r.text) || []).map((line) => (line ? el('div', {}, line) : el('br'))),
+      r && !r.ok ? el('p', {}, '✖ ' + (r.error || 'เช็คไม่ได้')) : null,
+      ...(r && r.ins && r.ins.sample && r.ins.sample.length ? [el('div', { class: 'hint' }, 'ประกาศที่มี Inscription เดียวกัน (ถูก → แพง):'), ...r.ins.sample.map((s) => el('div', { class: 'hint' }, `· ${s.label} — ${num(s.unit)} G`))] : []),
+      ...(r && r.set && r.set.sample && r.set.sample.length ? [el('div', { class: 'hint' }, 'ประกาศที่มี Set เดียวกัน (ถูก → แพง):'), ...r.set.sample.map((s) => el('div', { class: 'hint' }, `· ${s.label} — ${num(s.unit)} G`))] : [])));
+  };
+  // a name of an Inscription / Region Set: its asks on the market, no piece needed
+  const markRow = el('div', { class: 'lab-row' }); let markT = null;
+  const markBtn = (f) => { clearTimeout(markT); markT = setTimeout(async () => {
+    const m = f.length >= 3 ? await dash.invoke('price-find-mark', f) : null;
+    markRow.replaceChildren(m ? el('button', { class: 'tiny', onclick: async () => {
+      out.replaceChildren(el('p', { class: 'hint' }, `กำลังค้นตลาด ${m.name}…`));
+      const r = await dash.invoke('price-mark', m.name);
+      out.replaceChildren(el('div', { class: 'pc-report' }, ...((r && r.text) || []).map((line) => el('div', {}, line)), r && !r.ok ? el('p', {}, '✖ ' + (r.error || 'ค้นไม่ได้')) : null));
+    } }, `🔎 ค้นตลาด: ${m.kind === 'ins' ? 'Inscription' : 'Set'} ${m.name}`) : '');
+  }, 250); };
+  q.addEventListener('input', draw); onlyMarked.addEventListener('change', draw);
+  openModal('🔍 เช็คราคาละเอียด', [
+    el('div', { class: 'lab-row' }, q, el('label', { class: 'hint' }, onlyMarked, ' เฉพาะชิ้นที่มี Inscription / Set / งานที่ลงไป')), markRow,
+    list, out,
+    el('p', { class: 'hint' }, 'ราคาขายจริงของเกมเก็บแยกแค่ "ชนิด + เกรด" · ราคาของ Inscription / Set มาจากราคาที่คนตั้งขายชิ้นที่มีแบบเดียวกัน (ยังไม่ใช่ราคาที่ขายออก) · เช็คราคาไม่แตะของในกระเป๋า'),
+  ]);
+  $('#modal').classList.add('wide');
+  try { bag = await dash.invoke('price-bag'); } catch { bag = []; }
+  draw();
+}
+
 // every second while you use the Dashboard; every 3 s while you play in a game window; not at all in the sleep view
 // (each refresh is work for the app while the games run)
 let lastDetailAt = 0;

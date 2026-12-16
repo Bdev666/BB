@@ -544,7 +544,13 @@ class BinderTownAdapter {
         });
         break;
       }
+      case 'marketBoard':
+        this.lastBoard = { ...e, at }; // the price board page (kinds + their numbers) for the price checker
+        break;
       case 'market':
+        this.lastMarket = { ...e, at }; // the raw board page (every listing's full item id) for the price checker
+        // answers are not tagged with the ask: the last few are kept, the price checker picks the one that matches what it asked
+        (this.marketAnswers = this.marketAnswers || []).push(this.lastMarket); if (this.marketAnswers.length > 12) this.marketAnswers.shift();
         // the market board answer to marketQuery: "mine" = this character's own listings
         // "mine" holds listing ids (or rows); the rows themselves are in "listings"
         if (Array.isArray(e.mine)) {

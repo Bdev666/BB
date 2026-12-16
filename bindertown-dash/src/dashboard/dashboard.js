@@ -959,6 +959,7 @@ try { setChatMin(localStorage.getItem('chatMin') === '1'); } catch { /* storage 
 
 $('#lab-btn').addEventListener('click', () => openLab());
 $('#mkt-btn').addEventListener('click', () => openMarketWatch());
+$('#price-btn').addEventListener('click', () => openPriceCheck());
 
 // ---------- real-time market watch ----------
 // the bag can take the whole right column (other panels step aside) and come back
