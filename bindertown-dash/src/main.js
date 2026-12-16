@@ -523,7 +523,7 @@ function handleEvents(id, events) {
     switch (ev.type) {
       case 'hit':
       case 'kill':
-        g.lastHitAt = Date.now(); if (ev.type === 'kill') g.lastKillAt = Date.now();
+        g.lastHitAt = Date.now(); if (ev.type === 'kill') { g.lastKillAt = Date.now(); (g.killTimes || (g.killTimes = [])).push(g.lastKillAt); if (g.killTimes.length > 3000) g.killTimes.splice(0, 1000); } // killTimes: the keeper
         // a real-DPS measurement is running: keep this character's own hits
         if (ev.type === 'refineResult') HUB.refineResult(g, ev);
         if (ev.type === 'hit') { HUB.fightHit(g, ev); HUB.selftest.combatHit(id, ev); HUB.abHit(g, ev); }
@@ -908,6 +908,8 @@ require('./features/health');
 require('./features/advisor');
 require('./features/price-check');
 require('./features/market-bot');
+require('./features/auditor');
+require('./features/keeper');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1661,6 +1663,8 @@ app.whenReady().then(() => {
     ['boss clocks', HUB.bossTick, 15000],
     ['market listings', HUB.marketTick, 15000],
     ['market bot: one ask per kind + grade for all bags, list what really sells', () => HUB.marketBotTick(), 2 * 60000, 90000],
+    ['character keeper: learned farm rate, steps in when it goes wrong', () => HUB.keeperTick(), 60000, 120000],
+    ['program reviewer: what BinderDash did, checked', HUB.auditReviewTick, 10 * 60000, 5 * 60000],
     ['respawn in place', HUB.autoRespawnTick, 15000],
     ['farm: ledger, stuck AUTO, town / death notes', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],

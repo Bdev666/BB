@@ -110,6 +110,8 @@ const HELP = [
   '/guard — ของในกระเป๋าจะไปไหน (ล็อก/ลงตลาด/แยกชิ้น)',
   '/watch — ราคาตลาดที่ติดตาม (/watch find ชื่อ)',
   '/listings all — ของที่ลงขายอยู่',
+  '/review — ผู้ตรวจโปรแกรม: วันนี้โปรแกรมทำอะไรกับของ กันคำสั่งผิดกฎอะไรไว้',
+  '/keeper — ผู้คุมตัวละคร: แต่ละตัวฟาร์มปกติไหม เรียนรู้อะไร แก้อะไรไป',
   '/report 7 — รายได้เฉลี่ยย้อนหลัง',
   '/advice — คำแนะนำ',
   '',
@@ -121,7 +123,7 @@ const HELP = [
 ].join('\n');
 // the "/" menu in Telegram
 const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc', 'ละเอียดบัญชี เช่น /acc 1'], ['money', 'รายได้'], ['alerts', 'ปัญหาที่ค้างอยู่'], ['shot', 'ภาพหน้าจอเกม เช่น /shot 1'],
-  ['bag', 'กระเป๋า'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
+  ['bag', 'กระเป๋า'], ['keeper', 'ผู้คุมตัวละคร'], ['review', 'ผู้ตรวจโปรแกรม'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
   ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
   ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['bounty', 'ค่าหัว /bounty on all'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
@@ -180,6 +182,8 @@ function naturalToCommands(text) {
   if (/เปิดเกม|เปิดไอดี|เข้าเกม/.test(t)) return [`/open ${acc || 'all'}`];
   if (/แมพ|map/i.test(t)) return each('/maps');
   if (/ปลดล็อก|ปลดล็อค|เลิกล็อก|unlock/i.test(t)) return ['/unlock'];
+  if (/ตรวจโปรแกรม|รีวิว|review|ผู้ตรวจ/i.test(t)) return ['/review'];
+  if (/คุมตัวละคร|ผู้คุม|keeper|ตัวละครปกติ/i.test(t)) return ['/keeper'];
   if (/ถอน(ของ)?(จาก)?ตลาด|เอาของ(ใน)?ตลาดคืน|ยกเลิก(การ)?(วาง)?ขาย/.test(t)) return [`/recall ${acc || 'all'}`];
   if (/ขายขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
   if (/จัดกระเป๋า|เคลียร์กระเป๋า|ล้างกระเป๋า|ขายของ|แยกชิ้น/.test(t) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc || 'all'}`];
@@ -394,6 +398,8 @@ async function remoteCommand(text) {
       const rows = HUB.farmSummary(id, g.data.stats.level || 0).filter((x) => !HUB.WORLD_ARENAS.has(x.map)).sort((x, y) => (y.netHr || 0) - (x.netHr || 0)).slice(0, 8);
             return rows.length ? `🗺 ${g.data.stats.name || HUB.account(id).name} (อยู่ที่ ${HUB.mapName(HUB.mapOf(g))})\n${rows.map((x, i) => `${i + 1}) ${x.name || HUB.mapName(x.map)} ~${shortNum(x.netHr)}/ชม.${x.deathsHr != null ? ` · ตาย ${Math.round(x.deathsHr)}/ชม.` : ''}${x.map === HUB.mapOf(g) ? ' ◀' : ''}`).join('\n')}\n(ย้ายแมพเองในเกม: โปรแกรมไม่พาเดินไปไหนแล้ว)` : 'ยังไม่มีข้อมูลแมพที่เคยฟาร์ม';
     }
+    case '/review': return HUB.auditText ? HUB.auditText() : 'ยังไม่พร้อม';
+    case '/keeper': return HUB.keeperText ? HUB.keeperText() : 'ยังไม่พร้อม';
     case '/unlock':
       // 17 Dec, the player: never touch what is locked
       return '🔒 โปรแกรมไม่ปลดล็อกของเด็ดขาด (ทั้งเองและตามคำสั่ง) · อยากปลดชิ้นไหน ปลดในเกมเอง: กระเป๋า › กดที่ชิ้นนั้น › ปลดล็อก';

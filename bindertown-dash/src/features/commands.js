@@ -20,6 +20,7 @@ HUB.sendInput = function sendInput(id, obj) {
   const g = HUB.rt(id);
   if (obj && WARP_TYPES.has(obj.type)) HUB.markWarp(g);
   if (!g.win || g.win.isDestroyed()) return Promise.resolve(false);
+  if (HUB.auditGate && !HUB.auditGate(id, obj)) return Promise.resolve(false); // the program reviewer (auditor.js): the player's rules, last
   const b64 = HUB.encodeInput(obj).toString('base64');
   return g.win.webContents.executeJavaScript(`window.__bdSend ? window.__bdSend(${JSON.stringify(b64)}) : false`, true).catch(() => false);
 };
@@ -82,6 +83,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
     case 'sell': {
       const qty = Math.max(1, Math.floor(Number(arg.qty) || 0));
       if (!/^[\w~#.:+^|$&!%@*-]+$/.test(arg.itemId || '')) return { ok: false, error: 'ไอเทมไม่ถูกต้อง' };
+      if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId: arg.itemId, qty })) return { ok: false, error: 'ผู้ตรวจโปรแกรมไม่ให้ขายชิ้นนี้' };
       ok = await js(`(window.__game && window.__game.sell) ? (window.__game.sell(${JSON.stringify(arg.itemId)}, ${qty}), true) : false`);
       break;
     }
@@ -92,6 +94,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       for (const it of list) {
         const itemId = String(it.itemId || ''); const qty = Math.max(1, Math.floor(Number(it.qty) || 1));
         if (!/^[\w~#.:+^|$&!%@*-]+$/.test(itemId) || (g.adapter.locks && g.adapter.locks.has(itemId))) continue;
+        if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId, qty })) continue;
         // eslint-disable-next-line no-await-in-loop
         await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`); n++;
         // eslint-disable-next-line no-await-in-loop
@@ -107,6 +110,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       const drops = inv.filter(([itemId, qty]) => /^drop_/.test(itemId) && qty > 0);
       if (!drops.length) return { ok: false, error: 'ไม่มีของดรอปในกระเป๋า' };
       for (const [itemId, qty] of drops) {
+        if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId, qty })) continue;
         // eslint-disable-next-line no-await-in-loop
         await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`);
       }

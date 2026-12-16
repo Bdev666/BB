@@ -36,6 +36,9 @@ HUB.sysHealth = function sysHealth(id, g) {
   if (HUB.bagLedger) { const L = HUB.bagLedger(id); const v = HUB.ledgerValue(L); if (L.junkN || L.salvN || L.listedN || L.soldGold) add('ผลตอบแทนวันนี้', 'ok', `${Math.round(v.gold).toLocaleString('en-US')} G${v.ess ? ` + Essence ~${v.ess.toLocaleString('en-US')} G` : ''} · ขยะ ${L.junkN} · แยกชิ้น ${L.salvN} · ลงตลาด ${L.listedN} · รับเงินขาย ${L.soldGold.toLocaleString('en-US')} G`); }
   { const lt = g.myListings; if (lt && lt.list.length) add('ตลาด', lt.pending ? 'warn' : 'ok', `วางขาย ${lt.list.length} ชิ้น${lt.pending ? ` · เงินรอรับ ${lt.pending.toLocaleString('en-US')} G (รับให้ทุก 10 นาที, Premium)` : ''}${HUB.staleListings && HUB.staleListings(id, g).length ? ` · โดนตัดราคา ${HUB.staleListings(id, g).length}` : ''}`); }
   if (jk && !jk.ok) add('ขายขยะมอน', 'warn', `${jk.why} (${ago(jk.at)})`);
+  // the character keeper (keeper.js) and the program reviewer (auditor.js)
+  if (g.keeper) add('ผู้คุมตัวละคร', { ok: 'ok', learn: 'idle', watch: 'warn', fix: 'warn', wait: 'idle' }[g.keeper.state] || 'idle', g.keeper.note || '');
+  if (HUB.auditToday) { const a = HUB.auditToday(); const mine = a.blocked.filter((b) => b.acc === id).length + a.findings.filter((x) => x.acc === id).length; add('ผู้ตรวจโปรแกรม', mine ? 'warn' : 'ok', mine ? `วันนี้กันคำสั่ง/พบเรื่องผิดปกติ ${mine} เรื่อง (Telegram /review)` : 'ไม่พบคำสั่งผิดกฎหรือเรื่องผิดปกติวันนี้'); }
   // who drives the character now
   const d = HUB.driverOf(g); if (d) add('ระบบที่คุมตัวละคร', 'ok', HUB.DRIVE_TH[d] || d);
   return rows;

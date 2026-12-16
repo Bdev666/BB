@@ -166,7 +166,7 @@ async function stuckCheck(id, g) {
     if (s.autoResume === false || !away) { g.autoSeenOffAt = now; return; }
     HUB.log.info(`acc ${id}: AUTO was off on ${map} with nobody at the game window -> AUTO on`);
     g.data.log('other', '▶ AUTO ปิดอยู่และไม่มีคนอยู่หน้าเกม · เปิด AUTO ให้');
-    await HUB.gameCommand(id, 'auto', {}); g.kickAt = now; HUB.selftest.count(id, 'autoResume');
+    await HUB.gameCommand(id, 'auto', {}); g.kickAt = now; HUB.selftest.count(id, 'autoResume'); HUB.keeperNote && HUB.keeperNote(id, g, 'autoResume', 'AUTO ปิดอยู่ ไม่มีคนอยู่หน้าเกม · เปิด AUTO ให้');
     return;
   }
   g.kicks = (g.kicks || []).filter((t) => now - t < 3600000);
@@ -176,6 +176,7 @@ async function stuckCheck(id, g) {
       g.stuckReloadAt = now; g.kicks = [];
       HUB.log.info(`acc ${id}: AUTO did nothing after 4 off/on in an hour on ${map} -> reloading the game page`);
       HUB.notify(id, 'idle', '🔧 AUTO ไม่ทำงานแม้ปิด/เปิดใหม่ 4 ครั้ง · โหลดหน้าเกมใหม่ให้');
+      HUB.keeperNote && HUB.keeperNote(id, g, 'reload', 'AUTO ไม่ทำงานแม้ปิด/เปิด 4 ครั้งใน 1 ชม. · โหลดหน้าเกมใหม่');
       try { g.win.webContents.reload(); } catch { /* closed */ }
     }
     return;
@@ -183,7 +184,7 @@ async function stuckCheck(id, g) {
   g.kicks.push(now); g.kickAt = now;
   HUB.log.info(`acc ${id}: AUTO on but no cast or kill for ${Math.round((now - last) / 60000)} min on ${map} -> AUTO off/on (${g.kicks.length} this hour)`);
   g.data.log('other', '🔧 AUTO เปิดอยู่แต่ไม่ได้ร่ายสกิล/ฆ่ามอน 3 นาที · ปิดแล้วเปิด AUTO ใหม่');
-  HUB.selftest.count(id, 'stuckFix');
+  HUB.selftest.count(id, 'stuckFix'); HUB.keeperNote && HUB.keeperNote(id, g, 'stuckFix', `AUTO ไม่ร่ายสกิล/ไม่ฆ่ามอน ${Math.round((now - last) / 60000)} นาที · ปิด/เปิด AUTO ใหม่`);
   await HUB.gameCommand(id, 'auto', {}); await HUB.sleep(1500);
   await HUB.setAuto(id, true);
 }

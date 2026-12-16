@@ -19,6 +19,8 @@ require(path.join(__dirname, '..', 'src', 'features', 'refine'));
 require(path.join(__dirname, '..', 'src', 'features', 'bag'));
 require(path.join(__dirname, '..', 'src', 'features', 'market-watch'));
 require(path.join(__dirname, '..', 'src', 'features', 'market-bot'));
+require(path.join(__dirname, '..', 'src', 'features', 'auditor'));
+require(path.join(__dirname, '..', 'src', 'features', 'keeper'));
 require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -711,6 +713,44 @@ t('market bot: one sell-guide answer prices every piece of that kind + grade in 
     assert.strictEqual(HUB.marketServe('ring_t10|a:1:1#2'), false, 'Magic never asked: ask');
     assert.strictEqual(HUB.marketServe('ring_t10|a:1:1#7'), true, 'the Magic ask is on its way: not sent twice');
     assert.strictEqual(HUB.marketServe('potion'), false, 'non-gear: asked as before');
+  } finally { Object.assign(HUB, keep); }
+});
+t('program reviewer: the player\'s rules are checked on every outgoing message, whatever module sent it', () => {
+  const keep = { games: HUB.games, baseOf: HUB.baseOf, notify: HUB.notify, log: HUB.log };
+  HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.notify = () => {}; HUB.log = { ...HUB.log, warn() {}, info() {}, dir: () => require('os').tmpdir() };
+  const g = { adapter: { locks: new Set(['bow_t9#L']), inv: new Map([['bow_t9#L', 1], ['sword_t9#a', 1], ['ring_t9^ins_x#i', 1]]) }, data: { itemPrices: new Map([['sword_t9#a', { q: { src: 'sales', fair: 100000 } }]]), stats: {} } };
+  HUB.games = new Map([[7, g]]);
+  try {
+    const no = (o) => assert.strictEqual(HUB.auditCheck(7, o).ok, false, JSON.stringify(o)); const yes = (o) => assert.strictEqual(HUB.auditCheck(7, o).ok, true, JSON.stringify(o));
+    for (const type of ['gemexTrade', 'bmBuy', 'petBuy', 'passBuyTier', 'marketBuy', 'candyBuy', 'winterBuy']) no({ type }); // diamond spenders (game code)
+    no({ type: 'lockItem', itemId: 'bow_t9#L', locked: false }); yes({ type: 'lockItem', itemId: 'sword_t9#a', locked: true });
+    no({ type: 'salvage', itemId: 'bow_t9#L' }); no({ type: 'sell', itemId: 'bow_t9#L', qty: 1 }); no({ type: 'marketList', itemId: 'bow_t9#L', qty: 1, price: 999 });
+    no({ type: 'salvage', itemId: 'ring_t9^ins_x#i' }); no({ type: 'marketList', itemId: 'ring_t9^ins_x#i', qty: 1, price: 1e9 });
+    no({ type: 'marketList', itemId: 'sword_t9#a', qty: 1, price: 40000 }); yes({ type: 'marketList', itemId: 'sword_t9#a', qty: 1, price: 95000 });
+    yes({ type: 'salvage', itemId: 'sword_t9#a' }); yes({ type: 'marketItem', itemId: 'x' }); yes({ type: 'sell', itemId: 'drop_x', qty: 5 });
+    assert.strictEqual(HUB.auditGate(7, { type: 'gemexTrade' }), false);
+    for (let n = 0; n < 40; n++) assert.strictEqual(HUB.auditGate(7, { type: 'marketList', itemId: 'sword_t9#a', qty: 1, price: 95000 }), true);
+    assert.strictEqual(HUB.auditGate(7, { type: 'marketList', itemId: 'sword_t9#a', qty: 1, price: 95000 }), false, 'a runaway listing loop is stopped');
+    const a = HUB.auditToday(); assert.ok(a.blocked.length >= 2); assert.strictEqual(a.done.marketList, 40); assert.ok(/กันไว้/.test(HUB.auditText()));
+  } finally { Object.assign(HUB, keep); }
+});
+t('character keeper: learns the usual kill rate per map, kicks AUTO only when far under it, never while still learning', async () => {
+  const keep = { store: HUB.store, mapOf: HUB.mapOf, isFieldMap: HUB.isFieldMap, driverOf: HUB.driverOf, liveUi: HUB.liveUi, gameCommand: HUB.gameCommand, setAuto: HUB.setAuto, sleep: HUB.sleep, notify: HUB.notify, lastAction: HUB.lastAction, mapName: HUB.mapName, log: HUB.log };
+  const m = Math.floor(Date.now() / 60000);
+  HUB.store = { data: { farm: { '3:field_a': Array.from({ length: 40 }, (_, i) => [m - i, 50, 1000, 900, 8]), '3:field_b': Array.from({ length: 5 }, (_, i) => [m - i, 50, 1, 1, 3]) }, settings: {} } };
+  const sent = []; Object.assign(HUB, { isFieldMap: () => true, driverOf: () => null, liveUi: async () => ({ auto: true }), gameCommand: async (i, c) => sent.push(c), setAuto: async () => sent.push('on'), sleep: async () => {}, notify: () => {}, lastAction: () => Date.now(), mapName: (x) => x, log: { ...HUB.log, info() {}, warn() {} } });
+  try {
+    const L = HUB.keeperLearned(3); assert.deepStrictEqual(L.maps.field_a, { kpm: 8, minutes: 40 }); assert.strictEqual(L.home, 'field_a');
+    let map = 'field_a'; HUB.mapOf = () => map;
+    const g = { inGame: true, status: 'online', inGameAt: Date.now() - 3600000, alerts: new Set(), data: { stats: { name: 'T' }, log() {} }, killTimes: [] };
+    for (let i = 0; i < 70; i++) g.killTimes.push(Date.now() - i * 8000); // ~7.5 a minute: normal
+    await HUB.keeperCheck(3, g); assert.strictEqual(g.keeper.state, 'ok'); assert.strictEqual(sent.length, 0);
+    g.keeper.mapSince = Date.now() - 3600000; g.killTimes = [Date.now() - 1000, Date.now() - 2000]; // 2 in 10 minutes
+    await HUB.keeperCheck(3, g); assert.deepStrictEqual(sent, ['auto', 'on'], 'AUTO off / on'); assert.strictEqual(g.keeper.fixes.length, 1);
+    await HUB.keeperCheck(3, g); assert.strictEqual(sent.length, 2, 'not kicked again within 30 minutes');
+    map = 'field_b'; sent.length = 0; await HUB.keeperCheck(3, g); assert.strictEqual(g.keeper.state, 'learn'); assert.strictEqual(sent.length, 0, 'a map it has not learned yet: hands off');
+    g.data.stats.dead = true; g.keeper.deadSince = Date.now() - 120000; let resp = 0; const rc = HUB.runCommand; HUB.runCommand = async (i, c) => { if (c === 'respawn') resp++; return { ok: true }; };
+    await HUB.keeperCheck(3, g); HUB.runCommand = rc; assert.strictEqual(resp, 1, 'dead over a minute: respawn');
   } finally { Object.assign(HUB, keep); }
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });
