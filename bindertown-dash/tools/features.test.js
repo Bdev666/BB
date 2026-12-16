@@ -248,17 +248,15 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   HUB.sendInput = async (id, m) => { if (m.type === 'sell') { sold.push([m.itemId, m.qty]); inv.delete(m.itemId); } else walked.push(m.type); return true; };
   HUB.runCommand = async (id, c, a) => { salv.push(...a.itemIds); for (const x of a.itemIds) inv.delete(x); return { ok: true }; };
   HUB.gameCommand = async (id, c, a) => { if (c === 'marketList') { listed.push([a.itemId, a.unitPrice]); inv.delete(a.itemId); } else walked.push(c); return { ok: true }; };
-  // 1.8.6 defaults: salvage and listing off -> only the monster junk goes
-  HUB.store = { data: { settings: { bagAt: 60 } }, save() {} };
+  // salvage and listing switched off -> only the monster junk goes
+  HUB.store = { data: { settings: { bagAt: 60, autoSalvage: false, autoList: false } }, save() {} };
   await HUB.bagTick();
   assert.deepStrictEqual(sold, [['drop_fang', 120], ['drop_hide', 30]]);
-  assert.deepStrictEqual([salv, listed], [[], []], 'salvage / listing off by default');
-  // salvage + listing switched on by the player: the timer salvages plain Normal / Magic only and never lists; a /clean lists
+  assert.deepStrictEqual([salv, listed], [[], []], 'salvage / listing switched off by the player: only junk');
+  // 1.8.8 (simple): junk -> NPC, what really sells -> the market, the rest salvaged, by the timer too
   HUB.store.data.settings.autoSalvage = true; HUB.store.data.settings.autoList = true; g.bagNextAt = 0;
   await HUB.bagTick();
-  assert.deepStrictEqual(salv.sort(), ['bow_t2#b', 'sword_t3#a'], 'Tidebound / Inscription never salvaged');
-  assert.deepStrictEqual(listed, [], 'never listed by the timer');
-  await HUB.bagRun(1, 'telegram');
+  assert.deepStrictEqual(salv.sort(), ['bow_t2#b', 'sword_t3#a'], 'Tidebound / Inscription never salvaged; the unpriced Epic is not');
   assert.deepStrictEqual(listed, [['axe_t12|epic#dear', 5000000]], 'at what it sells for, not the 6M ask');
   assert.ok(inv.has('shield_t10_tide#tb') && inv.has('staff_t4^ins_x#in'));
   sold.length = 2;
@@ -340,7 +338,7 @@ t('store: the walking settings of before 16 Dec go, the junk threshold becomes t
     fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ accounts: [{ id: 1, name: 'a' }], bossTowns: { a: 'b' }, settings: { bankTrip: true, bankAt: 95, junkSellAt: 70, autoSell: true, sellBelow: 1, bankBuyVault: true, goldKeep: 5, deathAutoMove: true, crowdSwitch: true, worldBossAuto: true, worldBossReturn: true, farmTrialMinutes: 10, listMin: 1000000, guardMode: 'full', guardSalvageAt: 90 } }));
     const st = new Store(d); const x = st.data.settings;
     for (const k of ['bankTrip', 'bankAt', 'junkSellAt', 'autoSell', 'sellBelow', 'bankBuyVault', 'goldKeep', 'deathAutoMove', 'crowdSwitch', 'worldBossAuto', 'worldBossReturn', 'farmTrialMinutes', 'guardSalvageAt']) assert.strictEqual(x[k], undefined, k);
-    assert.deepStrictEqual([x.bagAt, x.listMin, x.guardMode, x.bagAuto, x.autoSalvage, x.autoList, x.safeBag1, st.data.bossTowns], [70, 100000, 'lock', true, false, false, true, undefined]);
+    assert.deepStrictEqual([x.bagAt, x.listMin, x.guardMode, x.bagAuto, x.autoSalvage, x.autoList, x.lootGearOff, x.simpleBag1, st.data.bossTowns], [70, 100000, 'lock', true, true, true, false, true, undefined]);
     st.save(); x.listMin = 2000000; st.save(); assert.strictEqual(new Store(d).data.settings.listMin, 2000000, 'once: the player\'s own value later stays');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
@@ -609,6 +607,9 @@ t('loot filter: Normal / Magic gear switched off in the game, only when one is s
   assert.strictEqual(HUB.lootNeedsOff({ saved: true, off: [['magic']] }), true, 'Normal still picked up');
   assert.strictEqual(HUB.lootNeedsOff({ saved: false }), true, "the game's defaults pick up everything");
   assert.strictEqual(HUB.lootNeedsOff(null), false, 'page not readable: do nothing');
+  assert.strictEqual(HUB.lootNeedsOn({ saved: true, off: [['normal', 'magic', 'mat']] }), true, '1.8.3 switched them off: back on');
+  assert.strictEqual(HUB.lootNeedsOn({ saved: true, off: [['mat']] }), false, 'only Normal / Magic are ever touched');
+  assert.strictEqual(HUB.lootNeedsOn({ saved: false }), false, "the game's defaults pick up everything");
 });
 t('market upkeep: sale Gold collected, an own listing undercut after 24 h taken down, the player\'s own listings never touched', async () => {
   const keep = { isPremium: HUB.isPremium, sendInput: HUB.sendInput, sleep: HUB.sleep, priceGear: HUB.priceGear, account: HUB.account, farmDirty: HUB.farmDirty, log: HUB.log, store: HUB.store };
@@ -649,6 +650,6 @@ t('recall: every listing back to the bag, only after "yes"; salvage gate refuses
     const look = await HUB.marketRecall(1, g, false); assert.strictEqual(look.n, 2); assert.ok(!sent.some((m) => m.type === 'marketCancel'), 'a look only');
     const r = await HUB.marketRecall(1, g, true); assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [5, 6]); assert.strictEqual(r.n, 2);
   } finally { Object.assign(HUB, keep); }
-  assert.deepStrictEqual(['sword_t3#a', 'staff_t3|a:1:2#m', 'shield_t10_tide#t', 'bow_t10^ins_x#i', 'boots_t10!set_a#s', 'axe_t12|atk:1,str:1,dex:1,vit:1#e', 'robe_t4~1#q', 'sword_t4+3#r'].map(HUB.safeToSalvage), [true, true, false, false, false, false, false, false]);
+  assert.deepStrictEqual(['sword_t3#a', 'staff_t3|a:1:2#m', 'shield_t10_tide#t', 'bow_t10^ins_x#i', 'boots_t10!set_a#s', 'axe_t12|atk:1,str:1,dex:1,vit:1#e', 'robe_t4~1#q', 'sword_t4+3#r'].map(HUB.safeToSalvage), [true, true, false, false, false, true, false, false]);
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

@@ -31,7 +31,7 @@ const farmHere = (id, g) => { try { return HUB.farmSummary(id, g.data.stats.leve
 const ALERT_TH = { disconnect: 'หลุดจากเซิร์ฟเวอร์', reconnectLimit: 'หลุดนาน กำลังลองต่อ', idle: 'AUTO ไม่ทำงาน', death: 'ตาย', potion: 'ยาใกล้หมด', item: 'ของใกล้หมด', weight: 'กระเป๋าหนัก', weightFull: 'กระเป๋าเต็ม', premium: 'Premium ใกล้หมด', login: 'ต้องล็อกอินใหม่', elsewhere: 'ถูกเปิดที่อื่น', staff: 'ถูกทีมงานตัดการเชื่อมต่อ', maintenance: 'เกมปิดปรับปรุง', crash: 'หน้าเกมค้าง/ดับ', uiMissing: 'ปุ่มเกมบางปุ่มหาไม่เจอ' };
 // /set: the automations worth switching from a phone: [setting, what it does]
 const SWITCH = {
-  จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'แยกชิ้นอุปกรณ์ไร้ค่า'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ราคาสูง'],
+  จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'ย่อยอุปกรณ์ที่ขายไม่ได้'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ที่ขายออกจริง'],
   อัปเดต: ['autoUpdateAway', 'ติดตั้งอัปเดตเองตอนไม่อยู่จอ'],
   ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
   เปิดต่อ: ['autoResume', 'เปิด AUTO ให้เองหลังเกิด/ต่อใหม่'], วนตาย: ['deathLoopGuard', 'กันตายวนซ้ำ'], รับค่าหัว: ['bountyAutoClaim', 'รับรางวัลค่าหัวที่ทำเสร็จเอง'],

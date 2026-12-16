@@ -95,11 +95,11 @@
           <select id="guardMode"><option value="observe">สังเกตการณ์</option><option value="lock">ล็อก</option></select>
         </div>
         <div class="row">
-          <div><b>🎒 จัดกระเป๋าตรงจุดที่ยืน (ไม่เดินไปไหน)</b><p>เมื่อกระเป๋าหนักถึง <input type="number" id="bagAt" min="20" max="95" class="w70">% ทำตรงที่ฟาร์มอยู่ AUTO ตีต่อ (อย่างมากทุก 10 นาที): ขายขยะมอน → แยกชิ้นอุปกรณ์ไร้ค่า → ลงตลาดอุปกรณ์ราคาสูง · ไม่แตะวัตถุดิบ ยา การ์ด ของที่ล็อก/ผูกตัว/ใส่อยู่ · ไม่ฝากคลังและไม่ขายอุปกรณ์ให้ NPC แล้ว (ร้านให้แค่ร้อยกว่า G)</p></div>
+          <div><b>🎒 จัดกระเป๋าตรงจุดที่ยืน (ไม่เดินไปไหน)</b><p>เก็บทุกอย่าง แล้วเมื่อกระเป๋าหนักถึง <input type="number" id="bagAt" min="20" max="95" class="w70">% (ทำตรงที่ฟาร์ม AUTO ตีต่อ อย่างมากทุก 10 นาที): <b>ขยะมอน → ขาย NPC · อุปกรณ์ที่ขายออกจริง → ลงตลาด · ที่เหลือ → ย่อย</b> · ไม่แตะของที่ล็อก/ผูกตัว/ใส่อยู่ และของมีเครื่องหมาย (Tidebound, Inscription, Set, Fine, ลายเซ็น, ตีบวก, ผนึก, Star, Masterwork, Pact) · ไม่แตะวัตถุดิบ ยา การ์ด</p></div>
           <label class="switch"><input type="checkbox" data-set="bagAuto"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🚫 ไม่เก็บอุปกรณ์ Normal / Magic</b><p>ตั้งตัวกรองเก็บของใน AUTO Settings ของเกมให้ทุกบัญชี: AUTO ไม่เดินไปเก็บอุปกรณ์ Normal กับ Magic (Premium: ไม่เข้ากระเป๋าเองด้วย) กระเป๋าเหลือที่ไว้เก็บวัตถุดิบ · ยังเก็บ Rare/Epic ขยะมอน วัตถุดิบ ของมีค่าตามปกติ · ตรวจทุก 5 นาที ถ้าเปิดกลับในเกมจะถูกปิดอีก (ปิดสวิตช์นี้ก่อนถ้าอยากเก็บ)</p></div>
+          <div><b>🚫 ไม่เก็บอุปกรณ์ Normal / Magic</b> <small>(ปิดไว้ = เก็บทุกอย่าง แนะนำ)</small><p>เปิด: ตั้ง AUTO ของเกมไม่เก็บอุปกรณ์ Normal กับ Magic · ปิด: ตั้งให้เกมกลับมาเก็บสองอย่างนี้ (ได้ Gold + Essence จากการย่อย)</p></div>
           <label class="switch"><input type="checkbox" data-set="lootGearOff"><i></i></label>
         </div>
         <div class="row">
@@ -107,11 +107,11 @@
           <label class="switch"><input type="checkbox" data-set="autoJunk"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🔨 แยกชิ้นอุปกรณ์ไร้ค่า</b> <small>(ปิดไว้เป็นค่าเริ่มต้น)</small><p>แยกเฉพาะอุปกรณ์ Normal/Magic ธรรมดาที่ไม่ได้ล็อก ไม่มี Tidebound/Inscription/Set/ตีบวก/ผนึกใดๆ · อุปกรณ์ที่ไม่ได้ล็อกและไม่มีราคาขายจริงถึงเกณฑ์ลงตลาด → แยกชิ้น (ได้ Gold ครึ่งราคาร้าน + ลุ้น Essence 25% ต่อแถว Affix + ชุดซ่อม 5% · Inscription บันทึกลง Codex ถาวร: ค่าจากโค้ดเกม) · Rare/Epic/ของมีเครื่องหมาย ถามราคาตลาดก่อนเสมอ · ครั้งละไม่เกิน <input type="number" id="bagSalvageCap" min="1" max="100" class="w70"> ชิ้น</p></div>
+          <div><b>🔨 ย่อยอุปกรณ์ที่ขายไม่ได้</b><p>อุปกรณ์ธรรมดาที่ไม่ได้ล็อก ราคาขายจริงต่ำกว่าเกณฑ์ลงตลาด → ย่อย (Gold ครึ่งราคาร้าน + ลุ้น Essence 25% ต่อแถว Affix + ชุดซ่อม 5%: ค่าจากโค้ดเกม) · Rare/Epic เช็คราคาตลาดก่อน ชิ้นที่มีค่าแต่ตอนนี้ขายไม่ออกเก็บไว้ก่อน · ครั้งละไม่เกิน <input type="number" id="bagSalvageCap" min="1" max="100" class="w70"> ชิ้น</p></div>
           <label class="switch"><input type="checkbox" data-set="autoSalvage"><i></i></label>
         </div>
         <div class="row">
-          <div><b>🏷 ลงตลาดอุปกรณ์ราคาสูง</b> <small>(ปิดไว้เป็นค่าเริ่มต้น · ลงเฉพาะตอนสั่ง /clean หรือกดปุ่มจัดกระเป๋า ไม่ลงเอง)</small><p>อุปกรณ์ที่เคยขายออกจริงตั้งแต่ <input type="number" id="listMin" min="10000" class="w100"> G ลงตลาดกลางที่ราคาตลาดล่าสุด (Premium เท่านั้น ครั้งละไม่เกิน 5 ชิ้น ไม่เกิน 40 ช่อง)</p></div>
+          <div><b>🏷 ลงตลาดอุปกรณ์ที่ขายออกจริง</b><p>ขายออกจริงสม่ำเสมอที่ <input type="number" id="listMin" min="10000" class="w100"> G ขึ้นไป → ลงตลาดที่ราคากลางของการขายจริง 14 วัน (หรือถูกกว่าชิ้นถูกสุด 1%) · ตลาดราคาหลอก/ไม่มีคนซื้อ ไม่ลง · Premium ครั้งละไม่เกิน 5 ชิ้น ไม่เกิน 40 ช่อง</p></div>
           <label class="switch"><input type="checkbox" data-set="autoList"><i></i></label>
         </div>
         <div class="row">

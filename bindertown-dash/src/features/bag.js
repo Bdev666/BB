@@ -22,16 +22,15 @@ const byVerdict = (g, act) => {
 };
 // monster junk (drop_*) in the bag: since the 10 Dec patch the whole Gold of the kills, 1 weight each
 HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !(g.adapter.locks && g.adapter.locks.has(k))).map(([id, qty]) => ({ id, qty }));
-// what may ever be salvaged, whatever the verdict or the setting: a plain Normal / Magic piece with nothing on it. Never Rare / Epic,
-// Tidebound, an Inscription (^), a Region Set (!), Fine / Pristine (~), a sign (@), a refine, a seal, a Star, Masterwork or a Pact
-// (16 Dec: Tidebound and Inscription pieces the player had locked were unlocked by 1.8.3 and salvaged).
+// what may ever be salvaged / listed by the program, whatever the verdict or the setting: a plain piece with nothing on it (any grade).
+// Never Tidebound, an Inscription (^), a Region Set (!), Fine / Pristine (~), a sign (@), a refine, a seal, a Star, Masterwork or a Pact
+// (16 Dec: Tidebound and Inscription pieces the player had locked were unlocked by 1.8.3 and salvaged) - and never anything locked.
 HUB.safeToSalvage = (id) => {
   const core = String(id).replace(/^cash:/, '').split('#')[0].split('|')[0];
-  const rar = require('../game-adapter').rarityOf(id); // the real one, never a stub
-  return (rar === 'normal' || rar === 'magic') && !/[~^!@&$*%+=]/.test(core) && !/_tide\b|_tide_/.test(core) && !(HUB.isTidebound && HUB.isTidebound(id));
+  return !/[~^!@&$*%+=]/.test(core) && !/_tide\b|_tide_/.test(core) && !(HUB.isTidebound && HUB.isTidebound(id));
 };
 HUB.salvageCandidates = (g) => byVerdict(g, 'salvage').filter((x) => HUB.safeToSalvage(x.id)).sort((a, b) => (a.price || 0) - (b.price || 0));
-HUB.listCandidates = (g) => byVerdict(g, 'list').sort((a, b) => b.price - a.price);
+HUB.listCandidates = (g) => byVerdict(g, 'list').filter((x) => HUB.safeToSalvage(x.id)).sort((a, b) => b.price - a.price);
 
 // ---------- what the bag work brought in, per account and day (the player, 16 Dec: "is the lock / sell system any use yet?") ----------
 // kept in the store (today + yesterday): junk Gold, salvage Gold + Essences + repair kits (measured from the bag and the Gold before / after),
@@ -174,7 +173,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     HUB.log.info(`acc ${id}: market: collected ${out.collected} G from sales (${m.soldToday || 0} sold today)`);
     g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${out.collected.toLocaleString('en-US')} G`);
   }
-  if (HUB.store.data.settings.autoList !== true) return out;
+  if (HUB.store.data.settings.autoList === false) return out;
   const old = m.list.filter((x) => x.at && t0 - x.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, x.itemId));
   if (old.length) { try { await HUB.priceGear(id, old.slice(0, 5).map((x) => x.itemId)); } catch { /* no fresh price: left alone */ } }
   for (const x of HUB.staleListings(id, g).slice(0, 5)) {
@@ -221,10 +220,14 @@ HUB.bagRun = async function bagRun(id, why = 'auto') {
   const w0 = Number(g.data.stats.weightPct);
   const premium = HUB.isPremium(id, g);
   try {
+    // one simple rule (16 Dec, the player): junk -> NPC, a piece that really sells -> the market, the rest -> salvaged.
+    // Locked / marked / invested pieces are never touched.
     const junk = s.autoJunk !== false && premium ? await sellJunk(id, g) : { n: 0, gold: 0 };
-    const salv = s.autoSalvage === true ? await salvageGear(id, g, Math.max(1, Math.min(100, s.bagSalvageCap ?? 40))) : [];
-    // the market only when the player asks (Telegram /clean, the dashboard button) and listing is switched on, never on its own
-    const listed = s.autoList === true && why !== 'auto' && premium ? await listGear(id, g) : [];
+    // the plain pieces the market was never asked about (Rare / Epic / Tier 8+): asked now, so each gets its verdict this run
+    const ask = byVerdict(g, 'wait').filter((x) => HUB.safeToSalvage(x.id) && !g.data.itemPrices.has(x.id)).slice(0, 15).map((x) => x.id);
+    if (ask.length && HUB.priceGear) { try { await HUB.priceGear(id, ask); } catch { /* left for the next run */ } }
+    const listed = s.autoList !== false && premium ? await listGear(id, g) : [];
+    const salv = s.autoSalvage !== false ? await salvageGear(id, g, Math.max(1, Math.min(100, s.bagSalvageCap ?? 40))) : [];
     const w1 = Number(g.data.stats.weightPct); const pct = (w) => (Number.isFinite(w) ? Math.round(w) : '?');
     const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`].filter(Boolean);
     const note = !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: ขายขยะ/ลงตลาดจากที่ยืนไม่ได้' : junk.why || '';
@@ -271,30 +274,33 @@ HUB.bagRun.__salvage = salvageGear; // for the tests
 const LOOT_OFF = ['normal', 'magic'];
 const LOOT_READ_JS = `(() => { try { const k = Object.keys(localStorage).filter((x) => /\\.pref\\.autoCfg$/.test(x)); if (!k.length) return { saved: false };
   return { saved: true, off: k.map((x) => { const c = JSON.parse(localStorage.getItem(x) || '{}'); return Array.isArray(c.lootOff) ? c.lootOff : []; }) }; } catch (e) { return null; } })()`;
-const LOOT_SET_JS = (kinds) => `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
+const LOOT_SET_JS = (kinds, on) => `(async () => { const CLICK_IF_ON = ${on ? 'false' : 'true'}; const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const was = win.style.display === 'block'; if (!was) open.click();
   await wait(400);
   const kinds = ${JSON.stringify(kinds)}; const changed = []; let seen = 0;
   for (const k of kinds) { const b = document.querySelector('#au-lootfilter [data-lk="' + k + '"]'); if (!b) continue; seen++;
-    if (b.classList.contains('on')) { b.click(); changed.push(k); await wait(80); } }
+    if (b.classList.contains('on') === CLICK_IF_ON) { b.click(); changed.push(k); await wait(80); } }
   if (!was) win.style.display = 'none';
   return { ok: seen > 0, changed, why: seen ? '' : 'no loot buttons' }; })()`;
 HUB.lootNeedsOff = (read) => !!(read && read.saved !== undefined && (!read.saved || read.off.some((o) => LOOT_OFF.some((k) => !o.includes(k)))));
+// "pick up everything" (the default since 1.8.8): Normal / Magic that 1.8.3 switched off are switched back on (only those two kinds)
+HUB.lootNeedsOn = (read) => !!(read && read.saved && read.off.some((o) => LOOT_OFF.some((k) => o.includes(k))));
 HUB.lootTick = async function lootTick() {
-  const s = HUB.store.data.settings; if (s.lootGearOff === false) return;
+  const s = HUB.store.data.settings; const off = s.lootGearOff === true;
   const now = Date.now();
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || !g.win || g.win.isDestroyed()) continue;
     if (g.lootSetAt && now - g.lootSetAt < 30 * 60000) continue; // at most every 30 min (the window opens for a moment)
     if (g.win.isFocused()) continue; // the player is at the game: not under their hands
     const read = await HUB.pageRun(g, LOOT_READ_JS, 'LOOT_READ_JS'); // eslint-disable-line no-await-in-loop
-    if (!HUB.lootNeedsOff(read)) continue;
+    if (!(off ? HUB.lootNeedsOff(read) : HUB.lootNeedsOn(read))) continue;
     g.lootSetAt = now;
-    let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF), true); } catch (e) { r = { ok: false, why: e.message }; } // eslint-disable-line no-await-in-loop
+    let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF, !off), true); } catch (e) { r = { ok: false, why: e.message }; } // eslint-disable-line no-await-in-loop
     if (r && r.ok && r.changed.length) {
-      HUB.log.info(`acc ${id}: AUTO loot filter: stopped picking up ${r.changed.join(' + ')} gear`);
-      g.data.log('other', `🎒 ตั้ง AUTO ไม่เก็บอุปกรณ์ ${r.changed.map((k) => (k === 'normal' ? 'Normal' : 'Magic')).join(' / ')} แล้ว (เหลือที่ไว้เก็บวัตถุดิบ)`);
+      const kinds = r.changed.map((k) => (k === 'normal' ? 'Normal' : 'Magic')).join(' / ');
+      HUB.log.info(`acc ${id}: AUTO loot filter: ${off ? 'stopped' : 'back to'} picking up ${r.changed.join(' + ')} gear`);
+      g.data.log('other', off ? `🎒 ตั้ง AUTO ไม่เก็บอุปกรณ์ ${kinds} แล้ว` : `🎒 ตั้ง AUTO กลับมาเก็บอุปกรณ์ ${kinds} แล้ว (เก็บทุกอย่าง แล้วขาย/ย่อย)`);
     } else if (!r || !r.ok) HUB.log.info(`acc ${id}: AUTO loot filter: could not set (${(r && r.why) || '?'})`);
   }
 };
