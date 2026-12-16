@@ -369,7 +369,8 @@ async function remoteCommand(text) {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name; if (!g.inGame) return `– ${name}: ไม่ได้อยู่ในเกม`;
         const junk = HUB.junkStacks(g).reduce((t, x) => t + x.qty, 0); const salv = HUB.salvageCandidates(g); const lst = HUB.listCandidates(g);
         const last = g.sysBag ? `\n   ล่าสุด ${clock(g.sysBag.at)}: ${g.sysBag.why}` : '';
-        return `🎒 ${name}: กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%\n   ขยะมอน ${junk} ชิ้น · รอแยกชิ้น ${salv.length} · รอลงตลาด ${lst.length}${last}`;
+        const ml = g.myListings; const mk = ml ? `\n   ในตลาด ${ml.list.length} ชิ้น${ml.pending ? ` · เงินรอรับ ${ml.pending.toLocaleString('en-US')} G` : ''}` : '';
+        return `🎒 ${name}: กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%\n   ขยะมอน ${junk} ชิ้น · รอแยกชิ้น ${salv.length} · รอลงตลาด ${lst.length}${mk}${last}\n   📒 วันนี้: ${HUB.ledgerText(HUB.bagLedger(id))}`;
       }).join('\n') || 'ไม่มีบัญชีที่เลือก';
     }
     case '/bank':

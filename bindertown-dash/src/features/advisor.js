@@ -64,8 +64,14 @@ HUB.adviseFor = function adviseFor(id, g) {
     const gear = g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#')) : [];
     const sellable = gear.filter((x) => !g.adapter.bound.has(x) && !g.adapter.locks.has(x));
     const val = sellable.reduce((t, x) => { const p = g.data.itemPrices.get(x); return t + (p && p.basis === 'last' ? p.price : 0); }, 0);
-    add('weight', 1, `กระเป๋าหนัก ${Math.round(st.weightPct)}%`, `อุปกรณ์ในกระเป๋า ${gear.length} ชิ้น (ล็อก ${gear.filter((x) => g.adapter.locks.has(x)).length}, ขายได้ ${sellable.length}${val ? ` ราคาขายออกล่าสุดรวม ~${fmt(val)} G` : ''}) · เต็มแล้วเกมเก็บของเพิ่มไม่ได้และซื้อยาได้ไม่ครบ: ลงตลาด / ฝากคลัง / ย่อยของไร้ค่า`, 'game');
+    add('weight', 1, `กระเป๋าหนัก ${Math.round(st.weightPct)}%`, `อุปกรณ์ในกระเป๋า ${gear.length} ชิ้น (ล็อก ${gear.filter((x) => g.adapter.locks.has(x)).length}, ขายได้ ${sellable.length}${val ? ` ราคาขายออกล่าสุดรวม ~${fmt(val)} G` : ''}) · เต็มแล้วเกมเก็บของเพิ่มไม่ได้และซื้อยาได้ไม่ครบ: โปรแกรมขายขยะ / แยกชิ้น / ลงตลาดให้ตรงที่ยืนเมื่อถึง ${s.bagAt ?? 60}% (ตั้งค่า › จัดกระเป๋า)`, 'game');
   }
+  // the game's FAQ (build 20261212): "หลายตัวจากเน็ตเดียวกันเกิน 3 ตัว ตัวที่เกินได้รางวัลลดลง" - more than 3 characters on one connection
+  // get reduced rewards for the extras. Every account here shares this PC's connection.
+  const online = HUB.openGames ? HUB.openGames().filter(([, x]) => x.inGame && !x.demo).length : 0;
+  if (online > 3) add('perNet', 1, `เปิด ${online} ตัวจากเน็ตเดียวกัน (เกมให้เต็มที่ 3 ตัว)`, 'กฎของเกม: หลายตัวจากเน็ตเดียวกันเกิน 3 ตัว ตัวที่เกินได้รางวัลลดลง · ปิดตัวที่ 4 ขึ้นไป หรือย้ายไปเล่นจากเน็ตอื่นที่เป็นของคุณจริง (เช่นอีกบ้าน/อีกเครื่อง)', 'game');
+  // Premium and the game's own AUTO sell off: monster junk (the kills' Gold) weighs on the bag until the next bag run
+  if (HUB.isPremium && HUB.isPremium(id, g) && g.gameSell && g.gameSell.saved !== undefined && !g.gameSell.on) add('gameSellOff', 2, 'มี Premium แต่ปิด "ขายอัตโนมัติ" ของเกมอยู่', 'เปิดในเกม: AUTO Settings › ขายอัตโนมัติ แล้วติ๊กชิ้นส่วนมอน → ขยะมอนขายทันทีที่เก็บ ไม่กินน้ำหนักเลย (ตอนนี้โปรแกรมขายให้เมื่อกระเป๋าถึงเกณฑ์อยู่แล้ว แต่ระหว่างนั้นขยะกินน้ำหนัก)', 'game');
   // since the 10 Dec patch the Gold of a kill is its junk; the game gives a Guest and the 4th+ character of one address no junk for some
   // kills (patch note). Measured: a Guest got 20 junk from 62 Sprout kills (expected ~1 each, wiki)
   const dj = g.data; if (dj.junkKills >= 150 && dj.junkGot / dj.junkKills < 0.6) add('junkLow', 1, `ได้ขยะมอนแค่ ${Math.round(dj.junkGot / dj.junkKills * 100)}% ของตัวที่ฆ่า`, `ฆ่า ${fmt(dj.junkKills)} ตัว ได้ขยะ ${fmt(dj.junkGot)} ชิ้น (ปกติ ~1 ชิ้นต่อตัว) · แพตช์ 10 ธ.ค.: มอนไม่ดรอป Gold แล้ว Gold อยู่ในขยะ · Guest และตัวที่ 4 ขึ้นไปจากที่อยู่ (เน็ต) เดียวกัน ฆ่ามอนบางตัวไม่ได้ขยะ → ผูกบัญชี Guest กับ Google / Discord หรือเปิดไม่เกิน 3 ตัวต่อเน็ตเดียว · ตีเป็นปาร์ตี้ ขยะแบ่งตามดาเมจ`, 'measured');

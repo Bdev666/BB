@@ -303,8 +303,9 @@ assert.strictEqual(ev[1].price, 300);
 }
 
 {
-  const ml = new BinderTownAdapter().incoming(frame('server', { type: 'market', mine: [7], listings: [{ id: 7, itemId: 'robe#a', qty: 1, price: 5 }, { id: 8, itemId: 'x', qty: 1, price: 1 }] })).find((e) => e.type === 'myListings');
-  assert.deepStrictEqual(ml.list, [{ id: 7, itemId: 'robe#a', qty: 1, price: 5 }], 'own listings picked out of the board');
+  const ml = new BinderTownAdapter().incoming(frame('server', { type: 'market', mine: [7], pending: 1234, soldToday: 2, listings: [{ id: 7, itemId: 'robe#a', qty: 1, price: 5, at: 99 }, { id: 8, itemId: 'x', qty: 1, price: 1 }] })).find((e) => e.type === 'myListings');
+  assert.deepStrictEqual(ml.list, [{ id: 7, itemId: 'robe#a', qty: 1, price: 5, at: 99 }], 'own listings picked out of the board');
+  assert.deepStrictEqual([ml.pending, ml.soldToday], [1234, 2], 'Gold from sales waiting to be collected');
 }
 
 {

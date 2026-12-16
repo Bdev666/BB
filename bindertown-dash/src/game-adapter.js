@@ -490,7 +490,8 @@ class BinderTownAdapter {
         if (Array.isArray(e.mine)) {
           const ids = new Set(e.mine.map((m) => (m && typeof m === 'object' ? m.id : m)));
           const rows = [...e.mine.filter((m) => m && typeof m === 'object'), ...(e.listings || []).filter((l) => l && ids.has(l.id))];
-          out.push({ type: 'myListings', t: at, ids: [...ids], list: rows.map((m) => ({ id: m.id, itemId: String(m.itemId || ''), qty: m.qty || 1, price: m.price || 0 })) });
+          // pending = Gold from sales waiting for "รับเงิน" (marketCollect); at = when listed (3 days later it goes back by mail) - game code 20261212
+          out.push({ type: 'myListings', t: at, ids: [...ids], pending: Number(e.pending) || 0, soldToday: Number(e.soldToday) || 0, list: rows.map((m) => ({ id: m.id, itemId: String(m.itemId || ''), qty: m.qty || 1, price: m.price || 0, at: Number(m.at) || 0 })) });
         }
         break;
       case 'linkRequired':

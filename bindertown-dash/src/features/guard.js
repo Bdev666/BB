@@ -177,7 +177,8 @@ HUB.guardDigest = function guardDigest(force = false) {
     const done = (HUB.guardDone || {})[a.id];
     const did = done && (done.locked.length || done.salvaged.length) ? ` · วันนี้ทำแล้ว: ล็อก ${done.locked.length}${done.locked.length ? ' [' + done.locked.slice(0, 3).join(', ') + ']' : ''} ย่อย ${done.salvaged.length}${done.salvaged.length ? ' [' + done.salvaged.slice(0, 3).join(', ') + ']' : ''}` : '';
     const g2 = HUB.games.get(a.id); const adv = g2 && g2.advice && g2.advice.length ? `\n   💡 ${g2.advice.slice(0, 3).map((x) => x.title).join(' · ')}` : '';
-    return `${a.name}${did}: ของ ${a.gear} ชิ้น · 🔒 ล็อก ${a.lock}${ex('lock') ? ' [' + ex('lock') + ']' : ''} · 🏷 ลงตลาด ${a.list}${ex('list') ? ' [' + ex('list') + ']' : ''} · 🔨 แยกชิ้น ${a.salvage} · ⏳ รอราคา ${a.wait}${adv}`;
+    if (HUB.bagLedger) HUB.bagLedger(a.id); /* rolls today over to yesterday first */ const led = HUB.store.data.bagLedger && HUB.store.data.bagLedger[`${a.id}:prev`]; const ledTxt = led && HUB.ledgerText ? `\n   📒 เมื่อวาน: ${HUB.ledgerText(led)}` : '';
+    return `${a.name}${did}${ledTxt}\n   ของ ${a.gear} ชิ้น · 🔒 ล็อก ${a.lock}${ex('lock') ? ' [' + ex('lock') + ']' : ''} · 🏷 ลงตลาด ${a.list}${ex('list') ? ' [' + ex('list') + ']' : ''} · 🔨 แยกชิ้น ${a.salvage} · ⏳ รอราคา ${a.wait}${adv}`;
   });
   const mode = s.guardMode || 'observe';
   const text = `🛡 สรุปของในกระเป๋า (${mode === 'observe' ? 'โหมดสังเกตการณ์: ยังไม่ล็อก' : 'ล็อกของที่ลงทุนแล้วให้'} · ขายขยะ/แยกชิ้น/ลงตลาด ทำตรงที่ยืนเมื่อกระเป๋าหนัก)\n${lines.join('\n')}`.slice(0, 1800);

@@ -6,9 +6,9 @@ HUB.addPending = HUB.addPending = function addPending(g, itemId, qty, unit, conf
   g.pending = g.pending.filter((p) => p.itemId !== itemId);
   g.pending.push({ itemId, name: HUB.pretty(HUB.baseOf(itemId)), rarity: HUB.rarityOf(itemId), qty, unit, at: Date.now(), confirmed, state: 'waiting' });
 };;
-HUB.onMyListings = HUB.onMyListings = function onMyListings(id, list) {
+HUB.onMyListings = HUB.onMyListings = function onMyListings(id, list, ev = {}) {
   const g = HUB.rt(id);
-  g.myListings = { list, at: Date.now() };
+  g.myListings = { list, at: Date.now(), pending: ev.pending || 0, soldToday: ev.soldToday || 0 };
   for (const p of g.pending) {
     if (list.some((m) => m.itemId === p.itemId)) p.state = 'listed';
     else if (Date.now() - p.at > HUB.LISTING_DELAY_MS + 60 * 1000 && p.state === 'waiting') p.state = p.confirmed || !(g.adapter.inv && g.adapter.inv.get(p.itemId)) ? 'notSeen' : 'failed';

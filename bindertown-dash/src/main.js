@@ -610,7 +610,7 @@ function handleEvents(id, events) {
         if (ev.worthChecking && ev.id) { g.valuableWait.set(ev.id, { qty: ev.qty, at: Date.now() }); HUB.requestPrice(id, ev.id); }
         break;
       case 'fieldBosses': onFieldBosses(ev.list); break;
-      case 'myListings': HUB.onMyListings(id, ev.list); break;
+      case 'myListings': HUB.onMyListings(id, ev.list, ev); break;
       case 'marketResult': g.lastMarket = { ok: ev.ok, reason: ev.reason, at: Date.now() }; break;
       case 'sold': if (!ev.auto && ev.silver > 0) g.soldSilver = (g.soldSilver || 0) + ev.silver; break; // the NPC shop's answer (Gold earned)
       case 'worldEvent': onWorldEvent(ev); break;
@@ -1675,6 +1675,7 @@ app.whenReady().then(() => {
     ['bounties', HUB.bountyTick, 20000],
     ['bag: junk / salvage / market where it stands', HUB.bagTick, 60000, 75000],
     ['loot: AUTO never picks up Normal / Magic gear', HUB.lootTick, 5 * 60000, 90000],
+    ['market: collect sale Gold, take down undercut listings', HUB.marketUpkeepTick, 10 * 60000, 120000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['remember the open accounts (reopened after a PC restart)', () => { const ids = HUB.openGames().filter(([, g]) => !g.demo).map(([id]) => id); if (JSON.stringify(ids) !== JSON.stringify(HUB.store.data.openAtExit || [])) { HUB.store.data.openAtExit = ids; HUB.store.save(); } }, 60000, 60000],
     ['update while nobody is at the PC', HUB.awayUpdateTick, 5 * 60000, 10 * 60000],
