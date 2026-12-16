@@ -18,13 +18,19 @@
     </div>
     <div class="actions">
       <button id="update-btn" class="update" hidden title="มีเวอร์ชันใหม่ กดเพื่ออัปเดต"></button>
-      <button id="sleep-btn" class="sleepbtn" title="โหมดพักจอ: ดูทุกบัญชีพร้อมกันแบบหน้าพักจอของเกม (อัปเดตทุกวินาที) · ซ่อนหน้าต่างเกมระหว่างพัก เกมยังเล่นต่อ เครื่องเบาลง">🌙 พักจอ</button>
+      <button id="night-btn" class="nightbtn" title="ฝากโปรแกรมดูแลเกมตอนนอน: เงียบไว้ แจ้งเฉพาะเรื่องที่ต้องใช้คน เช้ามีสรุป">🌙 โหมดนอน</button>
+      <button id="bots-btn" title="ผู้ช่วย: ผู้เฝ้าจอ · คุยกับโปรแกรม · บอทตลาด · ผู้คุมตัวละคร · ผู้ตรวจโปรแกรม">🤖 ผู้ช่วย</button>
       <button id="mkt-btn" title="ติดตามราคาตลาดกลางแบบเรียลไทม์ · เช็คราคาไอเทมใดก็ได้">📈 ตลาด</button>
-      <button id="price-btn" title="เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง + ราคาตั้งของชิ้นแบบเดียวกัน">🔍 เช็คราคา</button>
-      <button id="bots-btn" title="บอท AI ในโปรแกรม: บอทตลาด · ผู้คุมตัวละคร · ผู้ตรวจโปรแกรม · ทำอะไรได้ เปิด/ปิด และรายงานผล">🤖 บอท AI</button>
-      <button id="lab-btn" title="หาชุดสกิลที่แรงที่สุด (ฟาร์ม / ตีบอส) ด้วยตัวคำนวณดาเมจของเกมเอง">🧪 Build Lab</button>
-      <button id="toggle-all" title="ซ่อน/แสดงหน้าต่างเกมทุกบัญชีพร้อมกัน (เหมือนคลิกไอคอน BinderDash มุมขวาล่าง)">👁 ซ่อน/แสดงเกม</button>
-      <button id="toggle-settings" title="เปิดหน้าต่างตั้งค่า">⚙ ตั้งค่า</button>
+      <details class="menu" id="tools-menu">
+        <summary title="เครื่องมืออื่นๆ">🧰 เครื่องมือ</summary>
+        <div class="menu-list">
+          <button id="price-btn" title="เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง">🔍 เช็คราคาทีละชิ้น</button>
+          <button id="lab-btn" title="หาชุดสกิลที่แรงที่สุด (ฟาร์ม / ตีบอส) ด้วยตัวคำนวณดาเมจของเกมเอง">🧪 Build Lab</button>
+          <button id="sleep-btn" title="ดูทุกบัญชีพร้อมกันบนจอเดียว (อัปเดตทุกวินาที)">🖥 จอรวมทุกบัญชี</button>
+          <button id="toggle-all" title="ซ่อน/แสดงหน้าต่างเกมทุกบัญชีพร้อมกัน">👁 ซ่อน/แสดงหน้าต่างเกม</button>
+        </div>
+      </details>
+      <button id="toggle-settings" class="iconbtn" title="ตั้งค่า">⚙</button>
     </div>
   </header>
 
@@ -33,6 +39,7 @@
     <div class="sl-grid" id="sl-grid"></div>
     <div class="sl-foot"><button id="sl-exit" class="primary">☀ กลับ Dashboard</button><small>หน้าต่างเกมที่ซ่อนไว้จะกลับมาเอง · กด Esc ก็ได้</small></div>
   </div>
+  <div id="night-bar" class="nightbar" hidden></div>
   <div id="events" class="events" hidden></div>
   <div id="banner" class="banner" hidden></div>
 
@@ -58,6 +65,7 @@
           </div>
           <div class="pbuttons" id="d-buttons"></div>
         </div>
+        <div class="watchstrip" id="d-health"></div>
         <div class="bars">
           <div class="barbox"><div class="barlabel"><span class="l-hp">HP</span><span id="d-hp-t"></span></div><div class="bar hp"><i id="d-hp"></i></div></div>
           <div class="barbox"><div class="barlabel"><span class="l-sp">SP</span><span id="d-sp-t"></span></div><div class="bar sp"><i id="d-sp"></i></div></div>
@@ -70,7 +78,6 @@
         <div class="controls" id="d-controls"></div>
         <div class="daily" id="d-daily"></div>
         <div class="advice" id="d-advice"></div>
-        <div class="syshealth" id="d-health"></div>
       </section>
 
       <div class="logs">
@@ -155,6 +162,8 @@
   <script src="lab.js"></script>
   <script src="market.js"></script>
   <script src="sleep.js"></script>
+  <script src="bots.js"></script>
+  <script src="nightcare.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

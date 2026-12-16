@@ -43,7 +43,7 @@ function fix(id, g, what, text) {
 }
 // the other fixers (AUTO stuck, AUTO back on, page reload) write here too: one journal per character
 HUB.keeperNote = (id, g, what, text) => { try { fix(id, g, what, text); } catch { /* never in the way of the fix itself */ } };
-const atWindow = (g) => !!(g.win && !g.win.isDestroyed() && g.win.isFocused());
+const atWindow = HUB.atWindow;
 
 HUB.keeperCheck = async function keeperCheck(id, g) {
   const k = K(g); const now = Date.now(); const st = g.data.stats;
@@ -132,7 +132,7 @@ HUB.botsInfo = function botsInfo() {
   const chars = HUB.openGames().filter(([, g]) => g.inGame && !g.demo).map(([id, g]) => {
     const k = K(g); const L = HUB.keeperLearned(id); const map = HUB.mapOf(g); const here = L.maps[map];
     return {
-      id, name: g.data.stats.name || (HUB.account(id) || {}).name || String(id), state: k.state || 'ok', note: k.note || 'รอรอบแรก',
+      id, name: HUB.charName(id, g), state: k.state || 'ok', note: k.note || 'รอรอบแรก',
       map: HUB.mapName(map), learned: here || null, home: L.home && L.home !== map ? HUB.mapName(L.home) : '',
       premium: !!HUB.isPremium(id, g), screen: HUB.watchScreen ? HUB.watchScreen(id, g) : [], listings: g.listingCheck ? { ...g.listingCheck, rows: g.listingCheck.rows.slice(0, 60) } : null, fixes: (k.fixes || []).filter((f) => now - f.at < 6 * 3600000).slice(-10).reverse(),
     };

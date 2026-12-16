@@ -162,7 +162,7 @@ async function stuckCheck(id, g) {
   if (ui.auto && (ui.mode === 'fish' || (ui.mode === 'gather' && now - (g.lastGatherAt || 0) < 10 * 60000))) { g.autoSeenOffAt = now; return; }
   if (!ui.auto) {
     // AUTO off: the player's choice while someone is at the game; with nobody at the game window for 10 minutes it is put back on
-    const away = !(g.win && !g.win.isDestroyed() && g.win.isFocused()) && (!g.focusAt || now - g.focusAt > 10 * 60000);
+    const away = !HUB.atWindow(g) && (!g.focusAt || now - g.focusAt > 10 * 60000);
     if (s.autoResume === false || !away) { g.autoSeenOffAt = now; return; }
     HUB.log.info(`acc ${id}: AUTO was off on ${map} with nobody at the game window -> AUTO on`);
     g.data.log('other', '▶ AUTO ปิดอยู่และไม่มีคนอยู่หน้าเกม · เปิด AUTO ให้');
@@ -249,7 +249,7 @@ function townWatch(id, g) {
   if (!HUB.isTown(map) || HUB.driverOf(g)) { g.townSince = 0; g.townSaid = false; return; }
   if (!g.townSince) g.townSince = now;
   if (g.townSaid || now - g.townSince < 10 * 60000) return;
-  if (g.win && !g.win.isDestroyed() && g.win.isFocused()) return; // the player is at the game: on purpose
+  if (HUB.atWindow(g)) return; // the player is at the game: on purpose
   g.townSaid = true;
   HUB.log.info(`acc ${id}: standing in ${map} for 10 min, not farming`);
   HUB.notify(id, 'idle', `🏙 ยืนอยู่ในเมือง ${HUB.mapName(map)} 10 นาทีแล้ว ไม่ได้ฟาร์ม${HUB.isPremium(id, g) ? '' : ' (ไม่มี Premium: ตายแล้วเกิดในเมือง)'} · พาไปจุดฟาร์มเองแล้วเปิด AUTO`);

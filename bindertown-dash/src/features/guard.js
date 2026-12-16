@@ -108,7 +108,7 @@ function rememberLock(id, itemId, on) {
 async function guardAct(id, g, scan) {
   const s = HUB.store.data.settings; const mode = s.guardMode || 'observe';
   if (mode === 'observe') return null;
-  if (g.win && !g.win.isDestroyed() && g.win.isFocused()) { g.guardNote = 'ผู้เล่นอยู่หน้าเกม: ไม่ล็อก'; return null; }
+  if (HUB.atWindow(g)) { g.guardNote = 'ผู้เล่นอยู่หน้าเกม: ไม่ล็อก'; return null; }
   if (HUB.driverOf(g)) { g.guardNote = `รอ ${HUB.DRIVE_TH[HUB.driverOf(g)] || HUB.driverOf(g)}`; return null; }
   const today = HUB.guardDoneToday(id);
   const run = { locked: [], salvaged: [] };

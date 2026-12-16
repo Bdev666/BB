@@ -21,3 +21,14 @@ module.exports.pageRun = async (g, js, what = 'page script') => {
     return null;
   }
 };
+
+// ---------- small shared checks (one place instead of a copy in every bot) ----------
+const H = module.exports;
+// the player is at this game window right now: the bots keep their hands off
+H.atWindow = (g) => !!(g && g.win && !g.win.isDestroyed() && g.win.isFocused());
+// the character's name as the player knows it
+H.charName = (id, g) => (g && g.data && g.data.stats && g.data.stats.name) || ((H.account && H.account(id)) || {}).name || String(id);
+// at a world boss arena or in a raid: no market or bag work there
+H.inEvent = (g) => !!((H.WORLD_ARENAS && H.mapOf && H.WORLD_ARENAS.has(H.mapOf(g))) || (H.inRaid && H.inRaid(g)));
+// in the game, online, not a demo: what every bot round starts from
+H.playing = (g) => !!(g && g.inGame && !g.demo && g.status === 'online');

@@ -18,9 +18,9 @@ HUB.botSay = function botSay(who, text, acc = null) {
 };
 HUB.botTimeline = (n = 60) => timeline.slice(-n).reverse();
 
-const nameOf = (id, g) => g.data.stats.name || (HUB.account(id) || {}).name || String(id);
+const nameOf = HUB.charName;
 const G = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
-const atWindow = (g) => !!(g.win && !g.win.isDestroyed() && g.win.isFocused());
+const atWindow = HUB.atWindow;
 
 // what changed on the board since the last look: sold, undercut, back to "sells"
 function compare(id, g, before, after) {
@@ -130,7 +130,7 @@ HUB.watcherTick = async function watcherTick() {
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || g.data.stats.dead || g.bagBusy) continue;
     if (!HUB.isPremium(id, g) || atWindow(g)) continue; // the market from the HUD is Premium; the player at the game is left alone
-    if ((HUB.WORLD_ARENAS && HUB.WORLD_ARENAS.has(HUB.mapOf(g))) || (HUB.inRaid && HUB.inRaid(g))) continue;
+    if (HUB.inEvent(g)) continue;
     const c0 = g.listingCheck; if (c0 && Date.now() - c0.at < LOOK_MS) continue;
     const before = c0 ? { rows: c0.rows, soldToday: g.myListings ? g.myListings.soldToday : 0 } : null;
     const r = await HUB.listingCheckNow(id).catch((e) => ({ ok: false, error: e.message })); // eslint-disable-line no-await-in-loop

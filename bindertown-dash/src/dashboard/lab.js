@@ -627,13 +627,22 @@ function openSpam(a) {
   ]);
 }
 
+// the play buttons stay in view; "items & money" and "build" fold under one line (opened state remembered)
+let ctlMoreOpen = (() => { try { return localStorage.getItem('ctl-more') === '1'; } catch { return false; } })();
+function foldMore(nodes) {
+  const groups = nodes.filter((n) => n && n.classList && n.classList.contains('ctl-group'));
+  if (groups.length < 2) return nodes;
+  const more = el('details', { class: 'ctl-more', ...(ctlMoreOpen ? { open: '' } : {}) }, el('summary', {}, '💰 ของและเงิน · 🧪 บิลด์'), ...groups.slice(1));
+  more.addEventListener('toggle', () => { ctlMoreOpen = more.open; try { localStorage.setItem('ctl-more', ctlMoreOpen ? '1' : ''); } catch { /* */ } });
+  return nodes.filter((n) => !groups.slice(1).includes(n)).flatMap((n) => (n === groups[0] ? [n, more] : [n]));
+}
 function renderControls(a) {
   const s = (detail && detail.stats) || {};
   const live = a.status === 'online';
   const etc = ((detail && detail.bag) || []).filter((it) => it.ids && it.ids.some((x) => /^drop_/.test(x.id)));
   const etcQty = etc.reduce((t, it) => t + it.qty, 0);
   const key = JSON.stringify([a.id, live, s.auto, s.sleeping, s.dead, etcQty, !!s.premium, gearCount(), tradableGear().length, a.autoRespawn, a.bounty, a.deaths && a.deaths.perHour, a.driver, a.spam, a.premium, a.premiumMode, a.premiumGame, a.turbo && [a.turbo.running, a.turbo.level]]);
-  rebuild($('#d-controls'), key, () => (live ? [
+  rebuild($('#d-controls'), key, () => foldMore(live ? [
     el('div', { class: 'ctl-group' }, el('div', { class: 'ctl-gh' }, '▶ การเล่น'), el('div', { class: 'ctl-row' },
       el('button', { class: 'ctl' + (s.auto ? ' on' : ''), title: 'เปิด/ปิด AUTO ของเกม (เหมือนกดปุ่ม AUTO ในเกม)', onclick: () => cmd('auto') }, s.auto ? '■ AUTO เปิดอยู่' : '▶ AUTO ปิดอยู่'),
       el('button', { class: 'ctl', title: 'โหมดพักจอของเกม: จอมืด ประหยัดเครื่อง AUTO ทำงานต่อ (กลับมาได้ที่หน้าเกม กดค้าง 3 วิ)', onclick: () => cmd('sleep') }, s.sleeping ? '☾ พักจออยู่' : '☾ พักจอ'),

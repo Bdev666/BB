@@ -87,8 +87,7 @@ HUB.marketBotTick = async function marketBotTick() {
   for (const [id, g] of accs) {
     if (g.bagBusy || (g.botListAt && Date.now() - g.botListAt < LIST_EVERY_MS)) continue;
     if (!HUB.isPremium(id, g)) continue;
-    if ((HUB.WORLD_ARENAS && HUB.WORLD_ARENAS.has(HUB.mapOf(g))) || (HUB.inRaid && HUB.inRaid(g))) continue;
-    if (g.win && !g.win.isDestroyed() && g.win.isFocused()) continue; // the player is at the game window
+    if (HUB.inEvent(g) || HUB.atWindow(g)) continue; // a world boss / raid, or the player is at the game window
     if (!HUB.listCandidates(g).some((c) => fresh(g, c.id))) continue;
     g.botListAt = Date.now();
     const r = await HUB.listNow(id).catch((e) => ({ ok: false, error: e.message })); // eslint-disable-line no-await-in-loop

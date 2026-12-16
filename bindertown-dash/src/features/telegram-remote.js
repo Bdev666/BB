@@ -33,6 +33,7 @@ const ALERT_TH = { disconnect: 'หลุดจากเซิร์ฟเวอ
 const botLine = () => { if (!HUB.marketBotStats) return ''; const b = HUB.marketBotStats(); return `\n🤖 บอทตลาด: ถามตลาด ${b.asked} ครั้ง · ใช้คำตอบเดิมของชนิด+เกรดเดียวกัน ${b.served + b.shared} ชิ้น · ลงขายเอง ${b.listed} ชิ้น (ตั้งแต่ ${clock(b.since)})`; };
 // /set: the automations worth switching from a phone: [setting, what it does]
 const SWITCH = {
+  นอนอัตโนมัติ: ['nightAuto', '🌙 เข้าโหมดนอนเองตามเวลาที่ตั้ง'],
   เฝ้าจอ: ['watcher', 'ผู้เฝ้าจอ: ดูตลาดทุก 5 นาที บอกเมื่อขายได้/โดนตัดราคา'], สรุปรายชั่วโมง: ['watcherHourly', 'ผู้เฝ้าจอ: ส่งสรุปทุกชั่วโมงเข้า Telegram'],
   บอทตลาด: ['marketBot', 'บอทตลาด: ถามราคา/แชร์ราคาแทนทุกบัญชี'], ผู้คุม: ['keeper', 'ผู้คุมตัวละคร (ทั้งหมด)'],
   ผู้คุมเกิด: ['keeperRespawn', 'ผู้คุม: กดเกิดเมื่อตายค้าง'], ผู้คุมรีเซ็ต: ['keeperKick', 'ผู้คุม: รีเซ็ต AUTO เมื่อฟาร์มช้า'],
@@ -115,6 +116,7 @@ const HELP = [
   '/watch — ราคาตลาดที่ติดตาม (/watch find ชื่อ)',
   '/listings all — ของที่ลงขายอยู่',
   '/review — ผู้ตรวจโปรแกรม: วันนี้โปรแกรมทำอะไรกับของ กันคำสั่งผิดกฎอะไรไว้',
+  '/night on|off — 🌙 ดูแลตอนนอน (หรือพิมพ์ "ไปนอน" / "ตื่นแล้ว")',
   '/eyes — ผู้เฝ้าจอ: จอของแต่ละตัวตอนนี้ (หลุด/ตาย/AUTO/ยา/กระเป๋า/ต้องการคนไหม)',
   '/keeper — ผู้คุมตัวละคร: แต่ละตัวฟาร์มปกติไหม เรียนรู้อะไร แก้อะไรไป',
   '/report 7 — รายได้เฉลี่ยย้อนหลัง',
@@ -128,7 +130,7 @@ const HELP = [
 ].join('\n');
 // the "/" menu in Telegram
 const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc', 'ละเอียดบัญชี เช่น /acc 1'], ['money', 'รายได้'], ['alerts', 'ปัญหาที่ค้างอยู่'], ['shot', 'ภาพหน้าจอเกม เช่น /shot 1'],
-  ['bag', 'กระเป๋า'], ['eyes', 'ผู้เฝ้าจอ: ดูจอทุกตัว'], ['keeper', 'ผู้คุมตัวละคร'], ['review', 'ผู้ตรวจโปรแกรม'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
+  ['bag', 'กระเป๋า'], ['night', '🌙 ดูแลตอนนอน'], ['eyes', 'ผู้เฝ้าจอ: ดูจอทุกตัว'], ['keeper', 'ผู้คุมตัวละคร'], ['review', 'ผู้ตรวจโปรแกรม'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
   ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
   ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['bounty', 'ค่าหัว /bounty on all'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
@@ -179,6 +181,8 @@ function naturalToCommands(text) {
   if (/เงียบ|งดแจ้งเตือน|(?<!เ)ปิดแจ้งเตือน|mute/i.test(t)) { const n = numsOut(t)[0] || '1'; return [`/mute ${n}${/นาที|min|m\b/i.test(t) ? 'm' : 'h'}`]; }
   if (/ซ่อน|(?<!เ)ปิดจอ|(?<!เ)ปิดหน้าจอ/.test(t)) return ['/windows hide']; // the screens only: the games keep playing
   if (/ตีบวก|refine/i.test(t)) return off ? each('/refine', '1').map((c) => c + ' stop') : each('/refine');
+  if (/ตื่นแล้ว|เลิกนอน|ปิดโหมดนอน|good ?morning/i.test(t)) return ['/night off'];
+  if (/ไปนอน|จะนอน|ฝากดูแล|โหมดนอน|good ?night/i.test(t)) return ['/night on'];
   if (/เฝ้าจอ|เฝ้าเกม|ผู้เฝ้า|จอเป็นไง|ตัวละครเป็นไง|eyes/i.test(t) && !/ปิด|เปิด|สวิตช์/.test(t)) return ['/eyes'];
   if (/ภาพ|แคป|ถ่าย|ส่อง|screenshot|shot|ขอดูจอ|ดูจอ/i.test(t)) return each('/shot');
   if (/แสดง|โชว์|show|เปิดจอ|เปิดหน้า/i.test(t) && !/สถานะ/.test(t)) return acc && acc !== 'all' ? [`/show ${acc}`] : ['/windows show'];
@@ -613,6 +617,12 @@ async function remoteCommand(text) {
         return price ? `🔔 แจ้งเมื่อ ${x.name} ${below ? '≤' : '≥'} ${shortNum(price)} G` : `🔕 เลิกแจ้ง${below ? 'ราคาต่ำ' : 'ราคาสูง'} ${x.name}`;
       }
       return 'ใช้: /watch · /watch find ชื่อ · /watch add เลข [เกรด] · /watch check เลข [เกรด] · /watch del เลข · /watch below|above เลข ราคา';
+    }
+    case '/night': {
+      if (/^(on|เปิด|1)$/i.test(arg)) { HUB.nightStart('Telegram'); return '🌙 เริ่มดูแลตอนนอนแล้ว · เงียบไว้ แจ้งเฉพาะเรื่องที่ต้องใช้คน · พิมพ์ "ตื่นแล้ว" เพื่อรับสรุป'; }
+      if (/^(off|ปิด|0)$/i.test(arg)) return HUB.nightEnd('Telegram') || 'ไม่ได้อยู่ในโหมดนอน';
+      const n = HUB.store.data.night || {}; const st = HUB.store.data.settings;
+      return n.on ? `🌙 กำลังดูแลตอนนอนตั้งแต่ ${clock(n.since)}${n.until ? ` ถึง ${clock(n.until)}` : ''}\n\n${HUB.nightReport()}` : `☀ ไม่ได้อยู่ในโหมดนอน · นอนอัตโนมัติ: ${st.nightAuto ? `${st.nightFrom}-${st.nightTo}` : 'ปิด'}\n/night on · /night off${n.last ? `\n\nสรุปครั้งล่าสุด:\n${n.last.text}` : ''}`;
     }
     case '/eyes': return HUB.watcherScreenText ? HUB.watcherScreenText() : 'ผู้เฝ้าจอยังไม่พร้อม';
     case '/listings': {

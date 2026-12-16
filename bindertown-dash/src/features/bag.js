@@ -279,7 +279,7 @@ HUB.bagTick = async function bagTick() {
     const w = Number(g.data.stats.weightPct); if (!Number.isFinite(w) || w < (s.bagAt ?? 60)) continue;
     if (g.bagNextAt && now < g.bagNextAt) continue;
     if (HUB.WORLD_ARENAS.has(HUB.mapOf(g)) || HUB.inRaid(g)) continue;
-    if (g.win && !g.win.isDestroyed() && g.win.isFocused()) continue; // the player is at the game: maybe sorting by hand
+    if (HUB.atWindow(g)) continue; // the player is at the game: maybe sorting by hand
     g.bagNextAt = now + 10 * 60000;
     await HUB.bagRun(id, 'auto').catch((e) => HUB.log.warn(`acc ${id}: bag: ${e.message}`)); // eslint-disable-line no-await-in-loop
   }

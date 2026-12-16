@@ -105,6 +105,7 @@ function publicState() {
     update: { ...updater.state(), current: app.getVersion() },
     bosses: HUB.bossView(),
     events: HUB.eventsView(),
+    night: (() => { const n = HUB.store.data.night || {}; return { on: !!n.on, since: n.since || 0, until: n.until || 0, last: n.last || null }; })(),
     accounts: HUB.store.data.accounts.map((a) => {
       const g = HUB.rt(a.id);
       return {
@@ -120,6 +121,7 @@ function publicState() {
         turbo: HUB.refineView(g),
         advice: g.advice || [],
         health: (() => { try { return HUB.sysHealth(a.id, g); } catch { return []; } })(),
+        screen: (() => { try { return g.inGame && !g.demo && HUB.watchScreen ? HUB.watchScreen(a.id, g) : []; } catch { return []; } })(), // what the watcher sees
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
         driver: (() => { const d = HUB.driverOf(g); return d ? HUB.DRIVE_TH[d] : ''; })(),
         deaths: HUB.deathCost(a.id, g),
@@ -159,6 +161,7 @@ HUB.notify = function notify(id, kind, text) {
   if (HUB.botSay && !/^(🛡|🔎|🏷|🙋 ผู้เฝ้าจอ|👁)/.test(String(text))) HUB.botSay('game', text, id); // the watcher's timeline sees what the game said
   const group = kind.startsWith('item:') ? 'itemLow' : kind.startsWith('potion:') ? 'potion' : kind === 'weightFull' ? 'weight' : kind;
   if (s.notify[group] === false) return;
+  if (HUB.nightLets && !HUB.nightLets(id, kind, text)) return; // 🌙 night care: kept for the morning report, the phone stays quiet
   // id null = about the game world (bosses), not one account
   const g = id == null ? null : HUB.rt(id);
   if (g && g.demo) return; // demo data never notifies
@@ -913,6 +916,7 @@ require('./features/auditor');
 require('./features/keeper');
 require('./features/listing-check');
 require('./features/watcher');
+require('./features/night');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1152,6 +1156,7 @@ function updateTray() {
   const open = HUB.openGames().length;
   tray.setToolTip(`BinderDash · เปิดอยู่ ${open} บัญชี${anyAlert ? ' · มีเรื่องต้องดู' : ''}`);
 }
+HUB.hideAllGames = () => { for (const [id] of HUB.openGames()) hideGame(id); };
 function toggleAllGames() {
   const open = HUB.openGames();
   const anyVisible = open.some(([, g]) => g.win.isVisible());
@@ -1269,9 +1274,10 @@ function registerIpc() {
   // every settings change goes through here (the settings page, the Telegram /set)
   HUB.applySettings = (patch) => {
     const s = HUB.store.data.settings;
+    for (const k of ['nightFrom', 'nightTo']) if (patch[k] !== undefined && /^\d{1,2}:\d{2}$/.test(String(patch[k]))) s[k] = String(patch[k]).padStart(5, '0');
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'autoUpdateAway', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'autoUpdateAway', 'nightAuto', 'nightHide', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
@@ -1348,6 +1354,7 @@ function registerIpc() {
   handle('claim-rewards', (id) => HUB.claimRewards(id));
   handle('bots-info', () => HUB.botsInfo());
   handle('bot-ask', (text) => HUB.botAsk(text));
+  handle('night', (on) => (on ? HUB.nightStart('ปุ่ม') : { report: HUB.nightEnd('ปุ่ม') }));
   handle('listing-check', async (id) => { const ids = id ? [id] : HUB.openGames().map(([i]) => i); const out = []; for (const i of ids) out.push({ id: i, ...(await HUB.listingCheckNow(i).catch((e) => ({ ok: false, error: e.message }))) }); return out; }); // eslint-disable-line no-await-in-loop
   handle('listing-cancel', (a) => HUB.listingCancel(a && a.id, a && a.listingId));
   handle('farm-maps', (id) => { const g = HUB.games.get(id); return { rows: HUB.farmSummary(id, (g && g.data.stats.level) || 0), level: (g && g.data.stats.level) || 0, here: g ? HUB.mapOf(g) : '' }; });
@@ -1672,6 +1679,7 @@ app.whenReady().then(() => {
     ['market bot: one ask per kind + grade for all bags, list what really sells', () => HUB.marketBotTick(), 2 * 60000, 90000],
     ['character keeper: learned farm rate, steps in when it goes wrong', () => HUB.keeperTick(), 60000, 120000],
     ['program reviewer: what BinderDash did, checked', HUB.auditReviewTick, 10 * 60000, 5 * 60000],
+    ['night care: the schedule and the hourly round', () => HUB.nightTick(), 60000, 30000],
     ['watcher: the market looked at like a person at the board, every bot\'s word in one timeline', () => HUB.watcherTick(), 60000, 150000],
     ['respawn in place', HUB.autoRespawnTick, 15000],
     ['farm: ledger, stuck AUTO, town / death notes', HUB.farmTick, 15000],
