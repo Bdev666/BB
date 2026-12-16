@@ -148,6 +148,11 @@ function rememberListed(id, itemId) {
 // a piece BinderDash listed once (1.8.9+) that is back in the bag did not sell (taken down after 24 h, or mailed back after 3 days):
 // it is never listed again, it is salvaged (16 Dec, the player: "if it doesn't sell, salvage it")
 HUB.listedOnce = (itemId) => { if (!String(itemId).includes('#')) return false; const u = uuidOf(itemId); return (HUB.store.data.accounts || []).some((a) => (a.bdOnce || []).includes(u)); };
+// kinds that did NOT sell when BinderDash listed them (taken down unsold after 24 h): not listed again for 7 days, whatever the numbers say
+// (buyers pick by affixes too: the history is per kind + grade, so a kind that just failed is the best evidence there is)
+const MISS_MS = 7 * 864e5;
+HUB.marketMiss = (itemId) => { const k = HUB.marketKeyOf ? HUB.marketKeyOf(itemId) : HUB.baseOf(itemId); const m = HUB.store.data.marketMiss || (HUB.store.data.marketMiss = {}); m[k] = Date.now(); for (const [x, t] of Object.entries(m)) if (Date.now() - t > MISS_MS) delete m[x]; HUB.store.save(); };
+HUB.missedKind = (itemId) => { const m = HUB.store.data.marketMiss || {}; const k = HUB.marketKeyOf ? HUB.marketKeyOf(itemId) : HUB.baseOf(itemId); return !!(m[k] && Date.now() - m[k] < MISS_MS); };
 HUB.isOwnListing = (id, itemId) => { const a = HUB.account(id) || {}; return String(itemId).includes('#') && (a.bdListed || []).includes(uuidOf(itemId)); };
 
 // ---------- the market upkeep (Premium: the market works from the HUD), every 10 minutes ----------
@@ -179,7 +184,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
   if (HUB.store.data.settings.autoList === false) return out;
   for (const x of HUB.staleListings(id, g).slice(0, 5)) {
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break; // eslint-disable-line no-await-in-loop
-    out.cancelled++; HUB.bagLedger(id).relisted++;
+    out.cancelled++; HUB.bagLedger(id).relisted++; try { HUB.marketMiss(x.itemId); } catch (e) { HUB.log.warn(`market miss: ${e.message}`); }
     HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, unsold for 24 h) -> salvage`);
     g.data.log('other', `🏷 ${HUB.pretty(HUB.baseOf(x.itemId))} ขายไม่ออกใน 24 ชม. → ถอนกลับมาย่อย`);
     await HUB.sleep(600); // eslint-disable-line no-await-in-loop

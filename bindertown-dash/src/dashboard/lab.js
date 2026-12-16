@@ -565,10 +565,10 @@ async function openMarketSell(opt = {}) {
       const q = p.q; const last = p.last || (p.basis === 'last' ? p.price : 0); const low = p.low || (p.basis === 'listed' ? p.price : 0);
       const ask = q && q.ask ? Math.round(q.ask) : last && low ? Math.min(last, low) : last || (low ? low - 1 : 0);
       r.info.textContent = q && q.fair
-        ? `ราคากลาง ${G(Math.round(q.fair))} (ขายจริง ${q.sold14 ?? '?'} ครั้ง/14 วัน)${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · ${q.sellable ? `แนะนำตั้ง ${G(ask)}` : `⚠ ขายช้า: ${q.why || 'ไม่แน่ใจว่าจะขายออก'}`}`
+        ? `ราคากลาง ${G(Math.round(q.fair))} (ขายจริง ${q.sold14 ?? '?'} ครั้ง/14 วัน)${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · ${q.sure ? `ขายออกชัวร์ · แนะนำตั้ง ${G(ask)}` : `⚠ ไม่ชัวร์ว่าขายออก: ${q.sureWhy || q.why || 'ไม่แน่ใจ'}`}`
         : last || low ? `ตลาด: ${last ? `ขายล่าสุด ${G(last)}` : 'ยังไม่เคยขายออก'}${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · วางขาย ${p.stock || 0} · ขาย 7 วัน ${p.vol7 || 0}` : 'ยังไม่มีคนขายชนิด+เกรดนี้ในตลาด';
       if (ask > 0) r.price.value = String(Math.max(1, ask));
-      r.box.checked = ask > 0 && ask >= min && (!q || q.sellable);
+      r.box.checked = ask > 0 && ask >= min && !!(q && q.sure);
     }
   };
   minBox.addEventListener('change', () => { for (const r of rows) r.filled = false; fill(); });

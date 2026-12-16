@@ -203,7 +203,21 @@ function marketQuote(q, now = Date.now()) {
   else if (kept.length < all.length * 0.6) why = `ราคาที่ขายจริงกระจายมาก (${all.length - kept.length} จาก ${all.length} ครั้งห่างจากราคากลางเกิน 3 เท่า) ตลาดไม่นิ่ง`;
   else if (!sold7) why = '7 วันล่าสุดไม่มีใครซื้อ';
   else if (ask < fair * 0.5 && sold7 < 5) why = `มีคนตั้งขาย ${G(lowest)} G ต่ำกว่าราคาที่ขายได้จริง (${G(fair)} G) มาก ตลาดไม่นิ่ง`;
-  return { fair, ask, sellable: !why, why, sold14, sold7, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
+  // "sure to sell" (16 Dec, the player: listings sat for days, then came back - a slot and the fee lost): what the market LISTS for us.
+  //   · real sales from the sell guide (not the board's day series), 3+ in 7 days and one in the last 48 h (the market is alive now)
+  //   · the ask is not a dump: at least 70% of the fair price (a far cheaper listing means the price is falling - not now)
+  //   · it should go within a day (the listing is taken down after 24 h): (listings at or under our ask + ours) / sales per day <= 1
+  const perDay = sold7 / 7;
+  const lastSale = kept.length ? Math.max(...kept.map((x) => x.t)) : 0;
+  const ahead = ask ? real.filter((n) => n <= ask).length : 0;
+  const days = perDay ? (ahead + 1) / perDay : Infinity;
+  let sureWhy = why;
+  if (!sureWhy && src !== 'sales') sureWhy = 'ยังไม่ได้ดูประวัติการขายทีละครั้ง';
+  else if (!sureWhy && sold7 < 3) sureWhy = `ขายช้า: 7 วันขายแค่ ${sold7} ครั้ง`;
+  else if (!sureWhy && now - lastSale > 2 * DAY) sureWhy = `ไม่มีคนซื้อมา ${Math.floor((now - lastSale) / 36e5)} ชม.`;
+  else if (!sureWhy && ask < fair * 0.7) sureWhy = `มีคนตั้งถูกกว่าราคาที่ขายได้จริงมาก (${G(lowest)} vs ${G(fair)} G) ราคากำลังลง`;
+  else if (!sureWhy && days > 1) sureWhy = `คาดว่าใช้ ~${days.toFixed(1)} วันกว่าจะขายออก (ประกาศราคาเท่า/ต่ำกว่าเรา ${ahead} ชิ้น · ขาย ~${perDay.toFixed(1)} ชิ้น/วัน)`;
+  return { fair, ask, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
 }
 
 // Season Pass bonus boxes (build 20261212, game code): past the last tier every xpPerTier XP gives one box, free, until the season ends;

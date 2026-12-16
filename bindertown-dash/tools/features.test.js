@@ -178,7 +178,7 @@ t('store: the Telegram token is encrypted on disk, plain in memory, migrated fro
   } finally { Store.secretCodec = null; fs.rmSync(d, { recursive: true, force: true }); }
 });
 const HUB_Q = (x) => require('../src/game-adapter').marketQuote(x);
-const Q = (fair, ask) => ({ fair, ask, src: 'sales', sellable: true, why: '', sold14: 4, sold7: 2, lowest: 0, outliers: 0 });
+const Q = (fair, ask) => ({ fair, ask, src: 'sales', sellable: true, why: '', sure: true, sureWhy: '', perDay: 2, days: 0.5, sold14: 14, sold7: 14, lowest: 0, outliers: 0 });
 // ---- item guard: one verdict per piece from real market numbers (the old rules "would lock" 118 of 145 and salvage 0) ----
 t('guard: lock what the player invested in, list a proven dear sale, salvage the rest, ask the market first for Rare / Epic / marked', () => {
   const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, mwList: HUB.mwList, pretty: HUB.pretty };
@@ -248,7 +248,7 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   HUB.baseOf = (id) => String(id).split(/[|#+^*~@$&!%]/)[0]; HUB.rarityOf = (id) => (/\|epic/.test(id) ? 'epic' : 'normal'); HUB.isTidebound = () => false;
   HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.farmDirty = () => {}; HUB.mapOf = () => 'valebrook'; HUB.inRaid = () => false; keep.priceGear = HUB.priceGear; HUB.priceGear = async () => 0;
   const inv = new Map([['drop_fang', 120], ['drop_hide', 30], ['sword_t3#a', 1], ['bow_t2#b', 1], ['axe_t12|epic#dear', 1], ['robe_t12|epic#new', 1], ['ring_t8&3#s', 1], ['iron_ore', 400], ['potion', 50], ['helm_t2#bound', 1], ['shield_t10_tide#tb', 1], ['staff_t4^ins_x#in', 1]]);
-  const prices = new Map([['axe_t12|epic#dear', { price: 5000000, basis: 'last', last: 5000000, low: 6000000, q: { fair: 5000000, ask: 5000000, src: 'sales', sellable: true, sold14: 4, sold7: 2, lowest: 6000000 }, at: Date.now() }]]);
+  const prices = new Map([['axe_t12|epic#dear', { price: 5000000, basis: 'last', last: 5000000, low: 6000000, q: { fair: 5000000, ask: 5000000, src: 'sales', sellable: true, sure: true, perDay: 2, days: 0.5, sold14: 14, sold7: 14, lowest: 6000000 }, at: Date.now() }]]);
   const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new Set(['ring_t8&3#s']), bound: new Set(['helm_t2#bound']) }, data: { stats: { weightPct: 80, dead: false }, itemPrices: prices, log: () => {} } };
   HUB.games = new Map([[1, g]]); HUB.openGames = () => [[1, g]]; HUB.isPremium = () => true; HUB.isTidebound = (x) => /_tide#/.test(x);
   const sold = []; const salv = []; const listed = []; const walked = [];
@@ -649,14 +649,15 @@ t('market upkeep: sale Gold collected, an own listing unsold after 24 h taken do
   const now = Date.now(); const day = 25 * 3600000;
   const g = { bagBusy: false, data: { stats: { silver: 1000 }, log() {}, itemPrices: new Map([['axe_t12|epic#mine1', { low: 4000000, last: 5000000, at: now }], ['bow_t12|epic#mine2', { low: 9000000, at: now }], ['ring_t10|rare#player', { low: 1, at: now }]]) } };
   const board = { list: [{ id: 1, itemId: 'axe_t12|epic#mine1', qty: 1, price: 6000000, at: now - day }, { id: 2, itemId: 'bow_t12|epic#mine2', qty: 1, price: 9000000, at: now - day }, { id: 3, itemId: 'ring_t10|rare#player', qty: 1, price: 900000, at: now - day }], pending: 250000, soldToday: 1 };
-  keep.baseOf = HUB.baseOf; keep.pretty = HUB.pretty;
-  Object.assign(HUB, { baseOf: (x) => String(x).split(/[|#]/)[0], pretty: (x) => x, isPremium: () => true, sleep: async () => {}, priceGear: async () => 0, account: () => acct, farmDirty: () => {}, log: { info() {}, warn() {} }, store: { data: { settings: { autoList: true }, bagLedger: {} }, save() {} },
+  keep.baseOf = HUB.baseOf; keep.pretty = HUB.pretty; keep.rarityOf = HUB.rarityOf;
+  Object.assign(HUB, { baseOf: (x) => String(x).split(/[|#]/)[0], rarityOf: (x) => (/\|epic/.test(x) ? 'epic' : 'rare'), pretty: (x) => x, isPremium: () => true, sleep: async () => {}, priceGear: async () => 0, account: () => acct, farmDirty: () => {}, log: { info() {}, warn() {} }, store: { data: { settings: { autoList: true }, bagLedger: {} }, save() {} },
     sendInput: async (id, m) => { sent.push(m); if (m.type === 'marketQuery') g.myListings = { ...board, at: Date.now() }; if (m.type === 'marketCollect') g.data.stats.silver += 250000; return true; } });
   try {
     const r = await HUB.marketUpkeep(1, g);
     assert.strictEqual(r.collected, 250000);
     assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [1, 2], 'every own listing unsold for 24 h comes back; the ring is the player\'s own: never touched');
     const L = HUB.bagLedger(1); assert.strictEqual(L.soldGold, 250000); assert.strictEqual(L.relisted, 2);
+    assert.deepStrictEqual(Object.keys(HUB.store.data.marketMiss).sort(), ['axe_t12|epic', 'bow_t12|epic'], 'kinds that came back unsold are remembered');
   } finally { Object.assign(HUB, keep); }
 });
 t('bag ledger: salvage Gold / Essences / kits measured from the bag, listing fee 1% (min 100)', async () => {
@@ -751,6 +752,24 @@ t('character keeper: learns the usual kill rate per map, kicks AUTO only when fa
     map = 'field_b'; sent.length = 0; await HUB.keeperCheck(3, g); assert.strictEqual(g.keeper.state, 'learn'); assert.strictEqual(sent.length, 0, 'a map it has not learned yet: hands off');
     g.data.stats.dead = true; g.keeper.deadSince = Date.now() - 120000; let resp = 0; const rc = HUB.runCommand; HUB.runCommand = async (i, c) => { if (c === 'respawn') resp++; return { ok: true }; };
     await HUB.keeperCheck(3, g); HUB.runCommand = rc; assert.strictEqual(resp, 1, 'dead over a minute: respawn');
+  } finally { Object.assign(HUB, keep); }
+});
+t('sure to sell: listed only when it goes within a day; a kind that came back unsold rests 7 days', () => {
+  const D = 864e5; const now = Date.now(); const S = (n, unit, every = D / 2) => Array.from({ length: n }, (_, i) => ({ t: now - 3600000 - i * every, unit }));
+  const live = HUB_Q({ sales: S(28, 250000), listed: [247394, 260000, 2473940] }); // ring_t10 Epic, 16 Dec: ~2 a day
+  assert.strictEqual(live.sure, true, live.sureWhy); assert.strictEqual(live.ask, 244920); assert.strictEqual(live.ahead, 0);
+  const slow = HUB_Q({ sales: S(2, 500000, 2 * D), listed: [] }); assert.strictEqual(slow.sure, false); assert.ok(/7 วันขายแค่ 2/.test(slow.sureWhy), slow.sureWhy);
+  const stale = HUB_Q({ sales: S(5, 500000, 0.3 * D).map((x) => ({ ...x, t: x.t - 3 * D })), listed: [] }); assert.strictEqual(stale.sure, false); assert.ok(/ไม่มีคนซื้อมา/.test(stale.sureWhy), stale.sureWhy);
+  const dump = HUB_Q({ sales: S(28, 250000), listed: [150000] }); assert.strictEqual(dump.sure, false, 'someone sells far cheaper: the price is falling');
+  const crowd = HUB_Q({ sales: S(4, 250000, 1.5 * D), listed: [240000, 241000, 242000, 243000] }); assert.strictEqual(crowd.sure, false); assert.ok(/วันกว่าจะขายออก/.test(crowd.sureWhy) || /ขายช้า/.test(crowd.sureWhy), crowd.sureWhy);
+  const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, pretty: HUB.pretty };
+  HUB.baseOf = (id) => String(id).split(/[|#]/)[0]; HUB.rarityOf = () => 'epic'; HUB.pretty = (x) => x; HUB.store = { data: { settings: {} }, save() {} };
+  try {
+    const g = { data: { itemPrices: new Map([['ring_t10|e#1', { price: 250000, basis: 'last', last: 250000, low: 247394, q: live }], ['ring_t10|e#2', { price: 250000, basis: 'last', last: 250000, q: live }], ['neck_t10|e#3', { price: 500000, basis: 'last', last: 500000, q: slow }]]) } };
+    assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#1').action, 'list');
+    assert.strictEqual(HUB.guardRules(g, 'neck_t10|e#3').action, 'wait', 'worth something but slow: kept, not listed');
+    HUB.marketMiss('ring_t10|e#1'); assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#2').action, 'wait', 'the same kind just came back unsold');
+    assert.ok(/พัก 7 วัน/.test(HUB.guardRules(g, 'ring_t10|e#2').why[0]));
   } finally { Object.assign(HUB, keep); }
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });

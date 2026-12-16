@@ -54,13 +54,15 @@ HUB.guardRules = function guardRules(g, id) {
   if (HUB.listedOnce && HUB.listedOnce(id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
   const q = v.q;
-  if (q && q.sellable && q.src === 'sales' && q.ask >= listMin) {
+  // listed only when it is SURE to sell within a day (game-adapter marketQuote q.sure) and its kind did not just fail to sell
+  if (q && q.sure && q.src === 'sales' && q.ask >= listMin && !(HUB.missedKind && HUB.missedKind(id))) {
     // sold for real, again and again, lately: listed at what it sells for (worth listing stays "list" even with listing off: kept, never salvaged)
-    return { action: 'list', why: [`ขายจริง ${q.sold14} ครั้งใน 14 วัน (7 วัน ${q.sold7}) · ราคากลาง ${G(q.fair)} G${q.lowest && q.lowest < q.fair ? ` · ถูกสุดในตลาด ${G(q.lowest)} G` : ''}${q.outliers ? ` · ตัดราคาผิดปกติ ${q.outliers} ครั้ง` : ''} · ตั้งขาย ${G(q.ask)} G`], tier, price: q.ask };
+    return { action: 'list', why: [`ขายออกชัวร์: ~${q.perDay} ชิ้น/วัน คาดขายออกใน ~${Math.max(1, Math.round(q.days * 24))} ชม. · ขายจริง ${q.sold14} ครั้งใน 14 วัน (7 วัน ${q.sold7}) · ราคากลาง ${G(q.fair)} G${q.lowest && q.lowest < q.fair ? ` · ถูกสุดในตลาด ${G(q.lowest)} G` : ''}${q.outliers ? ` · ตัดราคาผิดปกติ ${q.outliers} ครั้ง` : ''} · ตั้งขาย ${G(q.ask)} G`], tier, price: q.ask };
   }
   if (q && q.fair >= listMin) {
     // worth something but it would not sell now: kept and asked again later (never salvaged, never listed at a dream price)
-    return { action: 'wait', why: [`ยังไม่ลงขาย: ${q.why || (q.src !== 'sales' ? 'รอประวัติการขายทีละครั้ง' : `ต้องตั้ง ${G(q.ask)} G ถึงจะขายออก ต่ำกว่าขั้นต่ำ ${G(listMin)} G`)} (ราคากลาง ${G(q.fair)} G)`], tier, price: q.fair };
+    const whyNot = HUB.missedKind && HUB.missedKind(id) ? 'ชนิด+เกรดนี้เพิ่งลงแล้วขายไม่ออก (พัก 7 วัน)' : q.sureWhy || q.why || (q.src !== 'sales' ? 'รอประวัติการขายทีละครั้ง' : `ต้องตั้ง ${G(q.ask)} G ถึงจะขายออก ต่ำกว่าขั้นต่ำ ${G(listMin)} G`);
+    return { action: 'wait', why: [`ยังไม่ลงขาย (ไม่ชัวร์ว่าขายออก): ${whyNot} (ราคากลาง ${G(q.fair)} G)`], tier, price: q.fair };
   }
   if (!q && v.known && v.last >= listMin * 0.7) {
     // an old answer without the sales behind it: ask again (the guide), never list on one sale (1.8.3: 40,000,000 boots)
