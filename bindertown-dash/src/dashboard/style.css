@@ -638,3 +638,8 @@ body.sleeping-view .layout, body.sleeping-view .topbar, body.sleeping-view foote
 .bot-msg.who-app .bot-txt { white-space: pre-wrap; }
 .bot-txt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bot-who { color: var(--muted); font-size: 11.5px; }
+.bot-screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px; }
+.bot-screen { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 12.5px; }
+.bot-screen.lv2 { border-color: var(--warn); } .bot-screen.lv3 { border-color: var(--bad); }
+.bot-screen-h { font-weight: 600; margin-bottom: 2px; }
+.bot-line.l-warn { color: var(--warn); } .bot-line.l-need { color: var(--bad); font-weight: 600; }

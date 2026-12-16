@@ -156,6 +156,7 @@ HUB.pushState = function pushState() {
 // ---------- notifications ----------
 HUB.notify = function notify(id, kind, text) {
   const s = HUB.store.data.settings;
+  if (HUB.botSay && !/^(🛡|🔎|🏷|🙋 ผู้เฝ้าจอ|👁)/.test(String(text))) HUB.botSay('game', text, id); // the watcher's timeline sees what the game said
   const group = kind.startsWith('item:') ? 'itemLow' : kind.startsWith('potion:') ? 'potion' : kind === 'weightFull' ? 'weight' : kind;
   if (s.notify[group] === false) return;
   // id null = about the game world (bosses), not one account

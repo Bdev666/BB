@@ -490,6 +490,7 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('หยุด knightx'), ['/auto off 2']);
   assert.deepStrictEqual(c('ย่อยของทุกจอ'), ['/salvage all']);
   assert.deepStrictEqual(c('ย่อยของ'), ['/salvage all']);
+  assert.deepStrictEqual(c('เฝ้าจอ'), ['/eyes']); assert.deepStrictEqual(c('ตัวละครเป็นไง'), ['/eyes']); assert.ok(/shot/.test(String(c('ดูจอ 1'))), 'ดูจอ stays the screenshot');
   assert.deepStrictEqual(c('ภาพจอ 2'), ['/shot 2']);
   assert.deepStrictEqual(c('ขอดูจอทุกจอ'), ['/shot 1', '/shot 2', '/shot 3']);
   assert.deepStrictEqual(c('สถานะ'), ['/status']);
@@ -790,6 +791,29 @@ t('watcher: looks at the market every 5 minutes, says a sale and an undercut; th
     let asked = ''; HUB.remoteCommand = async (t) => { asked = t; return { text: 'ราคา: 1,000 G' }; };
     assert.strictEqual(await HUB.botAsk('ราคา แหวน'), 'ราคา: 1,000 G'); assert.strictEqual(asked, 'ราคา แหวน');
     const tl = HUB.botTimeline(2); assert.strictEqual(tl[0].who, 'app'); assert.strictEqual(tl[1].who, 'you');
+  } finally { Object.assign(HUB, keep); }
+});
+t('watcher watches the game like a person: says trouble once, says when it is fixed, notifies only what needs a person and stays', () => {
+  const keep = { mapOf: HUB.mapOf, isFieldMap: HUB.isFieldMap, driverOf: HUB.driverOf, mapName: HUB.mapName, notify: HUB.notify, account: HUB.account, inRaid: HUB.inRaid };
+  const told = []; let map = 'field_a';
+  Object.assign(HUB, { mapOf: () => map, isFieldMap: (m) => m.startsWith('field'), driverOf: () => null, mapName: (m) => m, notify: (i, k, t) => told.push(t), account: () => ({}), inRaid: () => false });
+  const g = { inGame: true, status: 'online', alerts: new Set(), alertTexts: new Map(), data: { stats: { name: 'E', auto: true, weightPct: 40 } } };
+  try {
+    const t0 = Date.now(); const said = () => HUB.botTimeline(20).filter((x) => x.acc === 9).map((x) => x.text);
+    HUB.watchLook(9, g, t0); assert.strictEqual(said().length, 0, 'all fine: quiet');
+    g.data.stats.auto = false; HUB.watchLook(9, g, t0 + 60000); assert.ok(/AUTO ปิดอยู่/.test(said()[0]), said()[0]);
+    HUB.watchLook(9, g, t0 + 120000); assert.strictEqual(said().length, 1, 'still off: not said again');
+    g.data.stats.auto = true; HUB.watchLook(9, g, t0 + 180000); assert.ok(/กลับมาปกติ/.test(said()[0]), said()[0]);
+    // the human check: a person only; notified once it stays 5 minutes and nobody is at the game
+    g.humanCheck = true; HUB.watchLook(9, g, t0 + 240000); assert.ok(/ต้องให้คนตอบเอง/.test(said()[0])); assert.strictEqual(told.length, 0);
+    HUB.watchLook(9, g, t0 + 240000 + 6 * 60000); assert.strictEqual(told.length, 1); assert.ok(/ต้องการคนดู/.test(told[0]));
+    HUB.watchLook(9, g, t0 + 240000 + 8 * 60000); assert.strictEqual(told.length, 1, 'not every minute');
+    g.humanCheck = false;
+    // off the farm map: the program never walks - over 10 minutes is a person's
+    map = 'town'; HUB.watchLook(9, g, t0 + 20 * 60000); const sc = HUB.watchScreen(9, g, t0 + 31 * 60000);
+    assert.strictEqual(sc.find((x) => x.key === 'place').level, 'need'); assert.ok(/ไม่เดินให้/.test(sc.find((x) => x.key === 'place').text));
+    g.status = 'disconnected'; assert.strictEqual(HUB.watchScreen(9, g).find((x) => x.key === 'conn').level, 'warn');
+    assert.ok(/ผู้เฝ้าจอ/.test(HUB.watcherScreenText ? 'ผู้เฝ้าจอ' : ''));
   } finally { Object.assign(HUB, keep); }
 });
 t('character keeper: learns the usual kill rate per map, kicks AUTO only when far under it, never while still learning', async () => {

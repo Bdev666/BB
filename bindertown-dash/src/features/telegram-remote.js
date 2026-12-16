@@ -115,6 +115,7 @@ const HELP = [
   '/watch — ราคาตลาดที่ติดตาม (/watch find ชื่อ)',
   '/listings all — ของที่ลงขายอยู่',
   '/review — ผู้ตรวจโปรแกรม: วันนี้โปรแกรมทำอะไรกับของ กันคำสั่งผิดกฎอะไรไว้',
+  '/eyes — ผู้เฝ้าจอ: จอของแต่ละตัวตอนนี้ (หลุด/ตาย/AUTO/ยา/กระเป๋า/ต้องการคนไหม)',
   '/keeper — ผู้คุมตัวละคร: แต่ละตัวฟาร์มปกติไหม เรียนรู้อะไร แก้อะไรไป',
   '/report 7 — รายได้เฉลี่ยย้อนหลัง',
   '/advice — คำแนะนำ',
@@ -127,7 +128,7 @@ const HELP = [
 ].join('\n');
 // the "/" menu in Telegram
 const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc', 'ละเอียดบัญชี เช่น /acc 1'], ['money', 'รายได้'], ['alerts', 'ปัญหาที่ค้างอยู่'], ['shot', 'ภาพหน้าจอเกม เช่น /shot 1'],
-  ['bag', 'กระเป๋า'], ['keeper', 'ผู้คุมตัวละคร'], ['review', 'ผู้ตรวจโปรแกรม'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
+  ['bag', 'กระเป๋า'], ['eyes', 'ผู้เฝ้าจอ: ดูจอทุกตัว'], ['keeper', 'ผู้คุมตัวละคร'], ['review', 'ผู้ตรวจโปรแกรม'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
   ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
   ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['bounty', 'ค่าหัว /bounty on all'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
@@ -178,6 +179,7 @@ function naturalToCommands(text) {
   if (/เงียบ|งดแจ้งเตือน|(?<!เ)ปิดแจ้งเตือน|mute/i.test(t)) { const n = numsOut(t)[0] || '1'; return [`/mute ${n}${/นาที|min|m\b/i.test(t) ? 'm' : 'h'}`]; }
   if (/ซ่อน|(?<!เ)ปิดจอ|(?<!เ)ปิดหน้าจอ/.test(t)) return ['/windows hide']; // the screens only: the games keep playing
   if (/ตีบวก|refine/i.test(t)) return off ? each('/refine', '1').map((c) => c + ' stop') : each('/refine');
+  if (/เฝ้าจอ|เฝ้าเกม|ผู้เฝ้า|จอเป็นไง|ตัวละครเป็นไง|eyes/i.test(t) && !/ปิด|เปิด|สวิตช์/.test(t)) return ['/eyes'];
   if (/ภาพ|แคป|ถ่าย|ส่อง|screenshot|shot|ขอดูจอ|ดูจอ/i.test(t)) return each('/shot');
   if (/แสดง|โชว์|show|เปิดจอ|เปิดหน้า/i.test(t) && !/สถานะ/.test(t)) return acc && acc !== 'all' ? [`/show ${acc}`] : ['/windows show'];
   if (/พักจอ/.test(t)) return [`/sleep ${acc || 'all'}`];
@@ -612,6 +614,7 @@ async function remoteCommand(text) {
       }
       return 'ใช้: /watch · /watch find ชื่อ · /watch add เลข [เกรด] · /watch check เลข [เกรด] · /watch del เลข · /watch below|above เลข ราคา';
     }
+    case '/eyes': return HUB.watcherScreenText ? HUB.watcherScreenText() : 'ผู้เฝ้าจอยังไม่พร้อม';
     case '/listings': {
       return pickAccounts(arg).map((id) => {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name; const m = g.myListings;
