@@ -33,6 +33,7 @@ const ALERT_TH = { disconnect: 'หลุดจากเซิร์ฟเวอ
 const botLine = () => { if (!HUB.marketBotStats) return ''; const b = HUB.marketBotStats(); return `\n🤖 บอทตลาด: ถามตลาด ${b.asked} ครั้ง · ใช้คำตอบเดิมของชนิด+เกรดเดียวกัน ${b.served + b.shared} ชิ้น · ลงขายเอง ${b.listed} ชิ้น (ตั้งแต่ ${clock(b.since)})`; };
 // /set: the automations worth switching from a phone: [setting, what it does]
 const SWITCH = {
+  เฝ้าจอ: ['watcher', 'ผู้เฝ้าจอ: ดูตลาดทุก 5 นาที บอกเมื่อขายได้/โดนตัดราคา'], สรุปรายชั่วโมง: ['watcherHourly', 'ผู้เฝ้าจอ: ส่งสรุปทุกชั่วโมงเข้า Telegram'],
   บอทตลาด: ['marketBot', 'บอทตลาด: ถามราคา/แชร์ราคาแทนทุกบัญชี'], ผู้คุม: ['keeper', 'ผู้คุมตัวละคร (ทั้งหมด)'],
   ผู้คุมเกิด: ['keeperRespawn', 'ผู้คุม: กดเกิดเมื่อตายค้าง'], ผู้คุมรีเซ็ต: ['keeperKick', 'ผู้คุม: รีเซ็ต AUTO เมื่อฟาร์มช้า'],
   ผู้คุมแจ้ง: ['keeperTell', 'ผู้คุม: แจ้งเตือน'], ตรวจย้อน: ['auditReview', 'ผู้ตรวจ: ตรวจย้อนทุก 10 นาที'],

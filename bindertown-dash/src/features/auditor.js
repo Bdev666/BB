@@ -79,6 +79,7 @@ HUB.auditGate = function auditGate(id, obj) {
       if (today.blocked.length > 200) today.blocked.shift();
       HUB.log.warn(`acc ${id}: AUDIT blocked ${type}${item ? ' ' + item : ''}: ${r.why}`);
       HUB.notify(id, 'event', `🛡 ผู้ตรวจโปรแกรมกันคำสั่งไว้: ${type}${item ? ' · ' + label(item) : ''} · ${r.why}`);
+      if (HUB.botSay) HUB.botSay('audit', `กันคำสั่ง ${type}${item ? ' · ' + label(item) : ''} ไว้: ${r.why}`, id);
     }
     journal({ acc: id, type, item, blocked: r.why });
     return false;
@@ -100,6 +101,7 @@ function finding(id, key, text) {
   HUB.log.warn(`acc ${id || '-'}: REVIEW ${text}`);
   journal({ acc: id, review: text });
   HUB.notify(id || null, 'event', `🔎 ผู้ตรวจโปรแกรม: ${text}`);
+  if (HUB.botSay) HUB.botSay('audit', text, id || null);
 }
 HUB.auditReviewTick = function auditReviewTick() {
   roll();

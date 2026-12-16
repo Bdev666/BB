@@ -39,6 +39,7 @@ function fix(id, g, what, text) {
   k.fixes = k.fixes.filter((f) => now - f.at < 6 * 3600000).concat({ at: now, what, text }).slice(-50);
   HUB.log.info(`acc ${id}: KEEPER ${what}: ${text}`);
   g.data.log('other', `🛡 ผู้คุมตัวละคร: ${text}`);
+  if (HUB.botSay) HUB.botSay('keeper', `${g.data.stats.name || id}: ${text}`, id);
 }
 // the other fixers (AUTO stuck, AUTO back on, page reload) write here too: one journal per character
 HUB.keeperNote = (id, g, what, text) => { try { fix(id, g, what, text); } catch { /* never in the way of the fix itself */ } };
@@ -127,7 +128,7 @@ HUB.keeperText = function keeperText() {
 // everything the 🤖 bots panel shows: switches, what each bot did, per character
 HUB.botsInfo = function botsInfo() {
   const s = HUB.store.data.settings; const now = Date.now();
-  const sw = {}; for (const k of ['marketBot', 'autoList', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) sw[k] = s[k] !== false;
+  const sw = {}; for (const k of ['watcher', 'watcherHourly', 'marketBot', 'autoList', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) sw[k] = s[k] !== false;
   const chars = HUB.openGames().filter(([, g]) => g.inGame && !g.demo).map(([id, g]) => {
     const k = K(g); const L = HUB.keeperLearned(id); const map = HUB.mapOf(g); const here = L.maps[map];
     return {
@@ -136,5 +137,6 @@ HUB.botsInfo = function botsInfo() {
       premium: !!HUB.isPremium(id, g), listings: g.listingCheck ? { ...g.listingCheck, rows: g.listingCheck.rows.slice(0, 60) } : null, fixes: (k.fixes || []).filter((f) => now - f.at < 6 * 3600000).slice(-10).reverse(),
     };
   });
-  return { switches: sw, listMin: s.listMin, market: HUB.marketBotStats(), chars, audit: HUB.auditToday() };
+  const W = HUB.watcherState || {};
+  return { switches: sw, listMin: s.listMin, watcher: { rounds: W.rounds || 0, looks: W.looks || 0, lastAt: W.lastAt || 0, since: W.since || 0 }, timeline: HUB.botTimeline ? HUB.botTimeline(80) : [], market: HUB.marketBotStats(), chars, audit: HUB.auditToday() };
 };

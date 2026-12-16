@@ -19,7 +19,7 @@ const LIST_EVERY_MS = 5 * 60000; // listing at most every 5 minutes per account
 const kinds = new Map(); // kind + grade -> { guide: last sell-guide answer, at, askedAt }
 const stats = { asked: 0, served: 0, shared: 0, listed: 0, since: Date.now(), lastAt: 0 };
 const events = []; // what the bot did, newest last (the 🤖 panel)
-const event = (text) => { events.push({ at: Date.now(), text }); if (events.length > 30) events.shift(); };
+const event = (text) => { events.push({ at: Date.now(), text }); if (HUB.botSay) HUB.botSay('market', text); if (events.length > 30) events.shift(); };
 HUB.marketBotStats = () => ({ ...stats, kinds: kinds.size, events: events.slice(-15) });
 
 // the market's own key for a piece: base id + grade ("ring_t10|epic"); the grade comes from the piece's affix rows (rarityOf)

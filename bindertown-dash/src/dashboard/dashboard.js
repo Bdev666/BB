@@ -922,6 +922,24 @@ $('#bots-btn').addEventListener('click', () => openBots());
 // ---------- 🤖 the in-app bots: what each does, its switches, what it did ----------
 async function openBots() {
   const body = el('div', { class: 'bots' });
+  // 👁 the watcher + talking to the program: built once (the 5-second refresh redraws only the timeline, never what is being typed)
+  const feed = el('div', { class: 'bot-feed' }); const wStat = el('span', { class: 'hint' }); const wSws = el('div', { class: 'bot-sws' });
+  const ask = el('input', { type: 'text', placeholder: 'ถามหรือสั่งโปรแกรม เช่น: ราคา แหวน · ของที่ลงขาย · เงิน · สถานะ · จัดกระเป๋า 1', class: 'bot-ask' });
+  const send = async (text) => { const t = String(text || '').trim(); if (!t) return; ask.value = ''; ask.disabled = true; try { await dash.invoke('bot-ask', t); } finally { ask.disabled = false; ask.focus(); } draw(); };
+  ask.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(ask.value); });
+  const quick = [['💰 ราคาของในกระเป๋า', 'ของในกระเป๋าจะไปไหน'], ['🏷 ของที่ลงขาย', 'ของที่ลงขาย'], ['📊 สถานะ', '/status'], ['💵 เงิน', 'เงิน'], ['🛡 ตัวละคร', '/keeper'], ['🔎 ตรวจโปรแกรม', '/review']];
+  const chat = el('section', { class: 'bot-card bot-chat' },
+    el('h3', {}, '👁 ผู้เฝ้าจอ · คุยกับโปรแกรม ', wStat),
+    el('div', { class: 'bot-can' }, el('b', { class: 'bot-lbl' }, 'ทำอะไรได้'), el('ul', {},
+      el('li', {}, 'ทำงานตลอดเวลา รอบละ 1 นาที: ดูตลาดแทนคุณทุก 5 นาทีต่อตัว (บัญชี Premium) บอกทันทีเมื่อขายได้ โดนตัดราคา หรือช่องตลาดเต็มแต่มีของขายออกรออยู่'),
+      el('li', {}, 'รวมคำพูดของบอททุกตัว (บอทตลาด · ผู้คุม · ผู้ตรวจ · ตรวจประกาศ) ไว้ในไทม์ไลน์เดียวด้านล่าง · สรุปทุกชั่วโมง'),
+      el('li', {}, 'พิมพ์ถาม/สั่งได้เหมือนใน Telegram (ไม่ต้องมี /) · ไม่เดินย้ายแมพ ไม่ใช้เพชร ไม่แชทแทนคุณ ไม่แตะของล็อก'))),
+    wSws,
+    el('div', { class: 'bot-quick' }, ...quick.map(([label, cmd]) => el('button', { class: 'tiny', onclick: () => send(cmd) }, label))),
+    el('div', { class: 'bot-askrow' }, ask, el('button', { class: 'primary', onclick: () => send(ask.value) }, 'ส่ง')),
+    feed);
+  const cards = el('div', { class: 'bots' });
+  body.append(chat, cards);
   const ago = (t) => { if (!t) return '-'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'เมื่อกี้' : m < 60 ? `${m} นาทีที่แล้ว` : `${Math.round(m / 60)} ชม.ที่แล้ว`; };
   const clock = (t) => new Date(t).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
   const sw = (info, key, text, tip) => el('label', { class: 'bot-sw', title: tip || '' },
@@ -937,7 +955,7 @@ async function openBots() {
   async function draw() {
     if ($('#modal').hidden || !document.body.contains(body)) return;
     const info = await dash.invoke('bots-info').catch(() => null);
-    if (!info) { body.replaceChildren(el('p', { class: 'hint' }, 'อ่านข้อมูลบอทไม่ได้')); return; }
+    if (!info) { cards.replaceChildren(el('p', { class: 'hint' }, 'อ่านข้อมูลบอทไม่ได้')); return; }
     const m = info.market; const a = info.audit;
     const market = card('📈', 'บอทตลาด', info.switches.marketBot, [
       'ทุก 2 นาที ถามราคาตลาดกลางแทนทุกบัญชี ครั้งละ ≤4 แบบ (ของชนิด+เกรดเดียวกันถามครั้งเดียว แชร์ราคาให้ทุกกระเป๋า: ไม่ต้องเปิดดูทีละชิ้น)',
@@ -1001,7 +1019,13 @@ async function openBots() {
             el('td', { class: 'hint' }, `${r.why}${r.own ? ' · 🤖 โปรแกรมลง' : ' · ลงเอง'}`),
             el('td', {}, r.verdict === 'sell' && !r.cheap ? '' : el('button', { class: 'tiny', title: 'ถอนประกาศนี้กลับเข้ากระเป๋า', onclick: async (e) => { e.target.disabled = true; const x = await dash.invoke('listing-cancel', { id: c.id, listingId: r.id }).catch((er) => ({ ok: false, error: er.message })); if (!x || !x.ok) { e.target.disabled = false; e.target.textContent = (x && x.error) || 'ไม่สำเร็จ'; } else draw(); } }, 'ถอน'))))));
       }) : [el('p', { class: 'hint' }, 'ยังไม่ได้ตรวจ (ตรวจเองทุก 10 นาทีสำหรับบัญชี Premium หรือกด "ตรวจตอนนี้")')])));
-    body.replaceChildren(market, listing, keeper, audit, el('p', { class: 'hint' }, 'อัปเดตเองทุก 5 วินาที · ดูผ่าน Telegram ได้ด้วย: /keeper, /review, /listings'));
+    const WW = info.watcher || {};
+    wStat.textContent = info.switches.watcher ? `● ทำงาน · ${num(WW.rounds)} รอบ · ดูตลาด ${num(WW.looks)} ครั้ง · ล่าสุด ${WW.lastAt ? ago(WW.lastAt) : 'ยังไม่เริ่ม (~2.5 นาทีหลังเปิด)'}` : '○ ปิด';
+    wStat.className = info.switches.watcher ? 'pos' : 'neg';
+    wSws.replaceChildren(el('b', { class: 'bot-lbl' }, 'เปิด/ปิด'), sw(info, 'watcher', 'ผู้เฝ้าจอ (ทำงานตลอด)'), sw(info, 'watcherHourly', 'ส่งสรุปทุกชั่วโมงเข้า Telegram'));
+    const WHO = { market: '📈 บอทตลาด', keeper: '🛡 ผู้คุม', audit: '🔎 ผู้ตรวจ', listing: '🏷 ตรวจประกาศ', watcher: '👁 ผู้เฝ้าจอ', you: '🙂 คุณ', app: '💻 โปรแกรม' };
+    feed.replaceChildren(...(info.timeline.length ? info.timeline.map((x) => el('div', { class: `bot-msg who-${x.who}` }, el('span', { class: 'bot-who' }, `${clock(x.at)} ${WHO[x.who] || x.who}`), el('div', { class: 'bot-txt' }, x.text))) : [el('p', { class: 'hint' }, 'ยังเงียบอยู่ บอทจะพูดเมื่อมีอะไรเกิดขึ้น หรือพิมพ์ถามด้านบนได้เลย')]));
+    cards.replaceChildren(market, listing, keeper, audit, el('p', { class: 'hint' }, 'อัปเดตเองทุก 5 วินาที · ดูผ่าน Telegram ได้ด้วย: /keeper, /review, /listings'));
   }
   $('#modal').classList.add('wide');
   openModal('🤖 บอท AI ในโปรแกรม', [body]);

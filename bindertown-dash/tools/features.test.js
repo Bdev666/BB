@@ -22,6 +22,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'market-bot'));
 require(path.join(__dirname, '..', 'src', 'features', 'auditor'));
 require(path.join(__dirname, '..', 'src', 'features', 'keeper'));
 require(path.join(__dirname, '..', 'src', 'features', 'listing-check'));
+require(path.join(__dirname, '..', 'src', 'features', 'watcher'));
 require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -770,6 +771,25 @@ t('listings check: each listing judged on its kind\'s real sales; only BinderDas
     assert.strictEqual(c.sell, 1); assert.strictEqual(c.no, 2, 'the player\'s own and the fresh one stay, judged'); assert.strictEqual(c.taken, 1); assert.strictEqual(c.used, 3);
     assert.ok(/ขายออก 1/.test(HUB.listingLine(g)));
     sent.length = 0; HUB.store.data.settings.autoList = false; await HUB.listingCheck(1, g); assert.strictEqual(sent.filter((m) => m.type === 'marketCancel').length, 0, 'listing off: judged only');
+  } finally { Object.assign(HUB, keep); }
+});
+t('watcher: looks at the market every 5 minutes, says a sale and an undercut; the player talks to the program in plain words', async () => {
+  const keep = { store: HUB.store, openGames: HUB.openGames, isPremium: HUB.isPremium, listingCheckNow: HUB.listingCheckNow, sleep: HUB.sleep, remoteCommand: HUB.remoteCommand, account: HUB.account, mapOf: HUB.mapOf, listCandidates: HUB.listCandidates };
+  const now = Date.now(); const row = (id, verdict, extra = {}) => ({ id, label: `L${id}`, rarity: 'epic', unit: 1000, qty: 1, verdict, why: 'w', own: true, ...extra });
+  const g = { inGame: true, status: 'online', data: { stats: { name: 'W' } }, myListings: { soldToday: 3, list: [] }, listingCheck: { at: now - 6 * 60000, rows: [row(1, 'sell'), row(2, 'sell'), row(3, 'sell')] } };
+  let looks = 0;
+  Object.assign(HUB, { store: { data: { settings: {} } }, openGames: () => [[1, g]], isPremium: () => true, sleep: async () => {}, account: () => ({}), mapOf: () => 'f', listCandidates: () => [],
+    listingCheckNow: async () => { looks++; g.myListings = { soldToday: 4, list: [] }; g.listingCheck = { at: Date.now(), used: 2, max: 40, rows: [row(2, 'no'), row(3, 'sell')] }; return { ok: true, check: g.listingCheck }; } });
+  try {
+    await HUB.watcherTick(); assert.strictEqual(looks, 1);
+    const said = HUB.botTimeline(10).map((x) => x.text).join('\n');
+    assert.ok(/L1 .*ขายได้แล้ว/.test(said), said); assert.ok(/L2 .*เปลี่ยนจาก "ขายออก" เป็น "ไม่ออก"/.test(said), said); assert.ok(!/L3/.test(said), 'unchanged: quiet');
+    await HUB.watcherTick(); assert.strictEqual(looks, 1, 'looked at a moment ago: not again for 5 minutes');
+    g.listingCheck.at = 0; HUB.store.data.settings.watcher = false; await HUB.watcherTick(); assert.strictEqual(looks, 1, 'switched off');
+    HUB.store.data.settings.watcher = true; g.win = { isDestroyed: () => false, isFocused: () => true }; await HUB.watcherTick(); assert.strictEqual(looks, 1, 'the player is at the game: left alone'); delete g.win;
+    let asked = ''; HUB.remoteCommand = async (t) => { asked = t; return { text: 'ราคา: 1,000 G' }; };
+    assert.strictEqual(await HUB.botAsk('ราคา แหวน'), 'ราคา: 1,000 G'); assert.strictEqual(asked, 'ราคา แหวน');
+    const tl = HUB.botTimeline(2); assert.strictEqual(tl[0].who, 'app'); assert.strictEqual(tl[1].who, 'you');
   } finally { Object.assign(HUB, keep); }
 });
 t('character keeper: learns the usual kill rate per map, kicks AUTO only when far under it, never while still learning', async () => {

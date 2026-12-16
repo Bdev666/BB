@@ -79,6 +79,7 @@ HUB.listingCheck = async function listingCheck(id, g, { takedown = true, ask = t
       r.taken = true; done.push(r);
       try { HUB.marketMiss(r.itemId); } catch { /* the rest still happens */ }
       HUB.log.info(`acc ${id}: listings check: took down ${r.itemId} (${r.unit} G): ${r.why}`);
+      if (HUB.botSay) HUB.botSay('listing', `${g.data.stats.name || id}: ถอน ${r.label} (${r.unit.toLocaleString('en-US')} G) คืนช่อง · ${r.why}`, id);
       g.data.log('other', `🏷 ถอน ${r.label} (${r.unit.toLocaleString('en-US')} G) ออกจากตลาด: ${r.why} → กลับมาย่อย`);
       await HUB.sleep(600); // eslint-disable-line no-await-in-loop
     }

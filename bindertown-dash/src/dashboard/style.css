@@ -628,3 +628,13 @@ body.sleeping-view .layout, body.sleeping-view .topbar, body.sleeping-view foote
 .modal-box .bot-tbl td:nth-child(1), .modal-box .bot-tbl td:nth-child(5) { white-space: nowrap; overflow-wrap: normal; }
 .bot-tbl td .tiny { padding: 1px 8px; }
 .bots, .bot-card { min-width: 0; }
+.bot-chat { border-color: var(--accent); }
+.bot-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.bot-askrow { display: flex; gap: 8px; }
+.modal-box input.bot-ask { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; }
+.bot-feed { margin-top: 8px; max-height: 320px; overflow: auto; display: grid; gap: 6px; }
+.bot-msg { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+.bot-msg.who-you { border-color: var(--accent); }
+.bot-msg.who-app .bot-txt { white-space: pre-wrap; }
+.bot-txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-who { color: var(--muted); font-size: 11.5px; }
