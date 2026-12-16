@@ -27,7 +27,6 @@ const DEFAULTS = {
     autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
     autoList: true, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
     // the in-app bots (the 🤖 panel): each can be switched off; the program reviewer's gate (diamonds, locks, prices) is always on
-    nightAuto: false, nightFrom: '00:00', nightTo: '08:00', nightHide: true, // 🌙 night care (night.js)
     watcher: true, watcherHourly: false, marketBot: true, keeper: true, keeperRespawn: true, keeperKick: true, keeperTell: true, auditReview: true,
     autoUpdateAway: true,               // an update downloaded: install it once the PC has been idle 20 minutes (accounts reopen)
     autoResume: true,        // AUTO found off on a farm map with nobody at the game window for 10 min: put back on

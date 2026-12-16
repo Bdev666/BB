@@ -814,7 +814,7 @@ function renderNow() {
   if (u.current) $('#app-ver').textContent = 'v' + u.current;
   const ub = $('#update-btn');
   ub.hidden = !['available', 'downloading', 'ready', 'installing'].includes(u.status);
-  ub.textContent = u.status === 'downloading' ? `กำลังโหลด ${u.percent}%` : u.status === 'installing' ? 'กำลังติดตั้ง…' : `อัปเดต v${u.version}`;
+  ub.replaceChildren(el('span', {}, '⬆'), el('small', {}, u.status === 'downloading' ? `${u.percent}%` : u.status === 'installing' ? 'ติดตั้ง…' : `v${u.version}`));
   $('#k-income').textContent = live.length ? short(sum('incomePerHour')) : '-';
   const online = Math.max(0, ...state.accounts.map((x) => (x.summary && x.summary.online) || 0));
   $('#k-server').textContent = online ? num(online) : '-';
@@ -833,7 +833,6 @@ function renderNow() {
   renderBosses();
   renderHighValue();
   renderEvents();
-  renderNight();
 
 }
 
@@ -926,12 +925,6 @@ $('#lab-btn').addEventListener('click', () => openLab());
 $('#mkt-btn').addEventListener('click', () => openMarketWatch());
 $('#price-btn').addEventListener('click', () => openPriceCheck());
 $('#bots-btn').addEventListener('click', () => openBots());
-$('#night-btn').addEventListener('click', () => openNight());
-{
-  const menu = $('#tools-menu');
-  menu.addEventListener('click', (e) => { if (e.target.closest('.menu-list button')) menu.open = false; });
-  document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
-}
 
 
 // ---------- real-time market watch ----------

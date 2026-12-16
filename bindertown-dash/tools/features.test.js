@@ -23,7 +23,6 @@ require(path.join(__dirname, '..', 'src', 'features', 'auditor'));
 require(path.join(__dirname, '..', 'src', 'features', 'keeper'));
 require(path.join(__dirname, '..', 'src', 'features', 'listing-check'));
 require(path.join(__dirname, '..', 'src', 'features', 'watcher'));
-require(path.join(__dirname, '..', 'src', 'features', 'night'));
 require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -240,7 +239,7 @@ t('guard modes: observe does nothing, lock locks the invested pieces only, the p
   const settings = { guardMode: 'observe' };
   HUB.store = { data: { settings }, save() {} };
   await HUB.guardRun(false, true); assert.deepStrictEqual([sent.length, salv.length], [0, 0], 'observe: nothing');
-  g.win.isFocused = () => true; settings.guardMode = 'lock'; await HUB.guardRun(false, true); assert.strictEqual(sent.length, 0, 'player at the window: nothing');
+  g.win.isFocused = () => true; g.handsAt = Date.now(); settings.guardMode = 'lock'; await HUB.guardRun(false, true); assert.strictEqual(sent.length, 0, 'player at the window: nothing');
   g.win.isFocused = () => false; await HUB.guardRun(false, true);
   assert.deepStrictEqual(sent.map((m) => [m.type, m.itemId, m.locked]), [['lockItem', 'robe_t10+8|epic#v', true]]); assert.strictEqual(salv.length, 0, 'the guard never salvages');
   Object.assign(HUB, keep);
@@ -334,7 +333,7 @@ t('stuck AUTO: casts/kills are activity (reflect hits are not), resume when nobo
   // AUTO found off, nobody at the window for an hour: put back on
   cmds.length = 0; auto = false; g.kickAt = 0; g.kicks = []; await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20)); assert.deepStrictEqual(cmds, ['auto']); assert.strictEqual(auto, true);
   // somebody at the game: AUTO off is their choice
-  cmds.length = 0; auto = false; g.kickAt = 0; g.autoSeenOffAt = 0; g.win.isFocused = () => true; await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20)); assert.strictEqual(cmds.length, 0);
+  cmds.length = 0; auto = false; g.kickAt = 0; g.autoSeenOffAt = 0; g.win.isFocused = () => true; g.handsAt = Date.now(); await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20)); assert.strictEqual(cmds.length, 0);
   // four kicks this hour already: reload the page
   g.win.isFocused = () => false; auto = true; g.kickAt = 0; g.autoSeenOffAt = 0; g.kicks = [now - 1e6, now - 9e5, now - 8e5, now - 7e5]; await HUB.farmTick(); await new Promise((r) => setTimeout(r, 20)); assert.strictEqual(reloaded, 1);
   Object.assign(HUB, keep);
@@ -491,7 +490,6 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('หยุด knightx'), ['/auto off 2']);
   assert.deepStrictEqual(c('ย่อยของทุกจอ'), ['/salvage all']);
   assert.deepStrictEqual(c('ย่อยของ'), ['/salvage all']);
-  assert.deepStrictEqual(c('ไปนอนแล้ว'), ['/night on']); assert.deepStrictEqual(c('ตื่นแล้ว'), ['/night off']);
   assert.deepStrictEqual(c('เฝ้าจอ'), ['/eyes']); assert.deepStrictEqual(c('ตัวละครเป็นไง'), ['/eyes']); assert.ok(/shot/.test(String(c('ดูจอ 1'))), 'ดูจอ stays the screenshot');
   assert.deepStrictEqual(c('ภาพจอ 2'), ['/shot 2']);
   assert.deepStrictEqual(c('ขอดูจอทุกจอ'), ['/shot 1', '/shot 2', '/shot 3']);
@@ -789,7 +787,7 @@ t('watcher: looks at the market every 5 minutes, says a sale and an undercut; th
     assert.ok(/L1 .*ขายได้แล้ว/.test(said), said); assert.ok(/L2 .*เปลี่ยนจาก "ขายออก" เป็น "ไม่ออก"/.test(said), said); assert.ok(!/L3/.test(said), 'unchanged: quiet');
     await HUB.watcherTick(); assert.strictEqual(looks, 1, 'looked at a moment ago: not again for 5 minutes');
     g.listingCheck.at = 0; HUB.store.data.settings.watcher = false; await HUB.watcherTick(); assert.strictEqual(looks, 1, 'switched off');
-    HUB.store.data.settings.watcher = true; g.win = { isDestroyed: () => false, isFocused: () => true }; await HUB.watcherTick(); assert.strictEqual(looks, 1, 'the player is at the game: left alone'); delete g.win;
+    HUB.store.data.settings.watcher = true; g.win = { isDestroyed: () => false, isFocused: () => true }; g.handsAt = Date.now(); await HUB.watcherTick(); assert.strictEqual(looks, 2, 'the board is a query over the wire: looked at even with the player at the game'); delete g.win;
     let asked = ''; HUB.remoteCommand = async (t) => { asked = t; return { text: 'ราคา: 1,000 G' }; };
     assert.strictEqual(await HUB.botAsk('ราคา แหวน'), 'ราคา: 1,000 G'); assert.strictEqual(asked, 'ราคา แหวน');
     const tl = HUB.botTimeline(2); assert.strictEqual(tl[0].who, 'app'); assert.strictEqual(tl[1].who, 'you');
@@ -806,9 +804,9 @@ t('watcher watches the game like a person: says trouble once, says when it is fi
     g.data.stats.auto = false; HUB.watchLook(9, g, t0 + 60000); assert.ok(/AUTO ปิดอยู่/.test(said()[0]), said()[0]);
     HUB.watchLook(9, g, t0 + 120000); assert.strictEqual(said().length, 1, 'still off: not said again');
     g.data.stats.auto = true; HUB.watchLook(9, g, t0 + 180000); assert.ok(/กลับมาปกติ/.test(said()[0]), said()[0]);
-    // the human check: a person only; notified once it stays 5 minutes and nobody is at the game
-    g.humanCheck = true; HUB.watchLook(9, g, t0 + 240000); assert.ok(/ต้องให้คนตอบเอง/.test(said()[0])); assert.strictEqual(told.length, 0);
-    HUB.watchLook(9, g, t0 + 240000 + 6 * 60000); assert.strictEqual(told.length, 1); assert.ok(/ต้องการคนดู/.test(told[0]));
+    // the human check: a person only; notified at once
+    g.humanCheck = true; HUB.watchLook(9, g, t0 + 240000); assert.ok(/ต้องให้คนตอบเอง/.test(said()[0])); assert.strictEqual(told.length, 1); assert.ok(/ต้องการคนดู/.test(told[0]));
+    HUB.watchLook(9, g, t0 + 240000 + 6 * 60000); assert.strictEqual(told.length, 1);
     HUB.watchLook(9, g, t0 + 240000 + 8 * 60000); assert.strictEqual(told.length, 1, 'not every minute');
     g.humanCheck = false;
     // off the farm map: the program never walks - over 10 minutes is a person's
@@ -816,29 +814,6 @@ t('watcher watches the game like a person: says trouble once, says when it is fi
     assert.strictEqual(sc.find((x) => x.key === 'place').level, 'need'); assert.ok(/ไม่เดินให้/.test(sc.find((x) => x.key === 'place').text));
     g.status = 'disconnected'; assert.strictEqual(HUB.watchScreen(9, g).find((x) => x.key === 'conn').level, 'warn');
     assert.ok(/ผู้เฝ้าจอ/.test(HUB.watcherScreenText ? 'ผู้เฝ้าจอ' : ''));
-  } finally { Object.assign(HUB, keep); }
-});
-t('night care: quiet but for what needs the player, starts and ends on its schedule, a morning report', () => {
-  const keep = { store: HUB.store, openGames: HUB.openGames, hideAllGames: HUB.hideAllGames, telegram: HUB.telegram, pushState: HUB.pushState, games: HUB.games };
-  const g = { inGame: true, status: 'online', data: { stats: { name: 'N', silver: 1000, level: 50, exp: 10, maxExp: 100 } }, keeper: { fixes: [] }, myListings: { soldToday: 1 } };
-  let hidden = 0; const sent = [];
-  Object.assign(HUB, { store: { data: { settings: { nightFrom: '23:00', nightTo: '07:00', telegram: { token: 't', chatId: 'c' } } }, save() {} }, openGames: () => [[5, g]], games: new Map([[5, g]]),
-    hideAllGames: () => hidden++, telegram: { send: async (a, b, t) => sent.push(t) }, pushState: () => {} });
-  try {
-    HUB.nightStart('test'); assert.ok(HUB.nightOn()); assert.strictEqual(hidden, 1, 'game windows hidden for the night');
-    assert.strictEqual(HUB.nightLets(5, 'death', 'ตาย'), false, 'a death: the program respawns - kept for the morning');
-    assert.strictEqual(HUB.nightLets(5, 'whisper', 'กระซิบ'), false);
-    assert.strictEqual(HUB.nightLets(5, 'human', 'เกมถามยืนยันตัวตน'), true, 'the human check wakes the phone');
-    assert.strictEqual(HUB.nightLets(5, 'event', '🙋 ผู้เฝ้าจอ: N ต้องการคนดู'), true);
-    g.data.stats.silver = 51000; g.data.stats.level = 51; g.myListings.soldToday = 4;
-    const rep = HUB.nightEnd('test'); assert.ok(!HUB.nightOn());
-    assert.ok(/Silver \+50,000/.test(rep), rep); assert.ok(/เลเวล 50 → 51/.test(rep)); assert.ok(/ตาย 1/.test(rep)); assert.ok(/ขายในตลาด 3/.test(rep)); assert.ok(/เรื่องที่ต้องดู \(2\)/.test(rep));
-    assert.strictEqual(sent.length, 1, 'the report goes to Telegram'); assert.strictEqual(HUB.nightLets(5, 'death', 'x'), true, 'day: everything as usual');
-    // the schedule 23:00 - 07:00
-    HUB.store.data.settings.nightAuto = true; HUB.store.data.night.skipUntil = 0;
-    HUB.nightTick(new Date(2026, 11, 16, 22, 59)); assert.ok(!HUB.nightOn());
-    HUB.nightTick(new Date(2026, 11, 16, 23, 0)); assert.ok(HUB.nightOn()); assert.strictEqual(new Date(HUB.store.data.night.until).getHours(), 7);
-    HUB.nightTick(new Date(HUB.store.data.night.until + 1000)); assert.ok(!HUB.nightOn(), 'wakes at 07:00');
   } finally { Object.assign(HUB, keep); }
 });
 t('character keeper: learns the usual kill rate per map, kicks AUTO only when far under it, never while still learning', async () => {

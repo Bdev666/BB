@@ -7,30 +7,33 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <nav class="rail" aria-label="เมนู">
+    <img src="../assets/logo-64.png" alt="BinderDash" class="rail-logo" title="BinderDash">
+    <button id="bots-btn" class="ri" title="ผู้ช่วย: ผู้เฝ้าจอ · คุยกับโปรแกรม · บอทตลาด · ผู้คุมตัวละคร · ผู้ตรวจโปรแกรม"><span>🤖</span><small>ผู้ช่วย</small></button>
+    <button id="mkt-btn" class="ri" title="ติดตามราคาตลาดกลางแบบเรียลไทม์ · เช็คราคาไอเทมใดก็ได้"><span>📈</span><small>ตลาด</small></button>
+    <button id="price-btn" class="ri" title="เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง"><span>🔍</span><small>เช็คราคา</small></button>
+    <button id="lab-btn" class="ri" title="หาชุดสกิลที่แรงที่สุด (ฟาร์ม / ตีบอส) ด้วยตัวคำนวณดาเมจของเกมเอง"><span>🧪</span><small>บิลด์</small></button>
+    <button id="sleep-btn" class="ri" title="ดูทุกบัญชีพร้อมกันบนจอเดียว (อัปเดตทุกวินาที)"><span>🖥</span><small>จอรวม</small></button>
+    <button id="toggle-all" class="ri" title="ซ่อน/แสดงหน้าต่างเกมทุกบัญชีพร้อมกัน"><span>👁</span><small>ซ่อนเกม</small></button>
+    <div class="rail-gap"></div>
+    <button id="update-btn" class="ri update" hidden title="มีเวอร์ชันใหม่ กดเพื่ออัปเดต"></button>
+    <button id="toggle-settings" class="ri" title="ตั้งค่า"><span>⚙</span><small>ตั้งค่า</small></button>
+    <small class="rail-ver" id="app-ver"></small>
+  </nav>
+
+  <div class="stage">
   <header class="topbar">
-    <div class="brand"><img src="../assets/logo-64.png" alt="" class="brand-logo"><div><div class="brand-name">BinderDash <span class="ver" id="app-ver"></span></div><small>Binder Town multi-account dashboard · fan-made</small></div></div>
+    <div class="acc-strip">
+      <div id="accounts" class="acc-tabs"></div>
+      <button id="add" class="add" title="เพิ่มบัญชี (สูงสุด 10)">＋</button>
+      <button id="all-btn" class="all" title="สั่งทุกบัญชีที่อยู่ในเกมพร้อมกัน">ทุกบัญชี ▾</button>
+    </div>
     <div class="kpis">
       <span>ออนไลน์ <b id="k-online">0 / 0</b></span>
       <span>Silver รวม <b id="k-silver">-</b></span>
       <span hidden>Silver จากมอน <b id="k-silver-run" class="pos">-</b></span>
       <span hidden>รายได้/ชม. <b id="k-income" class="gold">-</b></span>
       <span>คนในเซิร์ฟ <b id="k-server">-</b></span>
-    </div>
-    <div class="actions">
-      <button id="update-btn" class="update" hidden title="มีเวอร์ชันใหม่ กดเพื่ออัปเดต"></button>
-      <button id="night-btn" class="nightbtn" title="ฝากโปรแกรมดูแลเกมตอนนอน: เงียบไว้ แจ้งเฉพาะเรื่องที่ต้องใช้คน เช้ามีสรุป">🌙 โหมดนอน</button>
-      <button id="bots-btn" title="ผู้ช่วย: ผู้เฝ้าจอ · คุยกับโปรแกรม · บอทตลาด · ผู้คุมตัวละคร · ผู้ตรวจโปรแกรม">🤖 ผู้ช่วย</button>
-      <button id="mkt-btn" title="ติดตามราคาตลาดกลางแบบเรียลไทม์ · เช็คราคาไอเทมใดก็ได้">📈 ตลาด</button>
-      <details class="menu" id="tools-menu">
-        <summary title="เครื่องมืออื่นๆ">🧰 เครื่องมือ</summary>
-        <div class="menu-list">
-          <button id="price-btn" title="เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง">🔍 เช็คราคาทีละชิ้น</button>
-          <button id="lab-btn" title="หาชุดสกิลที่แรงที่สุด (ฟาร์ม / ตีบอส) ด้วยตัวคำนวณดาเมจของเกมเอง">🧪 Build Lab</button>
-          <button id="sleep-btn" title="ดูทุกบัญชีพร้อมกันบนจอเดียว (อัปเดตทุกวินาที)">🖥 จอรวมทุกบัญชี</button>
-          <button id="toggle-all" title="ซ่อน/แสดงหน้าต่างเกมทุกบัญชีพร้อมกัน">👁 ซ่อน/แสดงหน้าต่างเกม</button>
-        </div>
-      </details>
-      <button id="toggle-settings" class="iconbtn" title="ตั้งค่า">⚙</button>
     </div>
   </header>
 
@@ -39,21 +42,11 @@
     <div class="sl-grid" id="sl-grid"></div>
     <div class="sl-foot"><button id="sl-exit" class="primary">☀ กลับ Dashboard</button><small>หน้าต่างเกมที่ซ่อนไว้จะกลับมาเอง · กด Esc ก็ได้</small></div>
   </div>
-  <div id="night-bar" class="nightbar" hidden></div>
   <div id="events" class="events" hidden></div>
   <div id="banner" class="banner" hidden></div>
 
 
   <div class="layout">
-    <aside class="sidebar">
-      <div class="side-head">
-        <span>บัญชี</span>
-        <button id="all-btn" class="all" title="สั่งทุกบัญชีที่อยู่ในเกมพร้อมกัน">ทุกบัญชี ▾</button>
-        <button id="add" class="add" title="เพิ่มบัญชี (สูงสุด 10)">+ เพิ่ม</button>
-      </div>
-      <div id="accounts"></div>
-    </aside>
-
     <main class="detail" id="detail">
       <div id="compat" class="compat" hidden></div>
       <section class="panel profile">
@@ -157,13 +150,13 @@
     </div>
   </div>
 
-  <footer>Ctrl+Shift+D เปิด/ปิด Dashboard · F11 เต็มจอ · Ctrl+R โหลดหน้าเกมใหม่</footer>
+  </div>
+  <footer hidden>Ctrl+Shift+D เปิด/ปิด Dashboard · F11 เต็มจอ · Ctrl+R โหลดหน้าเกมใหม่</footer>
   <script src="maps.js"></script>
   <script src="lab.js"></script>
   <script src="market.js"></script>
   <script src="sleep.js"></script>
   <script src="bots.js"></script>
-  <script src="nightcare.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

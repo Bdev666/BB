@@ -59,7 +59,7 @@ HUB.spamTick = function spamTick() {
     g.spamState = why ? `พัก: ${why}` : 'กดอยู่';
     if (why || (g.spamAt && now - g.spamAt < c.everyMs)) continue;
     g.spamAt = now;
-    const wc = g.win.webContents;
+    const wc = g.win.webContents; g.synthAt = Date.now(); // the program's own presses: not a hand at the game
     try { for (const n of c.slots) { const k = String(n); wc.sendInputEvent({ type: 'keyDown', keyCode: k }); wc.sendInputEvent({ type: 'keyUp', keyCode: k }); } } catch { /* window closing */ }
     g.spamPresses = (g.spamPresses || 0) + c.slots.length;
   }

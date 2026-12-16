@@ -161,8 +161,8 @@ async function stuckCheck(id, g) {
   // Fishing: one cast can wait minutes for a bite (the game: "ปล่อยไว้ได้ตลอด"); Gathering: a node can take a while to come back
   if (ui.auto && (ui.mode === 'fish' || (ui.mode === 'gather' && now - (g.lastGatherAt || 0) < 10 * 60000))) { g.autoSeenOffAt = now; return; }
   if (!ui.auto) {
-    // AUTO off: the player's choice while someone is at the game; with nobody at the game window for 10 minutes it is put back on
-    const away = !HUB.atWindow(g) && (!g.focusAt || now - g.focusAt > 10 * 60000);
+    // AUTO off: the player's choice while their hands are on the game; otherwise put back on at once, like a person playing would
+    const away = !HUB.atWindow(g, now);
     if (s.autoResume === false || !away) { g.autoSeenOffAt = now; return; }
     HUB.log.info(`acc ${id}: AUTO was off on ${map} with nobody at the game window -> AUTO on`);
     g.data.log('other', '▶ AUTO ปิดอยู่และไม่มีคนอยู่หน้าเกม · เปิด AUTO ให้');

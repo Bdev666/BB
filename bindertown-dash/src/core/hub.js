@@ -24,8 +24,10 @@ module.exports.pageRun = async (g, js, what = 'page script') => {
 
 // ---------- small shared checks (one place instead of a copy in every bot) ----------
 const H = module.exports;
-// the player is at this game window right now: the bots keep their hands off
-H.atWindow = (g) => !!(g && g.win && !g.win.isDestroyed() && g.win.isFocused());
+// the player is at this game window right now: the window has focus AND a real hand touched it (key, mouse, wheel) in the last 3 minutes.
+// Focus alone is not a person: a PC left on keeps the last clicked game window focused all night, and the bots then stood still.
+H.HANDS_MS = 3 * 60000;
+H.atWindow = (g, now = Date.now()) => !!(g && g.win && !g.win.isDestroyed() && g.win.isFocused() && g.handsAt && now - g.handsAt < H.HANDS_MS);
 // the character's name as the player knows it
 H.charName = (id, g) => (g && g.data && g.data.stats && g.data.stats.name) || ((H.account && H.account(id)) || {}).name || String(id);
 // at a world boss arena or in a raid: no market or bag work there

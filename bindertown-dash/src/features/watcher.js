@@ -20,7 +20,6 @@ HUB.botTimeline = (n = 60) => timeline.slice(-n).reverse();
 
 const nameOf = HUB.charName;
 const G = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
-const atWindow = HUB.atWindow;
 
 // what changed on the board since the last look: sold, undercut, back to "sells"
 function compare(id, g, before, after) {
@@ -74,7 +73,7 @@ HUB.watchScreen = function watchScreen(id, g, now = Date.now()) {
   // 5) AUTO on a farm map
   if (field && !driver && !st.dead && !st.auto) { if (!W.autoOffSince) W.autoOffSince = now; } else W.autoOffSince = 0;
   const autoMin = W.autoOffSince ? Math.floor((now - W.autoOffSince) / 60000) : 0;
-  if (W.autoOffSince) add('auto', autoMin >= 20 ? 'need' : 'warn', `AUTO ปิดอยู่ ${autoMin} นาที${autoMin >= 20 ? ' · เปิดคืนเองไม่สำเร็จ ต้องให้คนดู' : ' · ระบบเปิดคืนให้ถ้าไม่มีคนอยู่หน้าเกม'}`);
+  if (W.autoOffSince) add('auto', autoMin >= 5 ? 'need' : 'warn', `AUTO ปิดอยู่ ${autoMin} นาที${autoMin >= 5 ? ' · เปิดคืนเองไม่สำเร็จ ต้องให้คนดู' : ' · เปิดคืนให้'}`);
   else if (field && !driver) add('auto', 'ok', 'AUTO ทำงาน');
   // 6) farming like it normally does (the keeper's learned rate)
   const k = g.keeper;
@@ -106,12 +105,10 @@ function lookAt(id, g, now = Date.now()) {
   }
   for (const [key, p] of Object.entries(was)) if (!nowKeys[key] && LV[p.level] >= 2) HUB.botSay('watcher', `${name}: ✅ เรื่อง "${p.text}" หายไปแล้ว`, id);
   W.keys = nowKeys; W.at = now;
-  // still needing a person after 5 minutes, nobody at the game: one notice per 30 minutes per thing
-  if (!atWindow(g)) {
-    for (const [key, p] of Object.entries(nowKeys)) {
-      if (p.level !== 'need' || now - p.since < 5 * 60000 || (W.needSaidAt[key] && now - W.needSaidAt[key] < 30 * 60000)) continue;
-      W.needSaidAt[key] = now; HUB.notify(id, 'event', `🙋 ผู้เฝ้าจอ: ${name} ต้องการคนดู — ${p.text}`);
-    }
+  // needs a person: told at once (no waiting, no "is anybody there" guessing), again at most every 30 minutes per thing
+  for (const [key, p] of Object.entries(nowKeys)) {
+    if (p.level !== 'need' || (W.needSaidAt[key] && now - W.needSaidAt[key] < 30 * 60000)) continue;
+    W.needSaidAt[key] = now; HUB.notify(id, 'event', `🙋 ผู้เฝ้าจอ: ${name} ต้องการคนดู — ${p.text}`);
   }
   return items;
 }
@@ -129,7 +126,7 @@ HUB.watcherTick = async function watcherTick() {
   // 2) the market board
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || g.data.stats.dead || g.bagBusy) continue;
-    if (!HUB.isPremium(id, g) || atWindow(g)) continue; // the market from the HUD is Premium; the player at the game is left alone
+    if (!HUB.isPremium(id, g)) continue; // the market from the HUD is Premium (a query over the wire: nothing on the player's screen moves)
     if (HUB.inEvent(g)) continue;
     const c0 = g.listingCheck; if (c0 && Date.now() - c0.at < LOOK_MS) continue;
     const before = c0 ? { rows: c0.rows, soldToday: g.myListings ? g.myListings.soldToday : 0 } : null;
