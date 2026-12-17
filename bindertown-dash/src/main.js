@@ -1518,6 +1518,9 @@ HUB.BEACON_BUFF = { xp: 1.25, junk: 1.25 };
 HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BEACON_BUFF.junk : 1);
   handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ ...withAdj(p), drops: dropValues(), mobLevels: HUB.mobLevels(), junkGold: true, beaconJunk: HUB.beaconJunk() })})`));
   handle('lab-cards', (p) => HUB.labCall(`window.__bdLab.cards(${JSON.stringify(withAdj(p))})`));
+  // card build check: level + cards (typed, saved or the character's own), checked against today's rules as they are
+  handle('lab-card-check', (p) => HUB.labCall(`window.__bdLab.cardCheck(${JSON.stringify({ level: Math.max(1, Math.min(200, Number(p && p.level) || 1)), cards: ((p && p.cards) || []).slice(0, 24).map((c) => ({ id: String(c.id || ''), star: Math.max(1, Math.min(5, Number(c.star) || 1)) })) })})`));
+  handle('lab-card-list', () => HUB.labCall('window.__bdLab.cardList()'));
   const labMe = async (id) => {
     const g = HUB.games.get(id);
     if (!g || !g.win || g.win.isDestroyed() || !g.inGame) return null;

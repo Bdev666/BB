@@ -149,3 +149,5 @@ dialog.review .actions { display: flex; gap: 10px; justify-content: end; margin-
 .vtools button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 800; }
 .vtools button:disabled { opacity: .5; }
 .viewer .scr-grid { max-height: 50vh; }
+.ab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 10px; }
+.ab-col { min-width: 0; border-top: 3px solid var(--text); padding-top: 8px; }

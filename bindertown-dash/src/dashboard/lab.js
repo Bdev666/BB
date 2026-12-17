@@ -236,7 +236,10 @@ async function openLab(opt = {}) {
     cardPane.append(el('p', { class: 'hint' }, 'เลือกตัวละครที่ออนไลน์อยู่ เพื่อจัดการ์ดจากการ์ดที่มี'));
     livePane.append(el('p', { class: 'hint' }, 'เลือกตัวละครที่ออนไลน์อยู่เพื่อดูบิลด์ปัจจุบันแบบสด'));
   }
-  const tabs = me ? [['live', '📡 บิลด์ตอนนี้ (สด)', livePane], ['skills', '🧪 หาบิลด์สกิล', skillPane], ['cards', '🃏 จัดการ์ด', cardPane]] : [['skills', '🧪 สกิล', skillPane], ['cards', '🃏 การ์ด', cardPane], ['live', '📡 บิลด์ปัจจุบัน (สด)', livePane]];
+  const checkPane = albumCheckPane(() => +lv.value, me); checkPane.hidden = true;
+  const mageAbPane = mageAbPaneOf(labParams); mageAbPane.hidden = true;
+  const tabs = (me ? [['live', 'บิลด์ตอนนี้ (สด)', livePane], ['skills', 'หาบิลด์สกิล', skillPane], ['cards', 'จัดการ์ด', cardPane]] : [['skills', 'สกิล', skillPane], ['cards', 'การ์ด', cardPane], ['live', 'บิลด์ปัจจุบัน (สด)', livePane]])
+    .concat([['check', 'ตรวจสมุดการ์ด', checkPane], ['mageab', 'เทียบ Mage A/B', mageAbPane]]);
   const tabBar = el('div', { class: 'lab-tabs' }, ...tabs.map(([k, label, pane]) => el('button', { class: 'tab' + (k === tabs[0][0] ? ' on' : ''), 'data-k': k, onclick: (e) => {
     for (const [, , p2] of tabs) p2.hidden = p2 !== pane;
     for (const t of tabBar.children) t.classList.toggle('on', t === e.currentTarget);
@@ -245,7 +248,7 @@ async function openLab(opt = {}) {
   out.replaceChildren(
     el('div', { class: 'lab-form' }, el('label', { title: 'ตัวละครที่ออนไลน์อยู่ · อ่านเลเวล สเตตัส สกิล คลาส 2 เกียร์ และการ์ดจากเกม' }, '👤 ตัวละคร ', accSel),
       me && !jobs.some((j) => j.id === me.job) ? el('small', { class: 'hint' }, `(${labPretty(me.job)} ยังไม่มีอาชีพคลาส 1 · เลือกอาชีพเพื่อจำลอง)`) : null),
-    tabBar, skillPane, cardPane, livePane);
+    tabBar, skillPane, cardPane, livePane, checkPane, mageAbPane);
   // a real character: the live view first (what it does right now, re-read every 10 s); the others on their tab
   if (me) { skillPane.hidden = true; cardPane.hidden = true; livePane.hidden = false; if (livePane.start) livePane.start(); }
 }
@@ -669,4 +672,98 @@ function renderControls(a) {
       el('button', { class: 'ctl', title: 'วิเคราะห์บิลด์ของตัวละครนี้: ดาเมจตอนนี้จากเกียร์+การ์ดที่ใส่ แล้วหาชุดสกิลและการ์ดที่แรงที่สุด', onclick: () => openLab({ id: a.id, auto: true }) }, '🧪 วิเคราะห์บิลด์'))),
     a.driver || (a.deaths && a.deaths.perHour >= 5) || (a.bounty && (a.bounty.on || a.bounty.note)) ? el('div', { class: 'ctl-status' }, a.driver ? el('span', { class: 'ctl-chip on', title: 'ระบบที่กำลังคุมตัวละครนี้อยู่ ระบบอื่นที่สำคัญน้อยกว่าจะรอ: Raid > ค่าหัว > ตีบวก > แก้ AUTO ค้าง/คืนแรม' }, `🎮 กำลัง${a.driver}`) : null, a.deaths && a.deaths.perHour >= 5 ? el('span', { class: 'ctl-chip' + (a.deaths.feePerHour > a.deaths.silverPerHour * 0.1 ? ' warn' : ''), title: 'ตายบ่อยในแมพนี้: ทุกครั้งที่ตายเสียเวลาตี และเกิดที่เดิมในแมพฟิลด์เสีย 5,000 G ต่อครั้ง · ถ้าค่าเกิดเกิน 10% ของรายได้ ลองเพิ่ม HP/VIT หรือย้ายไปแมพที่มอนเบาลง' }, `☠ ตาย ${a.deaths.perHour}/ชม. · ค่าเกิด ~${num(a.deaths.feePerHour)} G/ชม.${a.deaths.silverPerHour ? ` (${Math.round(a.deaths.feePerHour / a.deaths.silverPerHour * 100)}% ของรายได้)` : ''}`) : null, a.bounty && (a.bounty.on || a.bounty.note) ? el('span', { class: 'ctl-chip' + (a.bounty.on ? ' on' : ''), title: 'ค่าหัวรายวัน' }, `📜 ${a.bounty.note || a.bounty.phase}${a.bounty.done ? ` · รับแล้ว ${a.bounty.done}` : ''}`) : null) : null,
   ] : [el('span', { class: 'hint' }, a.status === 'closed' ? 'เปิดเกมเพื่อใช้ปุ่มควบคุม' : 'ปุ่มควบคุมใช้ได้เมื่อเข้าเกมแล้ว')]));
+}
+
+
+// ---------- ตรวจสมุดการ์ด: a card build (typed, saved, or the character's own) against today's album rules ----------
+// Saved builds keep exactly what was saved; opening one never changes it, it only shows what breaks today's rules.
+const LAB_BUILDS_KEY = 'lab-card-builds';
+const labBuilds = () => { try { const v = JSON.parse(localStorage.getItem(LAB_BUILDS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const labBuildsSave = (v) => { try { localStorage.setItem(LAB_BUILDS_KEY, JSON.stringify(v)); return true; } catch { return false; } };
+const ROLE_TH = { boss: 'Field Boss', 'mini-boss': 'Mini-boss', elite: 'Elite' };
+function albumCheckPane(levelOf, me) {
+  const pane = el('div', { class: 'lab-pane' });
+  let list = []; // the character's own album (slot s1..s12 -> "spirit_card+N|monster", N+1 stars), in slot order
+  let cards = Object.entries((me && me.loadout && me.loadout.album) || {}).sort(([a], [b]) => (+a.slice(1) || 0) - (+b.slice(1) || 0)).map(([, v]) => {
+    const t = String(v); const bar = t.indexOf('|'); if (bar < 0) return null; const plus = /\+(\d+)/.exec(t.slice(0, bar));
+    return { id: t.slice(bar + 1).split('#')[0], star: Math.max(1, Math.min(5, (plus ? Number(plus[1]) : 0) + 1)) };
+  }).filter(Boolean);
+  const lvIn = el('input', { type: 'number', min: '1', max: '200', value: String(levelOf() || 99), 'aria-label': 'เลเวลตัวละคร' });
+  const pick = el('input', { type: 'text', list: 'lab-card-names', placeholder: 'ชื่อมอนของการ์ด', 'aria-label': 'การ์ดที่จะเพิ่ม' });
+  const dl = el('datalist', { id: 'lab-card-names' });
+  const star = el('select', { 'aria-label': 'ดาว' }, ...[1, 2, 3, 4, 5].map((n) => el('option', { value: String(n), selected: n === 5 ? '' : null }, `★${n}`)));
+  const name = el('input', { type: 'text', placeholder: 'ชื่อบิลด์', 'aria-label': 'ชื่อบิลด์ที่จะบันทึก' });
+  const saved = el('select', { 'aria-label': 'บิลด์ที่บันทึกไว้' });
+  const out = el('div', { class: 'lab-out' });
+  const fillSaved = () => saved.replaceChildren(el('option', { value: '' }, '— เปิดบิลด์ที่บันทึกไว้ —'), ...labBuilds().map((b, i) => el('option', { value: String(i) }, `${b.name} · Lv ${b.level} · ${b.cards.length} ใบ`)));
+  const nameOf = (id) => (list.find((x) => x.id === id) || {}).name || id;
+  const run = async () => {
+    if (!cards.length) { out.replaceChildren(el('p', { class: 'hint' }, 'ยังไม่มีการ์ด · เพิ่มการ์ดหรือเปิดบิลด์ที่บันทึกไว้')); return; }
+    out.replaceChildren(el('p', { class: 'hint' }, 'กำลังตรวจ…'));
+    let r; try { r = await dash.invoke('lab-card-check', { level: +lvIn.value, cards }); } catch (e) { out.replaceChildren(el('p', {}, 'ตรวจไม่ได้: ' + e.message)); return; }
+    out.replaceChildren(albumCheckView(r, (i) => { cards.splice(i, 1); run(); }));
+  };
+  pane.append(
+    el('p', { class: 'hint' }, 'ใส่การ์ดตามลำดับช่องในสมุด · ตรวจช่อง Spirit Load ใบซ้ำ และชุด Resonance ตามกติกาปัจจุบัน · ไม่ต้องล็อกอินเกม'),
+    el('div', { class: 'lab-form' }, el('label', {}, 'เลเวล ', lvIn), el('label', {}, 'การ์ด ', pick), star, dl,
+      el('button', { onclick: () => { const q = pick.value.trim().toLowerCase(); const c = list.find((x) => x.name.toLowerCase() === q || x.id === q); if (!c) { out.replaceChildren(el('p', {}, `ไม่รู้จักการ์ด "${pick.value}"`)); return; } cards.push({ id: c.id, star: +star.value }); pick.value = ''; run(); } }, 'เพิ่ม'),
+      el('button', { onclick: run }, 'ตรวจ'),
+      el('button', { class: 'ghost', onclick: () => { cards = []; run(); } }, 'ล้างรายการ')),
+    el('div', { class: 'lab-form' }, saved,
+      el('button', { onclick: () => { const b = labBuilds()[+saved.value]; if (!b) return; lvIn.value = String(b.level); cards = b.cards.map((c) => ({ ...c })); run(); } }, 'เปิด'),
+      name, el('button', { onclick: () => { if (!cards.length) return; const v = labBuilds(); v.push({ name: name.value.trim() || `บิลด์ ${v.length + 1}`, level: +lvIn.value, cards: cards.map((c) => ({ ...c })), savedAt: Date.now(), v: 2 }); labBuildsSave(v); fillSaved(); name.value = ''; } }, 'บันทึก')),
+    out);
+  fillSaved();
+  dash.invoke('lab-card-list').then((l) => { list = (l || []).sort((a, b) => a.name.localeCompare(b.name)); dl.replaceChildren(...list.map((c) => el('option', { value: c.name }))); if (cards.length) run(); }).catch((e) => out.replaceChildren(el('p', {}, 'โหลดรายชื่อการ์ดไม่ได้: ' + e.message)));
+  pane.nameOf = nameOf;
+  return pane;
+}
+function albumCheckView(r, remove) {
+  const pct = (m) => `${Math.round(m * 100)}%`;
+  const rules = r.rules || {};
+  return el('div', {},
+    el('div', { class: 'lab-row' }, el('b', {}, `Lv ${r.level}: เปิด ${r.slots} ช่อง · Spirit Load ${r.used} / ${r.cap}`), el('small', { class: r.ok ? 'pos' : 'neg' }, r.ok ? ' · ใช้ได้ตามกติกาปัจจุบัน' : ' · ผิดกติกาปัจจุบัน (บิลด์ไม่ถูกแก้ให้ ดูรายการด้านล่าง)')),
+    r.issues.length ? el('ul', { class: 'warnline' }, ...r.issues.map((x) => el('li', {}, x.text))) : null,
+    r.unknown && r.unknown.length ? el('p', { class: 'warnline' }, 'การ์ดที่เกมไม่รู้จักแล้ว: ' + r.unknown.join(', ')) : null,
+    el('table', { class: 'lab-maps' }, el('tr', {}, ...['ช่อง', 'การ์ด', 'ระดับ', 'Load', 'ได้ผล', ''].map((h) => el('th', {}, h))),
+      ...r.cards.map((c, i) => el('tr', { class: c.inSlot ? '' : 'neg' }, el('td', {}, c.inSlot ? String(c.slot) : `${c.slot} (ไม่มีช่อง)`), el('td', {}, `${c.name} ★${c.star}`),
+        el('td', {}, ROLE_TH[c.role] || 'ทั่วไป'), el('td', {}, String(c.load)), el('td', {}, c.echo ? `Echo ใบที่ ${c.nth} · ${pct(c.mult)} · ไม่นับชุด` : pct(c.mult)),
+        el('td', {}, el('button', { class: 'tiny ghost', 'aria-label': `เอา ${c.name} ออก`, onclick: () => remove(i) }, 'เอาออก'))))),
+    el('h3', {}, 'ชุด Resonance'),
+    r.sets.length ? el('table', { class: 'lab-maps' }, el('tr', {}, ...['ชุด', 'นับได้', 'ต้องมี', 'สถานะ', 'มาจากการ์ด'].map((h) => el('th', {}, h))),
+      ...r.sets.map((x) => el('tr', {}, el('td', {}, `${x.name} (${x.kind === 'region' ? 'Region' : x.kind === 'kin' ? 'Kin' : 'สี'})`), el('td', {}, String(x.count)), el('td', {}, x.need.join(' / ')),
+        el('td', { class: x.on ? 'pos' : '' }, x.on ? (x.kind === 'region' ? `ทำงาน ขั้น ${x.tier === 2 ? 'II' : 'I'}` : 'ทำงาน') : 'ยังไม่ครบ'), el('td', {}, (x.memberNames || x.members).join(', ')))))
+      : el('p', { class: 'hint' }, 'ไม่มีชุดที่การ์ดเหล่านี้นับ'),
+    el('p', { class: 'hint' }, 'โบนัสรายใบคิดตามดาวและใบซ้ำ (100/50/25/0%) · โบนัสชุดคิดแยก นับมอนต่างชนิดเท่านั้น ไม่บวกซ้ำกับรายใบ · สีต้อง ★3 ขึ้นไป'),
+    (rules.unconfirmed || []).length ? el('div', { class: 'hint warnline' }, el('b', {}, 'ยังไม่ยืนยัน: '), ...rules.unconfirmed.map((u) => el('div', {}, u.text))) : null,
+    el('p', { class: 'hint' }, `กติกาตรวจกับ build ${rules.build || '?'} เมื่อ ${rules.checked || '?'} · `, ...((rules.sources || []).map((x) => el('span', {}, x.url + ' ')))));
+}
+
+// ---------- เทียบ Mage A/B: Scribe vs Stormcaller, same level and goal, each path scored on its own ----------
+const MAGE_PATHS = {
+  scribe: { th: 'Scribe (สืบทอด)', note: 'Living Grimoire: จดหน้าเฉพาะสกิลคลาส 2 / ร่าง II ที่ร่าย (บัฟไม่นับ) ครบ 5 หน้า = ร่ายสกิลล่าสุดซ้ำฟรี · ตีมอน +20%' },
+  stormcaller: { th: 'Stormcaller (อเวค)', note: 'Storm Body: สกิลคลาส 2 ไม่มีแถบร่าย · ค่าร่ายเร็วที่ไม่ได้ใช้ → ลดดาเมจที่รับ 1:1 (สูงสุด 30%) · Static 5 = ฟ้าผ่า 325% · ค่าลดดาเมจที่ได้ไม่อยู่ในคะแนนดาเมจ ต้องดูแยก' },
+};
+function mageAbPaneOf(labParams) {
+  const pane = el('div', { class: 'lab-pane' });
+  const lvIn = el('input', { type: 'number', min: '106', max: '110', value: '106', 'aria-label': 'เลเวล Mage' });
+  const goal = el('select', { 'aria-label': 'เป้าหมาย' }, el('option', { value: 'boss' }, 'Boss DPS'), el('option', { value: 'gold' }, 'Gold (ฟาร์ม)'), el('option', { value: 'drop' }, 'Drop (ฟาร์ม)'));
+  const out = el('div', { class: 'ab-grid' });
+  const go = el('button', { class: 'primary' }, 'เทียบสองสาย');
+  go.onclick = async () => {
+    go.disabled = true; out.replaceChildren(el('p', { class: 'hint' }, 'กำลังคำนวณทั้งสองสาย (ราว 20–60 วิ)…'));
+    const base = { ...labParams(), job: 'mage', level: Math.max(106, Math.min(110, +lvIn.value || 106)), mode: goal.value === 'boss' ? 'boss' : 'farm' };
+    delete base.current; delete base.acc; delete base.loadout; delete base.owned;
+    const cols = [];
+    for (const path of ['scribe', 'stormcaller']) {
+      const col = el('div', { class: 'ab-col' }, el('h3', {}, MAGE_PATHS[path].th), el('p', { class: 'hint' }, MAGE_PATHS[path].note));
+      try { const r = await dash.invoke('lab-run', { ...base, paths: [path] }); const box = el('div'); renderLab(box, { ...r, results: r.results.slice(0, 1) }); col.append(box); } catch (e) { col.append(el('p', {}, 'คำนวณไม่ได้: ' + e.message)); }
+      cols.push(col);
+    }
+    out.replaceChildren(...cols);
+    go.disabled = false;
+  };
+  pane.append(el('p', { class: 'hint' }, 'สองสายใช้กลไกต่างกัน จึงคิดคะแนนแยกตามสายด้วยตัวคำนวณของเกม · ตัวเลขเป็นคะแนนจัดอันดับจากการจำลอง ไม่ใช่ DPS หรือ Gold ที่ยืนยันจากการเล่นจริง' + ' · Gold/Drop ใช้คะแนนฟาร์ม (ดาเมจกลุ่ม) ยังไม่ได้คิดอัตราดรอปจริง'),
+    el('div', { class: 'lab-form' }, el('label', {}, 'เลเวล ', lvIn), el('label', {}, 'เป้าหมาย ', goal), go), out);
+  return pane;
 }

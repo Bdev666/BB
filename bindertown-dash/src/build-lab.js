@@ -9,6 +9,8 @@
 //
 // LAB_JS runs inside that page and defines window.__bdLab.
 
+const CR = require('./core/card-rules');
+
 const LAB_JS = String.raw`(() => {
 if (window.__bdLab) return;
 const L = window.__bdLab = {};
@@ -995,10 +997,11 @@ function pickTarget(mode, level, want) {
 // ---------- card builds ----------
 const FX_TH = { atkPct: 'ATK', matkPct: 'MATK', critDmg: 'ดาเมจคริ', crit: 'โอกาสคริ', cdr: 'คูลดาวน์ −', aspd: 'ความเร็วโจมตี', maxHpPct: 'HP', dmgTaken: 'รับดาเมจ −', gold: 'Gold', drop: 'ดรอป', spirit: 'Spirit', gather: 'เก็บของ', boss: 'ดาเมจใส่บอส', debuffed: 'ดาเมจใส่เป้าติดดีบัฟ', thorns: 'สะท้อน', opener: 'ดาเมจตีแรก' };
 const comboFx = (f) => (f.k === 'stat' ? (f.stat || '').toUpperCase() + ' +' + f.v : (FX_TH[f.k] || f.k) + (/−$/.test(FX_TH[f.k] || '') ? '' : ' +') + f.v + '%');
-// 9 slots open at these levels; Spirit Load: boss 5, mini-boss 3, elite 2, others 1; cap by level
-const CARD_SLOTS = [12, 18, 25, 32, 40, 50, 60, 70, 85];
-const cardLoad = (id) => { const r = (G.mobs[id] || {}).role; return r === 'boss' ? 5 : r === 'mini-boss' ? 3 : r === 'elite' ? 2 : 1; };
-const loadCap = (lv) => (lv < 12 ? 0 : Math.min(18, 4 + Math.floor((lv - 12) / 6)));
+// album rules (slots, Spirit Load, Echo copies, sets): src/core/card-rules.js, checked against the wiki and the game's code
+${CR.INLINE}
+const RULES = ${JSON.stringify({ ...CR.RULES_META, unconfirmed: CR.UNCONFIRMED })};
+const CARD_SLOTS = ${JSON.stringify(CR.SLOT_LEVELS)};
+const cardLoad = (id) => roleLoad((G.mobs[id] || {}).role);
 const fxText = (f, star) => {
   const v = f.v ? f.v[0] + (f.v[1] - f.v[0]) * (Math.max(1, Math.min(5, star)) - 1) / 4 : f.a;
   const n = f.k === 'stat' ? Math.round(v) : Math.round(v * 10) / 10;
@@ -1017,6 +1020,24 @@ function cardScore(b, p) {
   const v = p.goal === 'gold' ? dps * (1 + gold / 100) * (1 + drop / 200) : dps;
   return { v, dps, gold, drop, r };
 }
+// which sets one card is in, read from the game's own album (one card alone in the album)
+function setsOf1(id, star) {
+  const b = { ...baseBuild({ level: 99, target: pickTarget('boss', 99, ''), targetLevel: 99 }), cards: [id], cardStars: [star || 5] };
+  let r; try { r = calc(b); } catch { return []; }
+  return (((r && r.album) || {}).res || []).filter((x) => x.count).map((x) => ({ kind: x.kind, key: x.key, name: x.name, need: x.need }));
+}
+function albumCheck(level, ids, stars) {
+  const grp = (id) => ((G.cardDefs[id] || {}).trueOf) || String(id).replace(/^true_/, '');
+  const cards = ids.map((id, i) => { const st = Math.max(1, Math.min(5, (stars && stars[i]) || 5)); return { id, group: grp(id), role: (G.mobs[id] || {}).role, star: st, sets: setsOf1(id, st) }; });
+  const r = checkAlbum(level, cards);
+  for (const c of r.cards) { const m = G.mobs[c.id] || {}; c.name = m.name || c.id; c.role = m.role; c.known = !!G.cardDefs[c.id]; }
+  for (const x of r.sets) x.memberNames = x.members.map((id) => (G.mobs[id] || {}).name || id);
+  r.unknown = r.cards.filter((c) => !c.known).map((c) => c.id);
+  return r;
+}
+// check a card build as it is (a saved or typed one, any level): nothing is changed or dropped
+L.cardCheck = async (p) => { await load(); if (!G.cardDefs || !G.mobs) throw new Error('หาข้อมูลการ์ดของเกมไม่เจอ'); return { ...albumCheck(p.level, p.cards.map((c) => c.id), p.cards.map((c) => c.star)), rules: RULES }; };
+L.cardList = async () => { await load(); return Object.keys(G.cardDefs || {}).filter((id) => G.mobs[id]).map((id) => ({ id, name: G.mobs[id].name || id, role: G.mobs[id].role, level: G.mobs[id].level, load: cardLoad(id) })); };
 L.cards = async (p) => {
   await load(); useSkillAdj(p);
   if (!G.cardDefs || !G.mobs) throw new Error('หาข้อมูลการ์ดของเกมไม่เจอ');
@@ -1175,7 +1196,8 @@ L.cards = async (p) => {
   });
   const magic = !!(fin.r && fin.r.basic && fin.r.basic.usesMatk) || ((fin.r && fin.r.skills) || []).filter((x) => x.magic && b.skills[x.sid]).length > ((fin.r && fin.r.skills) || []).filter((x) => !x.magic && x.damages && b.skills[x.sid]).length;
   return {
-    goal, target: { id: target, level: b.calc.targetLevel }, slots, cap, load: used(), star, magic,
+    goal, target: { id: target, level: b.calc.targetLevel }, slots, cap, load: used(), star, magic, rules: RULES,
+    nowCheck: nowCards.length ? albumCheck(p.level, nowCards, p.build && p.build.cardStars) : null,
     owned: !!owned, poolSize: pool.length, noCrit: !!p.noCrit,
     critCards: [...new Set(b.cards.filter(isCritCard))],
     // skills in this build that always crit (an Evolution that says so) - the only magic damage crit cards help
