@@ -1,0 +1,70 @@
+name: BinderDash CI (test + build, never publishes)
+
+# Every push and pull request that touches bindertown-dash/: the tests, then the Windows and macOS installers as
+# workflow artifacts (kept 7 days, for trying a build). Nothing here can make or change a GitHub Release or a tag:
+# the token is read-only and electron-builder runs with --publish never. Releasing is binderdash-release.yml, started by hand.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'bindertown-dash/**'
+      - '.github/workflows/binderdash-ci.yml'
+      - '.github/workflows/binderdash-release.yml'
+  pull_request:
+    paths:
+      - 'bindertown-dash/**'
+      - '.github/workflows/binderdash-ci.yml'
+      - '.github/workflows/binderdash-release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binderdash-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: bindertown-dash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: bindertown-dash/package-lock.json }
+      - run: npm ci
+      - run: npm run check
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, side: win, args: '--win nsis --x64' }
+          - { os: macos-latest, side: mac, args: '--mac --universal' }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: bindertown-dash, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: bindertown-dash/package-lock.json }
+      - run: npm ci
+      - name: Build (no publishing)
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: npx electron-builder ${{ matrix.args }} --publish never
+      - name: The installer and updater files are all there
+        run: |
+          git rev-parse HEAD > dist/BUILD_SHA
+          node tools/release-check.js dist dist "$(node -p "require('./package.json').version")" ${{ matrix.side }} "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BinderDash-${{ matrix.side }}-${{ github.sha }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            bindertown-dash/dist/*.exe
+            bindertown-dash/dist/*.dmg
+            bindertown-dash/dist/*.zip
+            bindertown-dash/dist/*.blockmap
+            bindertown-dash/dist/latest*.yml
+            bindertown-dash/dist/BUILD_SHA

@@ -1,0 +1,147 @@
+name: BinderDash release (by hand only)
+
+# Started by hand (Actions > BinderDash release > Run workflow) with the full commit SHA to release:
+#   mode verify  (default) build both sides and run every check; no release, no tag
+#   mode draft   ... and put the files on a DRAFT release (players cannot see a draft; the in-app updater ignores it)
+#   mode publish ... and open the draft to players, only after every check below passed
+# Both installers are built from that one SHA (checked in each job and again from BUILD_SHA in the artifacts). The release is
+# created as a draft targeting that SHA, so its tag points at the commit the installers came from. Any failed, cancelled or
+# skipped job stops it: the publish job needs prepare + both builds to succeed. A published release is never overwritten
+# and a tag is never moved (tools/release-check.js plan); nothing here deletes a release or pushes a tag.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Full 40-character commit SHA to release'
+        required: true
+        type: string
+      mode:
+        description: 'verify = checks only · draft = draft release · publish = open it to players'
+        required: true
+        default: verify
+        type: choice
+        options: [verify, draft, publish]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binderdash-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      version: ${{ steps.v.outputs.version }}
+    defaults: { run: { working-directory: bindertown-dash, shell: bash } }
+    steps:
+      - name: The SHA is a full commit id
+        working-directory: .
+        env: { WANT: '${{ inputs.sha }}' }
+        run: echo "$WANT" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::sha must be the full 40-character commit SHA"; exit 1; }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.sha }}' }
+      - name: The commit and its version
+        id: v
+        env: { WANT: '${{ inputs.sha }}' }
+        run: |
+          head=$(git rev-parse HEAD); [ "$head" = "$WANT" ] || { echo "::error::checked out $head, not $WANT"; exit 1; }
+          v=$(node -p "require('./package.json').version")
+          echo "sha=$WANT" >> "$GITHUB_OUTPUT"; echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "BinderDash $v from $WANT (mode ${{ inputs.mode }})"
+      - name: May this version be released from this commit? (before spending build time)
+        env: { GH_TOKEN: '${{ github.token }}', WANT: '${{ inputs.sha }}' }
+        run: |
+          v=$(node -p "require('./package.json').version")
+          bash tools/release-state.sh "$GITHUB_REPOSITORY" "$v"
+          node tools/release-check.js plan "$v" "$WANT" "$(cat /tmp/tag-sha)" /tmp/release.json
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: windows-latest, side: win, args: '--win nsis --x64' }
+          - { os: macos-latest, side: mac, args: '--mac --universal' }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: bindertown-dash, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.prepare.outputs.sha }}' }
+      - name: Same commit as prepare
+        run: '[ "$(git rev-parse HEAD)" = "${{ needs.prepare.outputs.sha }}" ] || { echo "::error::wrong commit"; exit 1; }'
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: bindertown-dash/package-lock.json }
+      - run: npm ci
+      - run: npm run check
+      - name: Build (no publishing from here)
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: npx electron-builder ${{ matrix.args }} --publish never
+      - name: The installer and updater files are all there and agree
+        run: |
+          git rev-parse HEAD > dist/BUILD_SHA
+          node tools/release-check.js dist dist "${{ needs.prepare.outputs.version }}" ${{ matrix.side }} "${{ needs.prepare.outputs.sha }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.side }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            bindertown-dash/dist/*.exe
+            bindertown-dash/dist/*.dmg
+            bindertown-dash/dist/*.zip
+            bindertown-dash/dist/*.blockmap
+            bindertown-dash/dist/latest*.yml
+            bindertown-dash/dist/BUILD_SHA
+
+  publish:
+    # runs only when prepare and BOTH builds succeeded (a failed, cancelled or skipped build = no release)
+    needs: [prepare, build]
+    if: ${{ success() && inputs.mode != 'verify' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults: { run: { working-directory: bindertown-dash, shell: bash } }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.prepare.outputs.sha }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: release-win, path: bindertown-dash/up/win }
+      - uses: actions/download-artifact@v4
+        with: { name: release-mac, path: bindertown-dash/up/mac }
+      - name: Both sides complete, same version, same commit
+        run: |
+          node tools/release-check.js dist up/win "$V" win "$SHA"
+          node tools/release-check.js dist up/mac "$V" mac "$SHA"
+      - name: Still allowed? (the state may have changed during the build)
+        run: |
+          bash tools/release-state.sh "$GITHUB_REPOSITORY" "$V"
+          node tools/release-check.js plan "$V" "$SHA" "$(cat /tmp/tag-sha)" /tmp/release.json
+      - name: Draft release on this commit with every file
+        run: |
+          awk -v v="# BinderDash $V " 'index($0, v) == 1 {on=1; next} /^# BinderDash / {if (on) exit} on' docs/CHANGELOG-TH.md > /tmp/notes.md
+          [ -s /tmp/notes.md ] || echo "BinderDash $V" > /tmp/notes.md
+          if [ "$(jq -r '.draft // empty' /tmp/release.json)" != "true" ]; then
+            gh release create "v$V" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" --title "BinderDash $V" --notes-file /tmp/notes.md
+          fi
+          files=$( { node tools/release-check.js dist up/win "$V" win "$SHA" | sed 's|^|up/win/|'; node tools/release-check.js dist up/mac "$V" mac "$SHA" | sed 's|^|up/mac/|'; } )
+          # --clobber only ever touches this draft: the plan check above refused a published release
+          gh release upload "v$V" $files --repo "$GITHUB_REPOSITORY" --clobber
+      - name: The draft holds every file of both sides
+        run: |
+          bash tools/release-state.sh "$GITHUB_REPOSITORY" "$V"
+          node tools/release-check.js assets "$V" "$SHA" "$(cat /tmp/tag-sha)" /tmp/release.json
+      - name: Open the release to players
+        if: ${{ inputs.mode == 'publish' }}
+        run: |
+          gh release edit "v$V" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          bash tools/release-state.sh "$GITHUB_REPOSITORY" "$V"
+          t=$(cat /tmp/tag-sha); [ "$t" = "$SHA" ] || { echo "::error::tag v$V points at $t, not $SHA"; exit 1; }
+          echo "BinderDash $V released from $SHA"
