@@ -845,15 +845,8 @@ async function commandAll(cmd, arg) {
       r = (await HUB.liveUi(id)).auto === want ? { ok: true, skipped: true } : await HUB.gameCommand(id, 'auto', {});
     } else if (cmd === 'sleep') {
       r = (await HUB.liveUi(id)).sleeping ? { ok: true, skipped: true } : await HUB.gameCommand(id, 'sleep', {});
-    } else if (cmd === 'sellEtc' && !(g.adapter.inv && [...g.adapter.inv].some(([k, q]) => /^drop_/.test(k) && q > 0))) {
-      r = { ok: true, skipped: true, error: 'ไม่มีของดรอปให้ขาย' };
-    } else if (['sellEtc', 'buy'].includes(cmd)) {
+    } else if (cmd === 'buy') {
       r = await HUB.gameCommand(id, cmd, arg);
-    } else if (cmd === 'salvageAll') {
-      // unlocked gear of the chosen grades in this account's bag (the player confirmed the counts first)
-      const { ok: ids } = await HUB.salvagePlan(id, arg.rarities);
-      r = ids.length ? await HUB.gameCommand(id, 'salvage', { itemIds: ids }) : { ok: true, skipped: true, error: 'ไม่มีอุปกรณ์ให้ย่อย' };
-      if (r.ok && ids.length) r.count = ids.length;
     } else {
       r = { ok: false, error: 'ไม่รู้จักคำสั่ง' };
     }
@@ -921,6 +914,7 @@ require('./features/watcher');
 require('./features/screens');
 require('./features/by-name');
 require('./features/assistant');
+require('./features/approvals'); // one confirm step: salvage / sell / market take-down / restart (app + Telegram)
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1349,8 +1343,13 @@ function registerIpc() {
     HUB.telegram.send(s.telegram.token, s.telegram.chatId, 'BinderDash: ทดสอบการแจ้งเตือน').catch(() => {});
     return !!first;
   });
-  handle('game-cmd', (id, cmd, arg) => HUB.gameCommand(id, cmd, arg || {}));
-  handle('game-cmd-all', (cmd, arg) => commandAll(cmd, arg || {}));
+  // what cannot be undone never runs straight from a button: approval-ask (a preview + code) then approval-confirm (approvals.js)
+  const RISKY = new Set(['salvage', 'sell', 'sellNpc', 'sellEtc', 'marketList', 'marketCancel', 'salvageAll']);
+  handle('game-cmd', (id, cmd, arg) => (RISKY.has(cmd) ? { ok: false, error: 'ต้องดูรายการและยืนยันก่อน' } : HUB.gameCommand(id, cmd, arg || {})));
+  handle('game-cmd-all', (cmd, arg) => (RISKY.has(cmd) ? [] : commandAll(cmd, arg || {})));
+  handle('approval-ask', (a) => HUB.approvalAsk('app', a && a.kind, (a && a.args) || {}).then((r) => ({ ok: r.ok, code: r.code, text: r.text, empty: r.empty })));
+  handle('approval-confirm', async (code) => { const r = await HUB.approvalConfirm('app', code); const x = r.text && typeof r.text === 'object' ? r.text : null; return { ...(x || {}), ok: r.ok && (!x || x.ok !== false), text: x ? x.text || x.error : r.text, error: (x && x.error) || (!r.ok ? r.text : ''), changed: r.changed, code: r.pending }; });
+  handle('approval-cancel', () => HUB.approvalCancel('app'));
   handle('bounty', (id, on) => HUB.bountyStart(id, on !== false));
   handle('spam-set', (id, cfg) => HUB.spamSet(id, cfg || {}));
   handle('refine-start', (id, o) => HUB.refineStart(id, o || {}));
@@ -1361,7 +1360,6 @@ function registerIpc() {
   handle('bots-info', () => HUB.botsInfo());
   handle('bot-ask', (text) => HUB.botAsk(text));
   handle('listing-check', async (id) => { const ids = id ? [id] : HUB.openGames().map(([i]) => i); const out = []; for (const i of ids) out.push({ id: i, ...(await HUB.listingCheckNow(i).catch((e) => ({ ok: false, error: e.message }))) }); return out; }); // eslint-disable-line no-await-in-loop
-  handle('listing-cancel', (a) => HUB.listingCancel(a && a.id, a && a.listingId));
   handle('farm-maps', (id) => { const g = HUB.games.get(id); return { rows: HUB.farmSummary(id, (g && g.data.stats.level) || 0), level: (g && g.data.stats.level) || 0, here: g ? HUB.mapOf(g) : '' }; });
   handle('ab-start', (id, phase, minutes, label) => HUB.abStart(id, phase, minutes, label));
   handle('ab-get', (id) => { const g = HUB.games.get(id); return g ? HUB.abResult(g) : null; });
@@ -1551,7 +1549,6 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
     await HUB.priceGear(id, gear.filter((x) => HUB.safeToSalvage(x)));
     return { items: gear.map((x) => ({ id: x, ...HUB.salvageVerdict(g, x) })) };
   });
-  handle('bag-run', async (id) => { const out = []; for (const [aid, g] of HUB.openGames()) if ((id == null || aid === id) && g.inGame && !g.demo) out.push({ id: aid, ...(await HUB.bagRun(aid, 'ปุ่ม')) }); return out; }); // eslint-disable-line no-await-in-loop
   handle('guard-report', async (refresh) => (refresh || !HUB.guardLast ? HUB.guardRun(false) : HUB.guardLast));
   handle('advice-hide', (id, key) => HUB.adviseHide(id, key));
   handle('advice-now', async () => { await HUB.adviseTick(); return true; });

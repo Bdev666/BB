@@ -401,7 +401,7 @@ t('adapter: the server restart notices (drain = a new build, maintenance = short
 });
 t('telegram commands: help, switches, one account, alerts, map move needs the list first', async () => {
   HUB.telegram = require(path.join(__dirname, '..', 'src', 'telegram'));
-  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote'));
+  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote')); require(path.join(__dirname, '..', 'src', 'features', 'approvals'));
   const keep = { rt: HUB.rt, account: HUB.account, games: HUB.games, pushState: HUB.pushState, openGames: HUB.openGames };
   HUB.store.data.accounts = [{ id: 1, name: 'A' }, { id: 2, name: 'B' }];
   HUB.store.data.settings = { autoSell: true, worldBossAuto: false };
@@ -422,7 +422,7 @@ t('telegram commands: help, switches, one account, alerts, map move needs the li
 });
 t('telegram commands: every system (numbers, notices, mute, market watch, spam, buy, premium, restart guard)', async () => {
   HUB.telegram = require(path.join(__dirname, '..', 'src', 'telegram'));
-  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote'));
+  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote')); require(path.join(__dirname, '..', 'src', 'features', 'approvals'));
   const keep = { rt: HUB.rt, account: HUB.account, games: HUB.games, pushState: HUB.pushState, spamSet: HUB.spamSet, gameCommand: HUB.gameCommand, POTIONS: HUB.POTIONS, mwSearch: HUB.mwSearch, mwAdd: HUB.mwAdd, mwList: HUB.mwList, mwSet: HUB.mwSet, mwRemove: HUB.mwRemove, marketLive: HUB.marketLive, isPremium: HUB.isPremium, restartApp: HUB.restartApp, applySettings: HUB.applySettings, tgMuteUntil: HUB.tgMuteUntil };
   delete HUB.applySettings;
   HUB.store.data.accounts = [{ id: 1, name: 'A' }, { id: 2, name: 'B', premium: 'no' }];
@@ -472,12 +472,12 @@ t('telegram commands: every system (numbers, notices, mute, market watch, spam, 
   await HUB.remoteCommand('/premium 2 yes'); assert.strictEqual(HUB.account(2).premium, 'yes');
   // restart asks first
   let restarted = 0; HUB.restartApp = () => restarted++;
-  assert.ok(/ยืนยัน/.test(await HUB.remoteCommand('/restart'))); await HUB.sleep(10); assert.strictEqual(restarted, 0);
+  assert.ok(/ยืนยัน \d{4}/.test((await HUB.remoteCommand('/restart', { channel: 'telegram' })).text)); await HUB.sleep(10); assert.strictEqual(restarted, 0); HUB.approvalReset();
   Object.assign(HUB, keep);
 });
 t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "จอ 2" / character name, confirm before salvage)', async () => {
   HUB.telegram = require(path.join(__dirname, '..', 'src', 'telegram'));
-  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote'));
+  require(path.join(__dirname, '..', 'src', 'features', 'telegram-remote')); require(path.join(__dirname, '..', 'src', 'features', 'approvals'));
   const keep = { rt: HUB.rt, account: HUB.account, guardScan: HUB.guardScan, guardRules: HUB.guardRules, gameCommand: HUB.gameCommand, driverOf: HUB.driverOf, guardDoneToday: HUB.guardDoneToday };
   HUB.store.data.accounts = [{ id: 1, name: 'A' }, { id: 2, name: 'B' }, { id: 3, name: 'C' }];
   const names = { 1: 'Mage1', 2: 'Knightx', 3: '' };
@@ -491,7 +491,7 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.deepStrictEqual(c('ปิดออโต้จอ 2'), ['/auto off 2']);
   assert.deepStrictEqual(c('หยุด knightx'), ['/auto off 2']);
   assert.deepStrictEqual(c('ย่อยของทุกจอ'), ['/salvage all']);
-  assert.deepStrictEqual(c('ย่อยของ'), ['/salvage all']);
+  assert.deepStrictEqual(c('ย่อยของ'), ['/salvage'], 'no account named: never every account by default');
   // by the item's name (17 Dec): salvage / keep what the player names, on every character or the ones named
   assert.deepStrictEqual(c('ย่อยแหวนเหล็กทุกตัว'), ['/scrap all | แหวนเหล็ก']);
   assert.deepStrictEqual(c('ย่อย ring_t3 จอ 2'), ['/scrap 2 | ring_t3']);
@@ -523,11 +523,16 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   HUB.guardScan = () => ({ items: [{ id: 'a#1', label: 'Junk', action: 'salvage', why: ['Normal'] }, { id: 'b#2', label: 'Good', action: 'bank', why: [] }] });
   HUB.guardRules = (gg, id) => ({ action: id === 'a#1' ? 'salvage' : 'bank' });
   HUB.gameCommand = async (id, cmd, a) => { sent.push([cmd, a.itemIds]); return { ok: true }; };
-  const ask = await HUB.remoteCommand('ย่อยของจอ 1');
-  assert.ok(/ย่อยได้ 1 ชิ้น \(Junk\)/.test(ask) && /ยืนยัน/.test(ask), ask); assert.strictEqual(sent.length, 0);
-  const done = await HUB.remoteCommand('ยืนยัน');
+  const keepG = HUB.games; HUB.games = new Map([[1, g]]); HUB.safeToSalvage = HUB.safeToSalvage || (() => true);
+  const ctx = { channel: 'telegram' };
+  const ask = await HUB.remoteCommand('ย่อยของจอ 1', ctx);
+  const code = /ยืนยัน (\d{4})/.exec(ask.text)[1];
+  assert.ok(/Junk/.test(ask.text) && !/Good/.test(ask.text), ask.text); assert.strictEqual(sent.length, 0);
+  assert.ok(/ยืนยัน \d{4}/.test(await HUB.remoteCommand('ยืนยัน', ctx)) && sent.length === 0, 'a bare "ยืนยัน" asks for the code');
+  const done = await HUB.remoteCommand(`ยืนยัน ${code}`, ctx);
   assert.ok(/ย่อยแล้ว 1 ชิ้น/.test(done), done); assert.deepStrictEqual(sent, [['salvage', ['a#1']]]);
-  assert.ok(/ไม่มีอะไรรอยืนยัน/.test(await HUB.remoteCommand('ยืนยัน')));
+  assert.ok(/ไม่มีอะไรรอยืนยัน/.test(await HUB.remoteCommand('ยืนยัน', ctx)));
+  HUB.games = keepG; HUB.approvalReset();
   Object.assign(HUB, keep);
 });
 // ---- patch 12 Dec: refine +16..+20 are "I".."V", Tier 10+ only ----

@@ -30,9 +30,8 @@ function sellCell(w, v, list) {
   const go = el('button', { class: 'tiny', onclick: async () => {
     const unit = Math.floor(+price.value || 0); const n = Math.max(1, Math.min(pick.qty, Math.floor(+qty.value || 1)));
     if (unit < 1) { res.textContent = ' ใส่ราคาก่อน'; return; }
-    if (!confirm(`ลงขาย ${w.name} x${n} ราคา ${num(unit)} G/ชิ้น (รวม ${num(unit * n)} G) จาก ${pick.name}?\nภาษีตลาดตามกฎเกม · ตลาดใช้ราว 5 นาทีกว่าประกาศจะขึ้น`)) return;
-    go.disabled = true; res.textContent = ' กำลังลงขาย…';
-    const r = await dash.invoke('game-cmd', pick.acc, 'marketList', { itemId: pick.itemId, qty: n, unitPrice: unit });
+    go.disabled = true; res.textContent = ' รอยืนยัน…';
+    const r = await approve('game', { id: pick.acc, cmd: 'marketList', arg: { itemId: pick.itemId, qty: n, unitPrice: unit } }); // the piece, price and fee first
     res.textContent = r && r.ok ? ' ✔ ส่งลงขายแล้ว (ขึ้นตลาดใน ~5 นาที)' : ` ✖ ${(r && r.error) || 'ไม่สำเร็จ'}`;
     go.disabled = false;
   } }, 'ขาย');

@@ -75,12 +75,14 @@ async function sellOne(id, g, itemId, qty) {
 }
 
 // 1) all junk stacks, where it stands (a Premium-only refusal stops remote tries for 6 h)
-async function sellJunk(id, g) {
-  const junk = HUB.junkStacks(g); if (!junk.length) return { n: 0, gold: 0 };
+// only = Map(itemId -> qty) from an approved preview (approvals.js): nothing else, never more than shown
+async function sellJunk(id, g, only) {
+  const junk = HUB.junkStacks(g).filter((x) => !only || only.has(x.id)); if (!junk.length) return { n: 0, gold: 0 };
   if (g.junkRemoteNoUntil && Date.now() < g.junkRemoteNoUntil) return { n: 0, gold: 0, why: 'ไม่มี Premium: เกมให้ขายที่ร้านในเมืองเท่านั้น' };
   g.soldSilver = 0; let n = 0; let why = '';
   for (const it of junk) {
-    const qty = g.adapter.inv.get(it.id) || 0; if (!(qty > 0)) continue;
+    const qty = Math.min(g.adapter.inv.get(it.id) || 0, only ? only.get(it.id) || 0 : Infinity); if (!(qty > 0)) continue;
+    if (g.adapter.locks && g.adapter.locks.has(it.id)) continue; // locked after the preview: not touched
     const r = await sellOne(id, g, it.id, qty); // eslint-disable-line no-await-in-loop
     if (!r.ok) { why = r.why || 'ขายไม่สำเร็จ'; if (r.premium) g.junkRemoteNoUntil = Date.now() + 6 * 3600000; break; }
     n += qty; await HUB.sleep(150); // eslint-disable-line no-await-in-loop
@@ -92,8 +94,8 @@ async function sellJunk(id, g) {
   return { n, gold, why };
 }
 // 2) salvage, cheapest first, up to cap pieces a run (10 at a time, the bag answers in between): all of it, the weight is for materials
-async function salvageGear(id, g, cap) {
-  const todo = HUB.salvageCandidates(g); const done = []; const today = HUB.guardDoneToday(id);
+async function salvageGear(id, g, cap, only) {
+  const todo = HUB.salvageCandidates(g).filter((x) => !only || only.has(x.id)); const done = []; const today = HUB.guardDoneToday(id);
   for (let i = 0; i < todo.length && done.length < cap; i += 10) {
     const batch = todo.slice(i, i + 10).filter((x) => free(g, x.id) && HUB.safeToSalvage(x.id) && HUB.guardRules(g, x.id).action === 'salvage').slice(0, cap - done.length);
     if (!batch.length) continue;
@@ -117,15 +119,18 @@ async function salvageGear(id, g, cap) {
   return done;
 }
 // 3) the market, up to 5 a run and never past 40 listings (the game's own limit)
-async function listGear(id, g) {
-  const out = []; const mine = g.myListings && g.myListings.list ? g.myListings.list.length : null;
+// only = Map(itemId -> approved unit price): a piece whose fresh price moved more than 5% from it is left in the bag
+async function listGear(id, g, only) {
+  const out = []; const skipped = []; const mine = g.myListings && g.myListings.list ? g.myListings.list.length : null;
   let room = Math.min(5, mine == null ? 3 : Math.max(0, 40 - mine));
   // a fresh look at the market first (board + each sale): a price from an hour ago is not what it sells for now
-  const first = HUB.listCandidates(g);
+  const first = HUB.listCandidates(g).filter((x) => !only || only.has(x.id));
   if (first.length) { try { await HUB.priceGear(id, first.slice(0, 8).map((x) => x.id)); } catch { /* the old answers stand */ } }
   for (const it of HUB.listCandidates(g)) {
+    if (only && !only.has(it.id)) continue;
+    if (only && Math.abs(it.price - only.get(it.id)) > only.get(it.id) * 0.05) { skipped.push(`${it.label} (ราคาเปลี่ยน)`); continue; }
     const p = g.data.itemPrices.get(it.id);
-    if (!p || !p.q || Date.now() - p.at > 30 * 60000) continue; // no fresh sales check: not listed
+    if (!p || !p.q || Date.now() - p.at > 30 * 60000) { if (only) skipped.push(`${it.label} (ไม่มีราคาสด)`); continue; } // no fresh sales check: not listed
     if (room <= 0) break;
     if (!free(g, it.id)) continue;
     const r = await HUB.gameCommand(id, 'marketList', { itemId: it.id, qty: it.qty, unitPrice: Math.round(it.price) }); // eslint-disable-line no-await-in-loop
@@ -134,6 +139,7 @@ async function listGear(id, g) {
     { const L = HUB.bagLedger(id); L.listedN++; L.fees += HUB.listingFee(Math.round(it.price) * it.qty); rememberListed(id, it.id); }
     await HUB.sleep(600); // eslint-disable-line no-await-in-loop
   }
+  out.skipped = skipped;
   return out;
 }
 
@@ -242,7 +248,8 @@ HUB.marketUpkeepTick = async function marketUpkeepTick() {
 };
 
 // one run for one account; why = 'auto' | 'telegram' | 'ปุ่ม'
-HUB.bagRun = async function bagRun(id, why = 'auto') {
+// plan (the player's approved preview, approvals.js): { junk: Map(id -> qty), list: Map(id -> price), salvage: Set(id) } - only those
+HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
   const g = HUB.games.get(id); const s = HUB.store.data.settings;
   if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'บัญชีนี้ยังไม่ได้เข้าเกม' };
   if (g.bagBusy) return { ok: false, error: 'กำลังจัดกระเป๋าอยู่' };
@@ -252,14 +259,14 @@ HUB.bagRun = async function bagRun(id, why = 'auto') {
   try {
     // one simple rule (16 Dec, the player): junk -> NPC, a piece that really sells -> the market, the rest -> salvaged.
     // Locked / marked / invested pieces are never touched.
-    const junk = s.autoJunk !== false && premium ? await sellJunk(id, g) : { n: 0, gold: 0 };
+    const junk = (plan ? plan.junk.size : s.autoJunk !== false) && premium ? await sellJunk(id, g, plan && plan.junk) : { n: 0, gold: 0 };
     // the plain pieces the market was never asked about (Rare / Epic / Tier 8+): asked now, so each gets its verdict this run
     const ask = byVerdict(g, 'wait').filter((x) => HUB.safeToSalvage(x.id) && !g.data.itemPrices.has(x.id)).slice(0, 15).map((x) => x.id);
-    if (ask.length && HUB.priceGear) { try { await HUB.priceGear(id, ask); } catch { /* left for the next run */ } }
-    const listed = s.autoList !== false && premium ? await listGear(id, g) : [];
-    const salv = s.autoSalvage !== false ? await salvageGear(id, g, Math.max(1, Math.min(100, s.bagSalvageCap ?? 40))) : [];
+    if (!plan && ask.length && HUB.priceGear) { try { await HUB.priceGear(id, ask); } catch { /* left for the next run */ } }
+    const listed = (plan ? plan.list.size : s.autoList !== false) && premium ? await listGear(id, g, plan && plan.list) : [];
+    const salv = (plan ? plan.salvage.size : s.autoSalvage !== false) ? await salvageGear(id, g, plan ? plan.salvage.size : Math.max(1, Math.min(100, s.bagSalvageCap ?? 40)), plan && plan.salvage) : [];
     const w1 = Number(g.data.stats.weightPct); const pct = (w) => (Number.isFinite(w) ? Math.round(w) : '?');
-    const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`].filter(Boolean);
+    const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`, listed.skipped && listed.skipped.length && `ไม่ได้ลง ${listed.skipped.length} ชิ้น: ${listed.skipped.slice(0, 3).join(', ')}`].filter(Boolean);
     const note = !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: ขายขยะ/ลงตลาดจากที่ยืนไม่ได้' : junk.why || '';
     HUB.log.info(`acc ${id}: bag (${why}) junk ${junk.n} (${junk.gold} G) · salvaged ${salv.length}${salv.length ? ' [' + salv.slice(0, 5).join(', ') + ']' : ''} · listed ${listed.length}${listed.length ? ' [' + listed.slice(0, 3).join(', ') + ']' : ''} · weight ${pct(w0)}% -> ${pct(w1)}%${note ? ' · ' + note : ''}`);
     g.sysBag = { ok: parts.length > 0, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีอะไรต้องทำ', at: Date.now() };
@@ -294,6 +301,36 @@ HUB.junkSellNow = async function junkSellNow(id) {
   try { const r = await sellJunk(id, g); return r.n ? { ok: true, n: r.n, gold: r.gold } : { ok: false, error: r.why || 'ไม่มีขยะมอนในกระเป๋า' }; } finally { g.bagBusy = false; HUB.pushState(); }
 };
 
+// the player approved these stacks (approvals.js): those alone, at most the shown quantity
+HUB.sellStacks = async function sellStacks(id, only) {
+  const g = HUB.games.get(id); if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
+  if (g.bagBusy) return { ok: false, error: 'กำลังจัดกระเป๋าอยู่' };
+  if (!HUB.isPremium(id, g)) return { ok: false, error: 'ไม่มี Premium: เกมให้ขายที่ร้านในเมืองเท่านั้น (โปรแกรมไม่เดินไปให้)' };
+  g.bagBusy = true;
+  try { const r = await sellJunk(id, g, only); return r.n ? { ok: true, n: r.n, gold: r.gold } : { ok: false, error: r.why || 'ไม่มีขยะมอนที่ขายได้แล้ว' }; } finally { g.bagBusy = false; HUB.pushState(); }
+};
+// this account's listings, asked from the market now (Premium: the HUD market)
+HUB.myListingsNow = async function myListingsNow(id, g) {
+  if (!HUB.isPremium(id, g)) return { ok: false, error: 'ไม่มี Premium: ตลาดผ่าน HUD ใช้ไม่ได้ ถอนในเกมที่ตลาดในเมือง' };
+  const t0 = Date.now();
+  await HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
+  for (let i = 0; i < 25 && !(g.myListings && g.myListings.at >= t0); i++) await HUB.sleep(200); // eslint-disable-line no-await-in-loop
+  const m = g.myListings; if (!m || m.at < t0) return { ok: false, error: 'ตลาดไม่ตอบ' };
+  return { ok: true, list: m.list };
+};
+// take down exactly these listings (the approved ones), each only while it is still up
+HUB.cancelListings = async function cancelListings(id, g, ids) {
+  const want = new Set(ids.map(String)); let n = 0; const names = [];
+  for (const x of (g.myListings && g.myListings.list) || []) {
+    if (!want.has(String(x.id))) continue;
+    if (await HUB.sendInput(id, { type: 'marketCancel', id: x.id })) { n++; names.push(HUB.pretty(HUB.baseOf(x.itemId))); } // eslint-disable-line no-await-in-loop
+    await HUB.sleep(500); // eslint-disable-line no-await-in-loop
+  }
+  if (g.myListings) g.myListings.list = g.myListings.list.filter((x) => !want.has(String(x.id)));
+  if (g.listingCheck) { g.listingCheck.rows = g.listingCheck.rows.filter((r) => !want.has(String(r.id))); g.listingCheck.used = g.myListings ? g.myListings.list.length : g.listingCheck.used; }
+  HUB.log.info(`acc ${id}: market: took down ${n} listing(s) (approved by the player)`);
+  return { ok: true, n, names };
+};
 HUB.bagRun.__salvage = salvageGear; // for the tests
 // the market bot (market-bot.js): list what really sells now, with the same rule and price as the bag run (Premium, "ลงตลาด" on)
 HUB.listNow = async function listNow(id) {

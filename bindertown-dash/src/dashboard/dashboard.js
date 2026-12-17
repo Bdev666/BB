@@ -359,7 +359,7 @@ function editAmount(row, name, mode, value, itemId) {
     watchEditing = null;
     if (save && mode === 'watch') dash.invoke('item-watch', name, input.value === '' || input.value === '0' ? null : input.value);
     if (save && mode === 'sell' && Number(input.value) > 0) {
-      if (confirm(`ขาย ${name} x${input.value} ให้ NPC?`)) await cmd('sell', { itemId, qty: Number(input.value) }, `ขาย ${name}…`);
+      await cmd('sell', { itemId, qty: Number(input.value) }); // the confirm step shows the piece, quantity and NPC price
     }
     $('#bag').dataset.key = '';
     renderBag();
@@ -470,6 +470,10 @@ async function openAll() {
     out.replaceChildren(...(res.length ? res.map((r) => el('div', { class: 'res ' + (r.ok ? 'ok' : 'bad') },
       `${r.ok ? (r.skipped ? '–' : '✔') : '✖'} ${r.name}${r.skipped && !r.error ? ' (เป็นอยู่แล้ว)' : ''}${r.count ? ` · ${r.count} ชิ้น` : ''}${r.error ? ` · ${r.error}` : ''}`)) : [el('p', {}, 'ไม่มีบัญชีที่อยู่ในเกม')]));
   };
+  const runApproved = async (cmd, arg) => {
+    const r = await approve('gameAll', { cmd, arg });
+    out.replaceChildren(...String(r.ok ? r.text : r.error || r.text || 'ไม่สำเร็จ').split('\n').map((x) => el('div', { class: 'res ' + (r.ok ? 'ok' : 'bad') }, x)));
+  };
   const sel = el('select', {}, potionList.map((p) => el('option', { value: p.id }, `${p.kind === 'hp' ? '❤' : '💧'} ${p.name} · ${p.price} Silver`)));
   const qty = el('input', { type: 'number', min: '1', max: '999', value: '50' });
   openModal(`สั่งทุกบัญชี (${inGame.length} บัญชีในเกม)`, [
@@ -479,7 +483,7 @@ async function openAll() {
       el('button', { onclick: () => run('autoOff', {}, 'ปิด AUTO') }, '■ AUTO ปิดทุกบัญชี'),
       el('button', { onclick: () => run('sleep', {}, 'พักจอ') }, '☾ พักจอทุกบัญชี')),
     el('div', { class: 'quick' },
-      el('button', { onclick: () => { if (confirm('ขายของดรอป (ETC) ทั้งหมดของทุกบัญชีให้ NPC?')) run('sellEtc', {}, 'ขาย ETC'); } }, '🪙 ขาย ETC ทุกบัญชี'),
+      el('button', { onclick: () => runApproved('sellEtc', {}) }, '🪙 ขาย ETC ทุกบัญชี'),
       el('button', { title: 'รับของในจดหมาย ภารกิจ Pass และ Tier ของ Pass ทุกบัญชี', onclick: async () => { const r = await dash.invoke('claim-rewards-all'); const ok = r.filter((x) => x.ok); showBanner(`🎁 รับของ ${ok.length} บัญชี · จดหมาย ${ok.reduce((t, x) => t + x.mail, 0)} · ภารกิจ ${ok.reduce((t, x) => t + x.daily + x.weekly, 0)}`); setTimeout(() => { $('#banner').hidden = true; }, 3000); } }, '🎁 รับของทุกบัญชี'),
       el('button', { title: 'ทุกบัญชีที่ออนไลน์เริ่มทำค่าหัวรายวันเอง (เดินทาง ล่า รับรางวัล)', onclick: async () => { const r = await dash.invoke('bounty-all', true); showBanner(`📜 เริ่มทำค่าหัว ${r.filter((x) => x.ok).length} บัญชี`); setTimeout(() => { $('#banner').hidden = true; }, 2500); } }, '📜 ทำค่าหัวทุกบัญชี'),
       el('button', { onclick: async () => { await dash.invoke('bounty-all', false); showBanner('หยุดทำค่าหัวทุกบัญชีแล้ว'); setTimeout(() => { $('#banner').hidden = true; }, 2000); } }, '■ หยุดค่าหัว'),
@@ -487,13 +491,7 @@ async function openAll() {
         const rarities = [...document.querySelectorAll('#salv-r input:checked')].map((x) => x.value);
         if (!rarities.length) { out.replaceChildren(el('p', {}, 'เลือกเกรดที่จะย่อยก่อน')); return; }
         out.replaceChildren(el('p', { class: 'hint' }, 'กำลังเช็คราคาตลาดกลางของอุปกรณ์ทุกบัญชี…'));
-        const pre = await dash.invoke('salvage-preview', rarities);
-        out.replaceChildren();
-        const total = pre.reduce((t, p) => t + p.count, 0);
-        const kept = pre.reduce((t, p) => t + (p.kept || 0), 0);
-        const label = rarities.map((r) => RARITIES.find((x) => x[0] === r)[1]).join(' + ');
-        if (!total) { out.replaceChildren(el('p', {}, `ไม่มีอุปกรณ์เกรด ${label} ที่ควรย่อย${kept ? ` (เก็บไว้ ${kept} ชิ้น: ขายได้จริง / รอราคา)` : ''}`)); return; }
-        if (confirm(`ย่อยอุปกรณ์เกรด ${label} รวม ${total} ชิ้น?\n(กฎเดียวกับระบบกระเป๋า: ไม่ย่อยของล็อก ของมีของติด และของที่ขายได้จริง · เก็บไว้ ${kept} ชิ้น)\n${pre.map((p) => `${p.name}: ย่อย ${p.count}${p.kept ? ` · เก็บ ${p.kept}` : ''}`).join('\n')}\nย่อยแล้วเอาคืนไม่ได้`)) run('salvageAll', { rarities }, 'ย่อยของ');
+        await runApproved('salvageAll', { rarities }); // the confirm step lists every piece of every account
       } }, '🔨 ย่อยของทุกบัญชี')),
     el('div', { class: 'quick', id: 'salv-r' }, el('span', { class: 'hint' }, 'เกรดที่จะย่อย: '),
       RARITIES.map(([r, label]) => el('label', { class: 'rpick' }, el('input', { type: 'checkbox', value: r, ...(r === 'normal' || r === 'magic' ? { checked: '' } : {}) }), ` ${label}`))),
@@ -521,7 +519,7 @@ async function openGuard() {
     ...rep.accounts.map((a) => el('div', { class: 'acc-guard' }, el('b', {}, a.name), el('small', { class: 'hint' }, ` · ของ ${a.gear} ชิ้น (ล็อกอยู่แล้ว ${a.locked}) · 🔒 ${a.lock} · 🏷 ${a.list} · 🔨 ${a.salvage} · ⏳ ${a.wait}`),
       sect(a, 'lock', '🔒 ล็อกไว้ (ของที่ลงทุนแล้ว: ตีบวก +7 ขึ้นไป/ผนึกวิญญาณ/Binder Star/Masterwork/Pact)', 'keep'), sect(a, 'list', '🏷 ลงตลาด (เคยขายจริงตั้งแต่ที่ตั้งไว้)', 'keep'),
       sect(a, 'salvage', '🔨 แยกชิ้น (ได้ Gold + ลุ้น Essence · ไม่มีราคาขายจริงถึงเกณฑ์)', ''), sect(a, 'wait', '⏳ รอถามราคาตลาด (Rare/Epic/ของมีเครื่องหมาย)', 'keep'),
-      el('button', { class: 'ctl', onclick: async (e) => { e.target.disabled = true; const r = await dash.invoke('bag-run', a.id); const x = r && r[0]; e.target.textContent = x && x.ok ? `เสร็จ: ขยะ ${x.junk} · แยกชิ้น ${x.salvaged} · ลงตลาด ${x.listed}` : (x && x.error) || 'ไม่สำเร็จ'; } }, '🎒 จัดกระเป๋าตอนนี้'))));
+      el('button', { class: 'ctl', onclick: async (e) => { e.target.disabled = true; const x = await approve('clean', { accounts: [a.id] }); e.target.disabled = false; e.target.textContent = x.ok ? String(x.text).split('\n')[0].slice(0, 80) : x.cancelled ? '🎒 จัดกระเป๋าตอนนี้' : x.error || 'ไม่สำเร็จ'; } }, '🎒 จัดกระเป๋าตอนนี้'))));
 }
 $('#all-btn').addEventListener('click', openAll);
 
@@ -547,8 +545,29 @@ function renderBosses() {
   )));
 }
 
+// ---------- one confirm step for what cannot be undone (approvals.js): the whole list first, then the same code back ----------
+async function approve(kind, args) {
+  let p = await dash.invoke('approval-ask', { kind, args }).catch((e) => ({ ok: false, text: e.message }));
+  for (let round = 0; round < 3; round++) {
+    if (!p || !p.ok) return { ok: false, error: (p && p.text) || 'ทำไม่ได้' };
+    if (!confirm(`${p.text.replace(/\n?พิมพ์ "ยืนยัน \d{4}"[^\n]*$/, '')}\n\nกด OK เพื่อทำตามรายการนี้ (ทำครั้งเดียว)`)) { dash.invoke('approval-cancel'); return { ok: false, cancelled: true, error: 'ยกเลิกแล้ว ไม่ได้ทำอะไร' }; }
+    const r = await dash.invoke('approval-confirm', p.code); // eslint-disable-line no-await-in-loop
+    if (!r || !r.changed) return r || { ok: false, error: 'ไม่สำเร็จ' };
+    p = { ok: !!r.code, code: r.code, text: r.text }; // the list moved since it was shown: nothing done, the new list
+  }
+  return { ok: false, error: 'รายการเปลี่ยนบ่อยเกินไป ลองใหม่' };
+}
+const RISKY_CMDS = new Set(['salvage', 'sell', 'sellNpc', 'sellEtc', 'marketList', 'marketCancel']);
+
 // ---------- game controls ----------
 async function cmd(name, arg, pending) {
+  if (RISKY_CMDS.has(name)) {
+    const r = await approve('game', { id: selected, cmd: name, arg });
+    if (!r.cancelled) showBanner(r.ok ? r.text || 'เสร็จแล้ว' : r.error || r.text || 'ทำไม่สำเร็จ');
+    if (r.ok) setTimeout(() => { $('#banner').hidden = true; }, 2500);
+    refreshDetail();
+    return r;
+  }
   if (pending) showBanner(pending);
   const r = await dash.invoke('game-cmd', selected, name, arg);
   if (!r || !r.ok) showBanner((r && r.error) || 'ทำไม่สำเร็จ');
@@ -667,8 +686,8 @@ async function openNpcSell() {
       const items = rows.filter((r) => r.box.checked).map((r) => ({ itemId: r.g.id, qty: r.g.qty || 1 }));
       if (!items.length) return;
       const rich = items.filter((x) => worth(ip[x.itemId]) >= min).length;
-      if (!confirm(`ขาย ${items.length} ชิ้นให้ NPC?${rich ? `\n⚠ มี ${rich} ชิ้นที่ราคาตลาด ≥ ${short(min)} G` : ''}`)) return;
-      closeModal(); await cmd('sellNpc', { items }, `กำลังขาย ${items.length} ชิ้นให้ NPC…`);
+      if (rich && !confirm(`⚠ มี ${rich} ชิ้นที่ราคาตลาด ≥ ${short(min)} G ขายให้ NPC จริงไหม?`)) return;
+      const r = await cmd('sellNpc', { items }); if (r && r.ok) closeModal();
     } }, 'ขายให้ NPC ', count, ' ชิ้น'), total),
   ]);
 }
@@ -692,8 +711,7 @@ async function openSalvage() {
   const go = el('button', { class: 'primary', onclick: async () => {
     const ids = rows.filter((r) => r.box.checked).map((r) => r.g.id);
     if (!ids.length) { showBanner('เลือกของที่จะย่อยก่อน'); return; }
-    if (!confirm(`ย่อย ${ids.length} ชิ้น?\nย่อยแล้วเอาคืนไม่ได้`)) return;
-    const r = await cmd('salvage', { itemIds: ids }, `กำลังย่อย ${ids.length} ชิ้น…`);
+    const r = await cmd('salvage', { itemIds: ids }); // the confirm step lists every piece
     if (r && r.ok) closeModal();
   } }, 'ย่อยที่เลือก');
   // pick by grade, like the game's salvage window (only pieces the rule allows)

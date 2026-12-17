@@ -160,7 +160,7 @@ HUB.botAsk = async function botAsk(text) {
   const t = String(text || '').trim().slice(0, 500); if (!t) return '';
   HUB.botSay('you', t);
   let res;
-  try { res = await HUB.remoteCommand(t); } catch (e) { res = `ทำไม่ได้: ${e.message}`; }
+  try { res = await HUB.remoteCommand(t, { channel: 'app' }); } catch (e) { res = `ทำไม่ได้: ${e.message}`; }
   const out = typeof res === 'string' ? res : (res && (res.text || res.caption)) || 'ทำแล้ว';
   HUB.botSay('app', out);
   return out;

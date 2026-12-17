@@ -100,7 +100,7 @@ async function openBots() {
             el('td', { title: r.itemId }, `${r.label} (${r.rarity})${r.qty > 1 ? ` ×${r.qty}` : ''}`),
             el('td', { class: 'num' }, r.repriced ? `${num(r.unit)} → ${num(r.repriced)} G` : `${num(r.unit)} G`),
             el('td', { class: 'hint' }, `${r.repriced ? '🔁 ตั้งใหม่ตามตลาดแล้ว · เดิม: ' : ''}${r.why}${r.own ? ' · 🤖 โปรแกรมลง' : ' · ลงเอง'}`),
-            el('td', {}, r.verdict === 'sell' && !r.cheap ? '' : el('button', { class: 'tiny', title: 'ถอนประกาศนี้กลับเข้ากระเป๋า', onclick: async (e) => { e.target.disabled = true; const x = await dash.invoke('listing-cancel', { id: c.id, listingId: r.id }).catch((er) => ({ ok: false, error: er.message })); if (!x || !x.ok) { e.target.disabled = false; e.target.textContent = (x && x.error) || 'ไม่สำเร็จ'; } else draw(); } }, 'ถอน'))))));
+            el('td', {}, r.verdict === 'sell' && !r.cheap ? '' : el('button', { class: 'tiny', title: 'ถอนประกาศนี้กลับเข้ากระเป๋า', onclick: async (e) => { e.target.disabled = true; const x = await approve('game', { id: c.id, cmd: 'marketCancel', arg: { listingId: r.id } }).catch((er) => ({ ok: false, error: er.message })); if (!x || !x.ok) { e.target.disabled = false; e.target.textContent = x && x.cancelled ? 'ถอน' : (x && x.error) || 'ไม่สำเร็จ'; } else draw(); } }, 'ถอน'))))));
       }) : [el('p', { class: 'hint' }, 'ยังไม่ได้ตรวจ (ตรวจเองทุก 10 นาทีสำหรับบัญชี Premium หรือกด "ตรวจตอนนี้")')])));
     const WW = info.watcher || {};
     wStat.textContent = info.switches.watcher ? `● ทำงาน · ${num(WW.rounds)} รอบ · ดูตลาด ${num(WW.looks)} ครั้ง · ล่าสุด ${WW.lastAt ? ago(WW.lastAt) : 'ยังไม่เริ่ม (~2.5 นาทีหลังเปิด)'}` : '○ ปิด';

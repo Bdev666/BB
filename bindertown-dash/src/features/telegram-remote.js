@@ -2,7 +2,7 @@ const HUB = require('../core/hub');
 
 // ---------- remote control from Telegram (owner's chat only, off by default) ----------
 const remote = new HUB.telegram.Remote({
-  onCommand: (text) => remoteCommand(text),
+  onCommand: (text) => remoteCommand(text, { channel: 'telegram' }),
   onIgnored: (m) => HUB.log.warn(`telegram: ignored a message from another chat (${m.chat && m.chat.id})`),
   onError: (err) => HUB.log.once('tg-remote', 60000, 'warn', 'telegram remote:', err.message || err),
 });
@@ -22,6 +22,22 @@ function pickAccounts(arg) {
   const list = HUB.store.data.accounts;
   if (!arg || arg === 'all' || arg === 'ทั้งหมด') return list.map((a) => a.id);
   return String(arg).split(/[ ,]+/).map(Number).filter((n) => n >= 1 && n <= list.length).map((n) => list[n - 1].id);
+}
+
+// accounts for an action that cannot be undone (salvage, sell, market take-down): named, or "all" said out loud; with one account that
+// one. Never a guess, never "all" by default, and a number that is not there stops it
+function riskyAccounts(arg) {
+  const list = HUB.store.data.accounts; const a = String(arg || '').trim();
+  if (!a) return list.length === 1 ? { ids: [list[0].id] } : { error: 'บัญชีไหน? ระบุด้วย เช่น "จอ 1", "จอ 1 และ 3" หรือ "ทุกจอ" (คำสั่งนี้ไม่เลือกทุกบัญชีให้เอง)' };
+  if (/^(all|ทั้งหมด)$/i.test(a)) return list.length ? { ids: list.map((x) => x.id) } : { error: 'ยังไม่มีบัญชี' };
+  const nums = a.split(/[ ,]+/).filter(Boolean);
+  if (!nums.every((n) => /^\d+$/.test(n) && Number(n) >= 1 && Number(n) <= list.length)) return { error: `ไม่มีบัญชี "${a}" (มี ${list.length} บัญชี: จอ 1-${list.length})` };
+  return { ids: [...new Set(nums.map((n) => list[Number(n) - 1].id))] };
+}
+// one confirm step for all of them (approvals.js): a preview + a code, done on "ยืนยัน <code>" from the same channel
+async function ask(ctx, kind, args) {
+  const r = await HUB.approvalAsk(ctx && ctx.channel, kind, args);
+  return r.ok ? { text: r.text, pending: r.code } : r.text;
 }
 
 const appVersion = () => { try { return require('electron').app.getVersion(); } catch { return '?'; } };
@@ -89,17 +105,17 @@ const HELP = [
   '🎮 สั่งงาน',
   '/auto on|off [1 2|all] — เปิด/ปิด AUTO',
   '/sleep [all] — พักจอ',
-  '/clean 1 — จัดกระเป๋าตรงที่ยืนตอนนี้ (ขายขยะ/แยกชิ้น/ลงตลาด)',
+  '/clean 1 — จัดกระเป๋าตรงที่ยืนตอนนี้ (ขายขยะ/แยกชิ้น/ลงตลาด · ดูรายการก่อน แล้วยืนยัน)',
   '/maps 1 — แมพที่เคยฟาร์ม (เรียงตามเงิน)',
   '/claim all — รับของ Pass / จดหมาย',
-  '/junk all — ขายขยะมอนให้ NPC ตอนนี้ (Premium ขายตรงจุดที่ยืน)',
+  '/junk 1 — ขายขยะมอนให้ NPC ตอนนี้ (Premium · ดูรายการก่อน แล้วยืนยัน)',
   '/reload 1 · /open 1 · /close 1 · /show 1 — หน้าเกม',
   '',
   'ℹ ข้อมูลเกม',
   '/daily — ของรอรับ · /bosses — บอส · /events — อีเวนต์',
   '',
   '/respawn all — เกิดใหม่บัญชีที่ตาย',
-  '/salvage all — ย่อยของไร้ค่า (ดูก่อน แล้วยืนยัน)',
+  '/salvage 1 — ย่อยของไร้ค่า (ดูรายการก่อน แล้วพิมพ์ "ยืนยัน <รหัส>")',
   '/recall 1 — ถอนของทุกชิ้นที่วางขายในตลาดกลับเข้ากระเป๋า (ดูก่อน แล้วยืนยัน, Premium)',
   '/price [ชื่อ|เลข] — เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง + ราคาตั้งของชิ้นแบบเดียวกัน (หรือพิมพ์ "เช็คราคา breakthrough")',
   '/buy 1 — ซื้อยาร้าน NPC (ไม่ใส่เลข = ดูรายการ)',
@@ -108,7 +124,8 @@ const HELP = [
   '/refine 1 — ตีบวกของที่ใส่',
   '/say 1 [party] ข้อความ — พิมพ์แชทในเกม',
   '/windows hide|show — ซ่อน/แสดงหน้าเกม',
-  '/restart — เปิดโปรแกรมใหม่',
+  '/restart — เปิดโปรแกรมใหม่ (ยืนยันก่อน)',
+  '/confirm 1234 — ยืนยันรายการที่มีรหัสนั้น (เหมือนพิมพ์ "ยืนยัน 1234")',
   '',
   '💹 ของ / ตลาด',
   '/guard — ของในกระเป๋าจะไปไหน (ล็อก/ลงตลาด/แยกชิ้น)',
@@ -263,7 +280,7 @@ function naturalToCommands(text) {
   if (/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/.test(t)) { const q = named(/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/); return [q ? `/keep del ${q}` : '/keep']; }
   if (/^(รายการเก็บ|ของที่เก็บ|เก็บอะไรไว้|ของที่สั่งเก็บ)|ของที่(ห้ามขาย|ห้ามย่อย|สั่งเก็บ|เก็บไว้)/.test(t)) return ['/keep'];
   if (/^(เก็บ|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/.test(t)) { const q = named(/^(เก็บ(ไว้)?|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/); return [q ? `/keep add ${q}` : '/keep']; }
-  if (/ย่อย/.test(t)) { const q = named(/ย่อย/); return q ? [`/scrap ${acc || 'all'} | ${q}`] : [`/salvage ${acc || 'all'}`]; }
+  if (/ย่อย/.test(t)) { const q = named(/ย่อย/); return q ? [acc ? `/scrap ${acc} | ${q}` : `/scrap | ${q}`] : [`/salvage ${acc}`.trim()]; }
   if (/รีสตาร์ท|restart|เปิดโปรแกรมใหม่/i.test(t)) return ['/restart'];
   if (/บอส/.test(t)) return ['/bosses'];
   if (/ค่าหัว|bounty/i.test(t)) return [`/bounty ${off ? 'off' : 'on'} ${acc || 'all'}`];
@@ -284,9 +301,9 @@ function naturalToCommands(text) {
   if (/ปลดล็อก|ปลดล็อค|เลิกล็อก|unlock/i.test(t)) return ['/unlock'];
   if (/ตรวจโปรแกรม|รีวิว|review|ผู้ตรวจ|โปรแกรมทำอะไร/i.test(t)) return ['/review'];
   if (/คุมตัวละคร|ผู้คุม|keeper|ตัวละครปกติ/i.test(t)) return ['/keeper'];
-  if (/ถอน(ของ)?(จาก|ใน|ที่)?ตลาด|ถอนของที่(ลง)?ขาย|เอาของ(ใน|จาก)?ตลาดคืน|ยกเลิก(การ)?(วาง|ลง)?ขาย/.test(t)) return [`/recall ${acc || 'all'}`];
-  if (/ขาย(ของ)?ขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
-  if ((/จัดกระเป๋า|เคลียร์|ล้างกระเป๋า|แยกชิ้น/.test(t) || /^ขายของ$/.test(t) || /กระเป๋า.*(จัด|เคลียร์|ล้าง)/.test(t)) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc || 'all'}`];
+  if (/ถอน(ของ)?(จาก|ใน|ที่)?ตลาด|ถอนของที่(ลง)?ขาย|เอาของ(ใน|จาก)?ตลาดคืน|ยกเลิก(การ)?(วาง|ลง)?ขาย/.test(t)) return [`/recall ${acc}`.trim()];
+  if (/ขาย(ของ)?ขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc}`.trim()];
+  if ((/จัดกระเป๋า|เคลียร์|ล้างกระเป๋า|แยกชิ้น/.test(t) || /^ขายของ$/.test(t) || /กระเป๋า.*(จัด|เคลียร์|ล้าง)/.test(t)) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc}`.trim()];
   if (/รับของ|รับรางวัล|เคลม|claim|จดหมาย|เมล|mail/i.test(t)) return [`/claim ${acc || 'all'}`];
   if (/ของในกระเป๋า|จะไปไหน|คุ้มกัน|guard/i.test(t)) return ['/guard'];
   if (/กระเป๋า|bag/i.test(t)) return [`/bag ${acc || 'all'}`];
@@ -310,32 +327,44 @@ function naturalToCommands(text) {
   if (acc) return acc === 'all' ? ['/status'] : [`/acc ${acc}`];
   return null;
 }
-// the orders a message became, run one after the other (a salvage / restart only asks; "ยืนยัน" runs it)
-async function runOrders(r, t) {
-  HUB.log.info(`telegram: "${t.slice(0, 30)}" -> ${r.join(' + ')}`);
+// what a message became, done in order: { cmd } a slash command, { text } words planned again now, { reply } an answer.
+// A step that needs approval (approvals.js) stops the queue there: the rest waits on the approval and runs after "ยืนยัน <code>"
+async function runQueue(items, ctx) {
   const out = [];
-  for (const c of r) {
-    const res = await remoteCommand(c); // eslint-disable-line no-await-in-loop
-    if (/^\/(salvage|scrap|restart|recall)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
-    if (res) out.push(typeof res === 'string' ? res : res.text || res.caption || '');
+  for (let i = 0; i < items.length; i++) {
+    const x = items[i];
+    if (x.reply) { out.push(x.reply); continue; }
+    if (x.cmd) HUB.log.info(`telegram: -> ${x.cmd}`);
+    const res = x.cmd ? await remoteCommand(x.cmd, ctx) : await naturalCommand(x.text, ctx); // eslint-disable-line no-await-in-loop
+    const text = typeof res === 'string' ? res : (res && (res.text || res.caption)) || '';
+    if (text) out.push(text);
+    if (res && res.pending) {
+      const rest = items.slice(i + 1).map((y) => (y.reply ? { text: y.text } : y)).filter((y) => y.cmd || y.text);
+      HUB.approvalRest(res.pending, rest);
+      if (rest.length) out.push(`⏸ หยุดรอยืนยันขั้นนี้ก่อน · ยังไม่ได้ทำ: ${rest.map((y) => y.cmd || y.text).join(' → ')} (ทำต่อหลังยืนยัน · ยกเลิก = ไม่ทำทั้งหมด)`);
+      return { text: out.join('\n\n'), pending: res.pending };
+    }
   }
-  return out.filter(Boolean).join('\n\n');
+  return { text: out.filter(Boolean).join('\n\n') };
 }
 const helpText = () => (HUB.assistantHelp ? HUB.assistantHelp() : NATURAL_HELP);
-const CONFIRM_RE = /^(ยืนยัน|ตกลง|ok|yes|ใช่|เอา|จัดไป|ได้|โอเคเลย|ทำเลย)\s*(ครับ|ค่ะ|คับ|จ้า|เลย)?\s*$/i;
+// "ยืนยัน 4821" approves the preview with that code (approvals.js); "ใช่ / ok / ได้" only accepts a "did you mean ...?" guess - never runs an approval
+const CONFIRM_RE = /^(?:ยืนยัน|\/confirm)\s*(?:รหัส)?\s*(\d{4})?\s*(?:ครับ|ค่ะ|คับ|จ้า)?\s*$/i;
+const ACCEPT_RE = /^(ตกลง|ok|okay|yes|ใช่|เอา|เอาเลย|จัดไป|ได้|โอเคเลย|ทำเลย)\s*(ครับ|ค่ะ|คับ|จ้า|เลย)?\s*$/i;
 const CANCEL_RE = /^(ยกเลิก|ไม่เอา|ไม่ใช่|ไม่ต้อง|cancel|no|ช่างมัน)\s*(ครับ|ค่ะ|คับ|จ้า|แล้ว)?\s*$/i;
 const HELP_RE = /^(ทำอะไรได้|ช่วยอะไรได้|สั่งอะไรได้|ถามอะไรได้|ใช้ยังไง|ใช้งานยังไง|วิธีใช้|ช่วยเหลือ|help|เมนู|menu|คำสั่ง|start(?!\s*(auto|farm))|เริ่มต้น|มีคำสั่งอะไร|พิมพ์อะไรได้|สอนใช้|สอนหน่อย|สอน$)/i;
 // what a message means, without doing anything (the tests read every phrase through this):
-//   { confirm } · { cancel } · { help } · { reply } · { steps: [{ reply } | { orders }] } · { orders } · { ask } · { guess } · { unknown }
+//   { confirm, code } · { accept } · { cancel } · { help } · { reply } · { steps: [{ reply } | { orders }] } · { orders } · { ask } · { guess } · { unknown }
 function planMessage(text) {
   const t = String(text || '').trim();
-  if (CONFIRM_RE.test(t)) return { confirm: true };
+  const c = CONFIRM_RE.exec(t); if (c) return { confirm: true, code: c[1] || '' };
+  if (ACCEPT_RE.test(t)) return { accept: true };
   if (CANCEL_RE.test(t)) return { cancel: true };
   const say = sayOrder(t); if (say) return { orders: [say] }; // the player's own chat line, as typed
   const clean = (HUB.politeStrip && HUB.politeStrip(t)) || t; // "ช่วย...หน่อยครับ" = the order itself
   if (HELP_RE.test(clean) || HELP_RE.test(t)) return { help: true };
   // "A แล้ว B" / "รับของ ขายขยะ แล้วจัดกระเป๋า": each part alone, when every part makes sense alone (else the whole message is one)
-  const one = (x) => { const q = HUB.assistantReply && HUB.assistantReply(x); if (q) return { reply: q }; const r = naturalToCommands(x); return Array.isArray(r) ? { orders: r, text: x } : null; };
+  const one = (x) => { const q = HUB.assistantReply && HUB.assistantReply(x); if (q) return { reply: q, text: x }; const r = naturalToCommands(x); return Array.isArray(r) ? { orders: r, text: x } : null; };
   const GENERIC = /^(ดู|เช็ค|เช็ก|ขอ|ช่วย|ให้|เอา|เปิด|ปิด|ทำ|จอ|ตัว|ทุกจอ|ทุกตัว|ทั้งหมด|หมดเลย|on|off)$/i;
   // a space list only when every word is an order of its own: never a name, an item, an English word, or an order that takes a name after it
   const ARG_VERB = /^(เก็บ|เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย|ย่อย|เช็คราคา|เช็กราคา|ตรวจราคา|ราคา|ซื้อ|ตีบวก|พิมพ์|บอก)$/;
@@ -356,38 +385,40 @@ function planMessage(text) {
   return guess ? { guess } : { unknown: true };
 }
 HUB.planMessage = planMessage;
-// plain words (Telegram and the 🤖 panel): the in-program assistant (assistant.js) - no AI service, no key, no cost
-async function naturalCommand(text) {
-  const t = text.trim();
-  const fresh = (p) => p && Date.now() - p.at < 120000;
+// plain words (Telegram and the 🤖 panel): the in-program assistant (assistant.js) - no AI service, no key, no cost.
+// ctx.channel ('telegram' | 'app') keeps a preview and its "ยืนยัน" in the same place
+const guesses = new Map(); // channel -> { text, at }: the assistant's "did you mean ...?"
+async function naturalCommand(text, ctx = {}) {
+  const t = text.trim(); const ch = ctx.channel || '';
   const plan = planMessage(t);
-  // "ยืนยัน" after a question that asked for it (salvage, restart), or "ใช่" to the assistant's "did you mean ...?": within 2 minutes
   if (plan.confirm) {
-    const p = HUB.tgPending; HUB.tgPending = null;
-    if (fresh(p)) return remoteCommand(`${p.cmd} yes`);
-    const q = HUB.asstPending; HUB.asstPending = null;
-    if (fresh(q)) return naturalCommand(q.text);
-    return 'ไม่มีอะไรรอยืนยัน 👍';
+    if (!plan.code) { const w = HUB.approvalWaiting(ch); return w ? `พิมพ์ "ยืนยัน ${w.code}" (รหัสของรายการ ${w.title}) เพื่อทำ · "ยกเลิก" เพื่อไม่ทำ` : 'ไม่มีอะไรรอยืนยัน 👍'; }
+    const r = await HUB.approvalConfirm(ch, plan.code);
+    if (!r.ok || !r.rest) return r.pending ? { text: r.text, pending: r.pending } : (typeof r.text === 'object' ? r.text.text : r.text);
+    const more = await runQueue(r.rest, ctx);
+    return { text: [r.text, more.text].filter(Boolean).join('\n\n'), pending: more.pending };
   }
-  if (plan.cancel) { HUB.tgPending = null; HUB.asstPending = null; return 'ยกเลิกแล้ว'; }
+  if (plan.accept) {
+    const q = guesses.get(ch); guesses.delete(ch);
+    if (q && Date.now() - q.at < 120000) return naturalCommand(q.text, ctx);
+    const w = HUB.approvalWaiting(ch);
+    return w ? `"${t}" ยังไม่ใช่การยืนยัน · ถ้าจะทำจริง พิมพ์ "ยืนยัน ${w.code}"` : 'ไม่มีอะไรรอคำตอบ 👍';
+  }
+  if (plan.cancel) { const had = HUB.approvalCancel(ch); guesses.delete(ch); return had ? 'ยกเลิกแล้ว ไม่ได้ทำอะไร' : 'ยกเลิกแล้ว'; }
   if (plan.help) return { text: helpText(), markup: KEYBOARD };
   if (plan.reply) return plan.reply;
   if (plan.ask) return plan.ask;
-  if (plan.steps) {
-    const out = [];
-    for (const x of plan.steps) out.push(x.reply || await runOrders(x.orders, x.text)); // eslint-disable-line no-await-in-loop
-    return out.filter(Boolean).join('\n\n');
-  }
-  if (plan.orders) return runOrders(plan.orders, t);
-  if (plan.guess) { HUB.asstPending = { text: plan.guess, at: Date.now() }; return `ไม่แน่ใจ 🤔 หมายถึง "${plan.guess}" ใช่ไหม? พิมพ์ "ใช่" เพื่อทำ · หรือพิมพ์ "ทำอะไรได้" ดูทั้งหมด`; }
+  if (plan.steps) return runQueue(plan.steps.flatMap((x) => (x.reply ? [{ reply: x.reply, text: x.text }] : x.orders.map((c) => ({ cmd: c })))), ctx);
+  if (plan.orders) { HUB.log.info(`telegram: "${t.slice(0, 30)}" -> ${plan.orders.join(' + ')}`); return runQueue(plan.orders.map((c) => ({ cmd: c })), ctx); }
+  if (plan.guess) { guesses.set(ch, { text: plan.guess, at: Date.now() }); return `ไม่แน่ใจ 🤔 หมายถึง "${plan.guess}" ใช่ไหม? พิมพ์ "ใช่" เพื่อทำ · หรือพิมพ์ "ทำอะไรได้" ดูทั้งหมด`; }
   return { text: `ยังไม่เข้าใจ 🤔 ลองพิมพ์สั้นๆ อีกที\n\n${helpText()}`, markup: KEYBOARD };
 }
-HUB.remoteCommand = (text) => remoteCommand(text);
+HUB.remoteCommand = (text, ctx) => remoteCommand(text, ctx || {});
 HUB.accountsIn = (t) => accountsIn(t);
 HUB.naturalToCommands = (text) => naturalToCommands(text);
 
-async function remoteCommand(text) {
-  if (!text.startsWith('/')) return naturalCommand(text);
+async function remoteCommand(text, ctx = {}) {
+  if (!text.startsWith('/')) return naturalCommand(text, ctx);
   const [cmdRaw, ...rest] = text.split(/\s+/);
   const cmd = cmdRaw.toLowerCase().replace(/@.*$/, '');
   const arg = rest.join(' ');
@@ -535,15 +566,11 @@ async function remoteCommand(text) {
     }
     case '/bank':
     case '/clean': {
-      if (!arg) return 'ใช้แบบนี้: /clean 1 (หรือ /clean all) · ขายขยะมอน → แยกชิ้นอุปกรณ์ไร้ค่า → ลงตลาดของแพง ตรงจุดที่ยืน ไม่เดินไปไหน';
-      const out = [];
-      for (const id of pickAccounts(arg)) {
-        const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
-        const r = await HUB.bagRun(id, 'telegram'); // eslint-disable-line no-await-in-loop
-        out.push(r.ok ? `✔ ${name}: ${g.sysBag ? g.sysBag.why : 'เสร็จ'}` : `✖ ${name}: ${r.error}`);
-      }
-      return out.join('\n');
+      // junk -> NPC, a piece that sells -> the market, the rest -> salvaged, where it stands. Preview, then "ยืนยัน <code>"
+      const who = riskyAccounts(arg); if (who.error) return who.error;
+      return ask(ctx, 'clean', { accounts: who.ids });
     }
+    case '/confirm': return naturalCommand(`ยืนยัน ${arg}`, ctx);
     case '/maps': {
       const id = pickAccounts(arg || '1')[0]; const g = id && HUB.rt(id); if (!g || !g.inGame) return 'บัญชีนี้ไม่ได้อยู่ในเกม';
       const rows = HUB.farmSummary(id, g.data.stats.level || 0).filter((x) => !HUB.WORLD_ARENAS.has(x.map)).sort((x, y) => (y.netHr || 0) - (x.netHr || 0)).slice(0, 8);
@@ -555,13 +582,8 @@ async function remoteCommand(text) {
       // 17 Dec, the player: never touch what is locked
       return '🔒 โปรแกรมไม่ปลดล็อกของเด็ดขาด (ทั้งเองและตามคำสั่ง) · อยากปลดชิ้นไหน ปลดในเกมเอง: กระเป๋า › กดที่ชิ้นนั้น › ปลดล็อก';
     case '/junk': {
-      const out = [];
-      for (const id of pickAccounts(arg)) {
-        const g = HUB.rt(id); if (!g.inGame) continue;
-        const r = await HUB.junkSellNow(id); // eslint-disable-line no-await-in-loop
-        out.push(`${r.ok ? '🪙' : '–'} ${g.data.stats.name || HUB.account(id).name}: ${r.ok ? `ขายขยะ ${r.n} ชิ้น ได้ ${shortNum(r.gold || 0)} G` : r.error}`);
-      }
-      return out.join('\n') || 'ไม่มีบัญชีในเกม';
+      const who = riskyAccounts(arg); if (who.error) return who.error;
+      return ask(ctx, 'junk', { accounts: who.ids });
     }
     case '/claim': {
       const out = [];
@@ -599,51 +621,15 @@ async function remoteCommand(text) {
       return `${on ? '✅ เปิด' : '⬜ ปิด'} ${SWITCH[sw][1]}แล้ว`;
     }
     case '/salvage': {
-      // only what the item guard calls junk: Normal / Magic under Tier 8 with no market price, plus known cheap ones it would salvage;
-      // locked pieces never. Shown first, done on "yes"
-      const m = /^(.*?)\s*\b(yes)$/i.exec(arg); const go = !!m; const target = go ? m[1] : arg;
-      const out = []; let total = 0;
-      for (const id of pickAccounts(target)) {
-        const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
-        if (!g.inGame || g.status !== 'online' || !g.adapter || !g.adapter.inv) { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
-        const marketOk = [...g.data.itemPrices.values()].some((p) => p && p.at && Date.now() - p.at < 60 * 60000);
-        const junk = HUB.guardScan(g).items.filter((x) => x.action === 'salvage' && (marketOk || !x.unknown) && HUB.safeToSalvage(x.id));
-        total += junk.length;
-        if (!go) { out.push(`🔨 ${name}: ย่อยได้ ${junk.length} ชิ้น${junk.length ? ` (${junk.slice(0, 4).map((x) => x.label).join(', ')}${junk.length > 4 ? ' …' : ''})` : ''}`); continue; }
-        if (HUB.driverOf(g)) { out.push(`– ${name}: รอก่อน กำลัง${HUB.DRIVE_TH[HUB.driverOf(g)] || HUB.driverOf(g)}`); continue; }
-        let done = 0; const today = HUB.guardDoneToday(id);
-        for (let i = 0; i < junk.length; i += 10) {
-          const batch = junk.slice(i, i + 10).filter((x) => g.adapter.inv.has(x.id) && !g.adapter.locks.has(x.id) && HUB.guardRules(g, x.id).action === 'salvage');
-          if (!batch.length) continue;
-          const r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.id) }); // eslint-disable-line no-await-in-loop
-          if (!r || !r.ok) break;
-          done += batch.length; for (const x of batch) today.salvaged.push(`${x.label} (${x.why[0]}, Telegram)`);
-          await HUB.sleep(1500); // eslint-disable-line no-await-in-loop
-        }
-        HUB.log.info(`acc ${id}: telegram salvage ${done} piece(s)`);
-        out.push(`${done ? '✔' : '–'} ${name}: ย่อยแล้ว ${done} ชิ้น · กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%`);
-      }
-      if (!out.length) return 'ไม่มีบัญชีที่เลือก';
-      if (!go) return `${out.join('\n')}\n${total ? `ย่อยเฉพาะของ Normal/Magic Tier ต่ำที่ไม่มีราคาตลาด (ของล็อก/มีราคาไม่โดน) · พิมพ์ "ยืนยัน" เพื่อย่อย (หรือ /salvage ${target || 'all'} yes)` : 'ไม่มีของที่ควรย่อย'}`;
-      return out.join('\n');
+      // only what the item guard calls junk (Normal / Magic, low Tier, no market price); locked / marked / kept never. Preview, then "ยืนยัน <code>"
+      const who = riskyAccounts(arg.replace(/\s*\byes$/i, '')); if (who.error) return who.error;
+      return ask(ctx, 'salvage', { accounts: who.ids });
     }
     case '/scrap': {
-      // salvage by name: "/scrap 1 2 | แหวนเหล็ก" shows what it would take, "... yes" does it. Locked / marked / kept pieces never.
-      const m = /^(.*?)\|\s*(.+?)(\s+yes)?$/i.exec(arg); if (!m) return 'ใช้: /scrap <จอ|all> | <ชื่อของ> เช่น /scrap all | แหวนเหล็ก';
-      const q = m[2].trim(); const go = !!m[3]; const out = []; let total = 0;
-      for (const id of pickAccounts(m[1].trim() || 'all')) {
-        const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
-        if (!HUB.playing(g) || !g.adapter || !g.adapter.inv) continue;
-        if (!go) {
-          const { ok, no } = HUB.findByName(g, q); total += ok.length;
-          if (ok.length || no.length) out.push(`🔨 ${name}: ย่อย ${ok.length} ชิ้น${ok.length ? ` (${ok.slice(0, 5).map((x) => x.label).join(', ')}${ok.length > 5 ? ' …' : ''})` : ''}${no.length ? `\n   ไม่แตะ ${no.length} ชิ้น: ${[...new Set(no.map((x) => x.why))].join(' · ')}` : ''}`);
-          continue;
-        }
-        const r = await HUB.salvageByName(id, q); // eslint-disable-line no-await-in-loop
-        out.push(r.ok ? `${r.done ? '✔' : '–'} ${name}: ย่อย "${q}" แล้ว ${r.done} ชิ้น` : `– ${name}: ${r.error}`);
-      }
-      if (!out.length) return `ไม่เจอ "${q}" ในกระเป๋าของบัญชีที่อยู่ในเกม`;
-      return go ? out.join('\n') : `${out.join('\n')}${total ? `\nพิมพ์ "ยืนยัน" ภายใน 2 นาทีเพื่อย่อย ${total} ชิ้น · "ยกเลิก" เพื่อไม่ทำ` : '\nไม่มีชิ้นที่ย่อยได้'}`;
+      // salvage by name: "/scrap 1 2 | แหวนเหล็ก". Locked / marked / kept pieces never. Preview, then "ยืนยัน <code>"
+      const m = /^(.*?)\|\s*(.+?)(?:\s+yes)?$/i.exec(arg); if (!m) return 'ใช้: /scrap <จอ|all> | <ชื่อของ> เช่น /scrap 1 | แหวนเหล็ก';
+      const who = riskyAccounts(m[1]); if (who.error) return who.error;
+      return ask(ctx, 'scrap', { accounts: who.ids, q: m[2].trim() });
     }
     case '/keep': {
       // the keep list: names the program never sells, salvages or lists
@@ -675,19 +661,9 @@ async function remoteCommand(text) {
       return `🔍 ${hit.accName}${hit.locked ? ' · 🔒 ล็อกอยู่' : ''}\n${(r.text || []).join('\n')}${r.ok ? '' : `\n✖ ${r.error}`}`;
     }
     case '/recall': {
-      // 16 Dec: 1.8.3 listed pieces the player wanted kept; take every listing of the account down (back into the bag)
-      const m = /^(.*?)\s*\b(yes)$/i.exec(arg); const go = !!m; const target = go ? m[1] : arg;
-      if (!target) return 'ใช้แบบนี้: /recall 1 (หรือ /recall all) · ถอนของทุกชิ้นที่วางขายในตลาดกลับเข้ากระเป๋า';
-      const out = []; let total = 0;
-      for (const id of pickAccounts(target)) {
-        const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
-        if (!g.inGame || g.status !== 'online') { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
-        const r = await HUB.marketRecall(id, g, go); // eslint-disable-line no-await-in-loop
-        total += r.n || 0;
-        out.push(r.ok ? `${go ? (r.n ? '✔' : '–') : '🏷'} ${name}: ${go ? `ถอนกลับกระเป๋าแล้ว ${r.n} ชิ้น` : `วางขายอยู่ ${r.n} ชิ้น${r.names.length ? ` (${r.names.slice(0, 5).join(', ')}${r.n > 5 ? ' …' : ''})` : ''}`}` : `✖ ${name}: ${r.error}`);
-      }
-      if (!go) return `${out.join('\n')}\n${total ? `พิมพ์ "ยืนยัน" เพื่อถอนทั้งหมดกลับกระเป๋า (หรือ /recall ${target} yes) · ค่าธรรมเนียมลงขายที่จ่ายไปแล้วไม่คืน` : 'ไม่มีของวางขาย'}`;
-      return out.join('\n');
+      // every listing of the account back into the bag (marketCancel, game code 20261212). Preview, then "ยืนยัน <code>"
+      const who = riskyAccounts(arg.replace(/\s*\byes$/i, '')); if (who.error) return who.error;
+      return ask(ctx, 'recall', { accounts: who.ids });
     }
     case '/bounty': {
       const m = /^(on|off|เปิด|ปิด)\b\s*(.*)$/i.exec(arg);
@@ -836,11 +812,7 @@ async function remoteCommand(text) {
       const r = await HUB.gameCommand(id, 'chat', { channel: (m[2] || 'map').toLowerCase(), text: m[3] });
       return r.ok ? '💬 ส่งแล้ว' : `✖ ${r.error}`;
     }
-    case '/restart': {
-      if (!/^(yes|ok|ยืนยัน)$/i.test(arg)) return 'จะปิดโปรแกรมแล้วเปิดใหม่ (บัญชีที่เปิดอยู่จะเปิดกลับมาเอง ~1 นาที) · พิมพ์ "ยืนยัน" (หรือ /restart yes)';
-      setTimeout(() => HUB.restartApp(), 2500);
-      return '♻ กำลังเปิดโปรแกรมใหม่ · ประมาณ 1 นาทีลอง /status';
-    }
+    case '/restart': return ask(ctx, 'restart', {});
     case '/windows': {
       if (!/^(hide|show|ซ่อน|แสดง)$/i.test(arg)) return 'ใช้แบบนี้: /windows hide (ซ่อนหน้าเกมทั้งหมด เครื่องเย็นลง เกมยังเล่นต่อ) · /windows show';
       HUB.sleepView(/^(hide|ซ่อน)$/i.test(arg));

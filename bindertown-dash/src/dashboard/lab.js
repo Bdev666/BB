@@ -578,11 +578,12 @@ async function openMarketSell(opt = {}) {
     const bad = pick.find((r) => !(Number(r.price.value) >= 1));
     if (bad) { out.replaceChildren(el('p', {}, `ใส่ราคาให้ ${bad.g.name} ก่อน`)); return; }
     const total = pick.reduce((t, r) => t + Number(r.price.value), 0);
-    if (!confirm(`ลงขายในตลาดกลาง ${pick.length} ชิ้น รวม ${G(total)}?\n${pick.map((r) => `${r.g.name}: ${G(Number(r.price.value))}`).join('\n')}\n(ภาษีตลาดตามกฎเกม · ยกเลิกประกาศได้ในหน้าตลาดของเกม)`)) return;
+    // one confirm step for the whole list (approvals.js): every piece, its price and the market fee
+    for (const r of pick) r.res.textContent = ' · รอยืนยัน…';
+    const all = await approve('game', { id: selected, cmd: 'marketList', arg: { items: pick.map((r) => ({ itemId: r.g.id, qty: 1, unitPrice: Number(r.price.value) })) } });
+    if (!all.ok && !all.results) { for (const r of pick) r.res.textContent = ''; out.replaceChildren(el('p', {}, all.error || 'ไม่ได้ลงขาย')); return; }
     for (const r of pick) {
-      r.res.textContent = ' · กำลังลงขาย…';
-      // eslint-disable-next-line no-await-in-loop
-      const x = await dash.invoke('game-cmd', selected, 'marketList', { itemId: r.g.id, qty: 1, unitPrice: Number(r.price.value) });
+      const x = (all.results || []).find((y) => y.itemId === r.g.id) || { ok: false, error: 'ไม่ได้ลง (ของเปลี่ยนไป)' };
       r.res.textContent = x && x.ok ? (x.unsure ? ' · ⏳ ส่งแล้ว รอตลาดยืนยัน (~5 นาที)' : ' · ✔ ส่งลงขายแล้ว ขึ้นตลาดใน ~5 นาที') : ` · ✖ ${(x && x.error) || 'ไม่สำเร็จ'}`;
       r.res.className = x && x.ok ? 'res ok' : 'res bad';
       r.box.checked = false;
@@ -662,7 +663,7 @@ function renderControls(a) {
       el('button', { class: 'ctl', disabled: tradableGear().length ? null : '', title: 'ลงขายอุปกรณ์ในตลาดกลาง ดูราคาตลาดตามชนิด+เกรดก่อน', onclick: () => openMarketSell() }, `🏪 ลงขายตลาดกลาง (${tradableGear().length})`),
       el('button', { class: 'ctl', disabled: gearCount() ? null : '', title: 'แยกชิ้นอุปกรณ์ในกระเป๋า (ของที่ล็อกไว้ในเกมจะไม่ถูกย่อย)', onclick: () => openSalvage() }, `🔨 ย่อยของ (${gearCount()})`),
       el('button', { class: 'ctl', disabled: etcQty && canSell() ? null : '', title: canSell() ? 'ขายของดรอปจากมอน (ETC) ทั้งหมดให้ NPC' : SELL_RULE, onclick: () => {
-      if (confirm(`ขายของดรอปทั้งหมด ${num(etcQty)} ชิ้นให้ NPC?`)) cmd('sellEtc', {}, 'กำลังขายของดรอป…');
+      cmd('sellEtc', {}); // the confirm step lists every stack
     } }, `🪙 ขาย ETC ทั้งหมด (${num(etcQty)})`),
       el('button', { class: 'ctl', disabled: gearCount() && canSell() ? null : '', title: canSell() ? 'เลือกอุปกรณ์ที่ล้นกระเป๋าขายให้ NPC (ชื่อไทย มี +ตีบวก และออฟชั่นบอกว่าชิ้นไหน · ของล็อกไม่แสดง · ของแพงไม่ติ๊กให้)' : SELL_RULE, onclick: () => openNpcSell() }, `🪙 ขายอุปกรณ์ให้ NPC (${gearCount()})`))),
     el('div', { class: 'ctl-group' }, el('div', { class: 'ctl-gh' }, '🧪 บิลด์'), el('div', { class: 'ctl-row' },
