@@ -26,6 +26,7 @@ const DEFAULTS = {
     autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)
     autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
     autoList: true, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
+    autoReprice: true,       // ... a listing that will not sell (the player's own too): taken down and listed again at the market's real price
     // the in-app bots (the 🤖 panel): each can be switched off; the program reviewer's gate (diamonds, locks, prices) is always on
     watcher: true, watcherHourly: false, marketBot: true, keeper: true, keeperRespawn: true, keeperKick: true, keeperTell: true, auditReview: true,
     autoResume: true,        // AUTO found off on a farm map with nobody at the game window for 10 min: put back on

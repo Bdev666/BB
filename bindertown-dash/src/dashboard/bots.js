@@ -86,19 +86,20 @@ async function openBots() {
     const lists = info.chars.filter((c) => c.listings);
     const listing = el('section', { class: 'bot-card' },
       el('h3', {}, '🏷 ตรวจประกาศในตลาด ', checkBtn),
+      el('div', { class: 'bot-sws' }, el('b', { class: 'bot-lbl' }, 'เปิด/ปิด'), sw(info, 'autoReprice', 'ถอนแล้วตั้งราคาใหม่ตามตลาด (รวมที่ลงเอง)', 'ปิด = ชิ้นที่คุณลงเองแค่รายงาน')),
       el('div', { class: 'bot-can' }, el('b', { class: 'bot-lbl' }, 'ทำอะไรได้'), el('ul', {},
         el('li', {}, 'ทุก 10 นาที ดูประกาศที่ลงอยู่ทุกชิ้น เทียบกับประวัติขายจริงของชนิด+เกรดเดียวกัน (ถามตลาดเอง ไม่ต้องมีของในกระเป๋า)'),
         el('li', {}, '✅ ขายออก = คิวที่ถูกกว่า/เท่าเราหมดภายใน 1 วัน มีคนซื้อใน 48 ชม. · 🕒 ช้า = น่าจะออกก่อนหมดเวลา · ❌ ไม่ออก = 7 วันไม่มีคนซื้อ / แพงเกินราคาจริง 1.5 เท่า / คิวยาวเกินเวลาที่เหลือ'),
-        el('li', {}, 'ชิ้นที่โปรแกรมลงเองแล้ว ❌ → ถอนคืนช่องให้อัตโนมัติ (กลับมาย่อย ชนิดนั้นพัก 7 วัน) · ชิ้นที่คุณลงเอง → แค่บอก ถอนเมื่อคุณกดปุ่ม "ถอน" เท่านั้น'))),
+        el('li', {}, '❌ ไม่ออก หรือโดนตัดราคา → ถอนแล้วตั้งใหม่ทันทีที่ราคาที่ขายได้จริงตอนนี้ (ชิ้นถูกสุด -1% ไม่ต่ำกว่า 70% ของราคาขายจริง) ทั้งที่โปรแกรมลงและที่คุณลงเอง · ไม่มีตลาดจริง → ถอนคืนช่อง (ที่โปรแกรมลงกลับมาย่อย ที่คุณลงกลับเข้ากระเป๋า) · ของมีเครื่องหมาย/ตีบวก/สั่งเก็บไม่แตะ · ชิ้นเดียวกันตั้งใหม่ไม่เกินทุก 6 ชม.'))),
       el('div', { class: 'bot-rep' }, el('b', { class: 'bot-lbl' }, 'รายงานผล'), ...(lists.length ? lists.map((c) => {
         const L = c.listings;
         return el('div', { class: 'bot-char' },
-          el('div', {}, el('b', {}, c.name), ` · ช่อง ${L.used}/${L.max} · ✅ ${L.sell} · 🕒 ${L.slow} · ❌ ${L.no}${L.unknown ? ` · ❔ ${L.unknown}` : ''}${L.taken ? ` · ถอนให้แล้ว ${L.taken}` : ''}`, el('span', { class: 'hint' }, ` · ตรวจ ${ago(L.at)}`)),
+          el('div', {}, el('b', {}, c.name), ` · ช่อง ${L.used}/${L.max} · ✅ ${L.sell} · 🕒 ${L.slow} · ❌ ${L.no}${L.unknown ? ` · ❔ ${L.unknown}` : ''}${L.taken ? ` · ถอนให้แล้ว ${L.taken}` : ''}${L.repriced ? ` · ตั้งราคาใหม่ ${L.repriced}` : ''}`, el('span', { class: 'hint' }, ` · ตรวจ ${ago(L.at)}`)),
           el('table', { class: 'bot-tbl' }, ...L.rows.filter((r) => !r.taken).map((r) => el('tr', { class: `v-${r.verdict}` },
             el('td', {}, `${VI[r.verdict][0]} ${VI[r.verdict][1]}`),
             el('td', { title: r.itemId }, `${r.label} (${r.rarity})${r.qty > 1 ? ` ×${r.qty}` : ''}`),
-            el('td', { class: 'num' }, `${num(r.unit)} G`),
-            el('td', { class: 'hint' }, `${r.why}${r.own ? ' · 🤖 โปรแกรมลง' : ' · ลงเอง'}`),
+            el('td', { class: 'num' }, r.repriced ? `${num(r.unit)} → ${num(r.repriced)} G` : `${num(r.unit)} G`),
+            el('td', { class: 'hint' }, `${r.repriced ? '🔁 ตั้งใหม่ตามตลาดแล้ว · เดิม: ' : ''}${r.why}${r.own ? ' · 🤖 โปรแกรมลง' : ' · ลงเอง'}`),
             el('td', {}, r.verdict === 'sell' && !r.cheap ? '' : el('button', { class: 'tiny', title: 'ถอนประกาศนี้กลับเข้ากระเป๋า', onclick: async (e) => { e.target.disabled = true; const x = await dash.invoke('listing-cancel', { id: c.id, listingId: r.id }).catch((er) => ({ ok: false, error: er.message })); if (!x || !x.ok) { e.target.disabled = false; e.target.textContent = (x && x.error) || 'ไม่สำเร็จ'; } else draw(); } }, 'ถอน'))))));
       }) : [el('p', { class: 'hint' }, 'ยังไม่ได้ตรวจ (ตรวจเองทุก 10 นาทีสำหรับบัญชี Premium หรือกด "ตรวจตอนนี้")')])));
     const WW = info.watcher || {};

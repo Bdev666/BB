@@ -751,7 +751,7 @@ t('market bot switched off in the 🤖 panel: no ask, no listing', async () => {
   HUB.requestPrice = async () => { calls++; }; HUB.listNow = async () => { calls++; };
   try { await HUB.marketBotTick(); assert.strictEqual(calls, 0); } finally { Object.assign(HUB, keep); }
 });
-t('listings check: each listing judged on its kind\'s real sales; only BinderDash\'s own that will not sell come down', async () => {
+t('listings check: each listing judged on its kind\'s real sales; what will not sell is listed again at the market price', async () => {
   const D = 864e5; const now = Date.now(); const S = (n, unit, every = D / 2) => Array.from({ length: n }, (_, i) => ({ t: now - 3600000 - i * every, unit }));
   const ring = { sales: S(28, 250000), listed: [247394, 249000, 260000, 2473940], cap: 0, at: now }; // ~2 a day, ours is 249000
   const v = (l, gd, own = true) => HUB.listingVerdict({ id: 1, qty: 1, at: now - 3600000, ...l }, gd, own, now);
@@ -761,24 +761,44 @@ t('listings check: each listing judged on its kind\'s real sales; only BinderDas
   const boots = v({ price: 200000 }, { sales: [{ t: now - D, unit: 500000000 }], listed: [200000, 632550, 1925220] }); assert.strictEqual(boots.verdict, 'no', 'one odd sale is no market');
   const queue = v({ price: 250000 }, { sales: S(7, 250000, D), listed: [240000, 241000, 242000, 243000, 244000, 250000] }); assert.strictEqual(queue.verdict, 'no', '5 ahead at 1 a day: longer than the 24 h our listing has'); assert.ok(/ประกาศเหลือ/.test(queue.why));
   const queueP = v({ price: 250000, at: now }, { sales: S(14, 250000, D / 2), listed: [240000, 241000, 242000, 250000] }, false); assert.strictEqual(queueP.verdict, 'slow', `${queueP.why}: the player's own lives 3 days`);
-  // the run: own "no" taken down (and its kind rests), the player's own "no" only reported, a fresh listing left alone
-  const keep = { games: HUB.games, sendInput: HUB.sendInput, sleep: HUB.sleep, isOwnListing: HUB.isOwnListing, isPremium: HUB.isPremium, store: HUB.store, pretty: HUB.pretty, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, marketMiss: HUB.marketMiss, notify: HUB.notify };
-  const sent = []; const missed = [];
+  // the run: what will not sell is taken down and listed again at the market's price, the player's own too; no real market: taken down
+  const keep = { games: HUB.games, sendInput: HUB.sendInput, sleep: HUB.sleep, isOwnListing: HUB.isOwnListing, isPremium: HUB.isPremium, store: HUB.store, pretty: HUB.pretty, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, marketMiss: HUB.marketMiss, notify: HUB.notify, gameCommand: HUB.gameCommand, isKept: HUB.isKept, bagLedger: HUB.bagLedger, atWindow: HUB.atWindow };
+  const sent = []; const missed = []; const listed = [];
   const RID = 'ring_t10|a:1:1,b:1:1,c:1:1,d:1:1';
-  const g = { adapter: { marketGuides: new Map() }, data: { stats: { name: 'T' }, log() {} },
+  const DEAD = 'boots_t10|a:1:1'; const MARK = 'ring_t10+15|a:1:1';
+  const inv = new Map();
+  const g = { adapter: { marketGuides: new Map(), inv }, data: { stats: { name: 'T' }, log() {} },
     myListings: { at: now, list: [{ id: 1, itemId: `${RID}#own1`, qty: 1, price: 249000, at: now - 3600000 }, { id: 2, itemId: `${RID}#own2`, qty: 1, price: 900000, at: now - 3600000 },
-      { id: 3, itemId: `${RID}#me3`, qty: 1, price: 900000, at: now - 3600000 }, { id: 4, itemId: `${RID}#own4`, qty: 1, price: 900000, at: now - 60000 }] } };
+      { id: 3, itemId: `${RID}#me3`, qty: 1, price: 900000, at: now - 3600000 }, { id: 4, itemId: `${RID}#own4`, qty: 1, price: 900000, at: now - 60000 },
+      { id: 5, itemId: `${DEAD}#me5`, qty: 1, price: 40000000, at: now - 3600000 }, { id: 6, itemId: `${DEAD}#own6`, qty: 1, price: 40000000, at: now - 3600000 },
+      { id: 7, itemId: `${MARK}#me7`, qty: 1, price: 90000000, at: now - 3600000 }] } };
+  const guideFor = (x) => (String(x).startsWith('boots') ? { sales: [], listed: [40000000, 40000000, 1000000], at: Date.now() } : { ...ring, listed: [...ring.listed, 900000, 900000, 900000, 90000000], at: Date.now() });
   Object.assign(HUB, { games: new Map([[1, g]]), sleep: async () => {}, isPremium: () => true, isOwnListing: (i, x) => /#own/.test(x), store: { data: { settings: {} }, save() {} },
-    pretty: (x) => x, baseOf: (x) => String(x).split(/[|#]/)[0], rarityOf: () => 'epic', marketMiss: (x) => missed.push(x), notify: () => {},
-    sendInput: async (i, m) => { sent.push(m); if (m.type === 'marketGuide') g.adapter.marketGuides.set(m.itemId, { ...ring, listed: [...ring.listed, 900000, 900000, 900000], at: Date.now() }); return true; } });
+    pretty: (x) => x, baseOf: (x) => String(x).split(/[|#+]/)[0], rarityOf: () => 'epic', marketMiss: (x) => missed.push(x), notify: () => {}, isKept: () => false, atWindow: () => false,
+    bagLedger: () => ({ fees: 0 }), gameCommand: async (i, cmd, arg) => { listed.push({ cmd, ...arg }); inv.delete(arg.itemId); return { ok: true }; },
+    sendInput: async (i, m) => {
+      sent.push(m);
+      if (m.type === 'marketGuide') g.adapter.marketGuides.set(m.itemId, guideFor(m.itemId));
+      if (m.type === 'marketCancel') { const l = g.myListings.list.find((x) => x.id === m.id); if (l) inv.set(l.itemId, l.qty); }
+      return true;
+    } });
   try {
     const c = await HUB.listingCheck(1, g);
-    assert.strictEqual(sent.filter((m) => m.type === 'marketGuide').length, 1, 'one ask for the kind + grade, not one per listing');
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [2], 'only BinderDash\'s own, listed over 30 minutes ago');
-    assert.deepStrictEqual(missed, [`${RID}#own2`]);
-    assert.strictEqual(c.sell, 1); assert.strictEqual(c.no, 2, 'the player\'s own and the fresh one stay, judged'); assert.strictEqual(c.taken, 1); assert.strictEqual(c.used, 3);
-    assert.ok(/ขายออก 1/.test(HUB.listingLine(g)));
-    sent.length = 0; HUB.store.data.settings.autoList = false; await HUB.listingCheck(1, g); assert.strictEqual(sent.filter((m) => m.type === 'marketCancel').length, 0, 'listing off: judged only');
+    assert.strictEqual(sent.filter((m) => m.type === 'marketGuide').length, 2, 'one ask per kind + grade, not one per listing');
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id).sort(), [2, 3, 5, 6], 'over 30 minutes old, will not sell, no mark');
+    assert.deepStrictEqual(listed.map((x) => x.itemId).sort(), [`${RID}#me3`, `${RID}#own2`], 'a real market: listed again at once');
+    for (const x of listed) { assert.strictEqual(x.cmd, 'marketList'); assert.ok(x.unitPrice >= 175000 && x.unitPrice < 250000, `at the market's price, not 900,000: ${x.unitPrice}`); }
+    assert.deepStrictEqual(missed, [`${DEAD}#own6`], 'BinderDash\'s own with no market: down, the kind rests');
+    assert.ok(!sent.some((m) => m.type === 'marketCancel' && m.id === 7), 'a +15 piece is never touched');
+    assert.strictEqual(c.repriced, 2); assert.strictEqual(c.taken, 2); assert.strictEqual(c.sell, 1);
+    assert.ok(/ตั้งราคาใหม่ 2/.test(HUB.listingLine(g)));
+    // the same pieces are not repriced again within 6 h
+    sent.length = 0; listed.length = 0; await HUB.listingCheck(1, g);
+    assert.strictEqual(listed.length, 0, 'not twice in 6 h');
+    // switched off: the player's own are only reported
+    g.repricedAt.clear(); sent.length = 0; HUB.store.data.settings.autoReprice = false; await HUB.listingCheck(1, g);
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id).sort(), [2, 6], 'reprice off: BinderDash\'s own only');
+    g.repricedAt.clear(); sent.length = 0; HUB.store.data.settings.autoList = false; await HUB.listingCheck(1, g); assert.strictEqual(sent.filter((m) => m.type === 'marketCancel').length, 0, 'listing off: judged only');
   } finally { Object.assign(HUB, keep); }
 });
 t('watcher: looks at the market every 5 minutes, says a sale and an undercut; the player talks to the program in plain words', async () => {

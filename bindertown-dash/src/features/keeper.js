@@ -128,7 +128,7 @@ HUB.keeperText = function keeperText() {
 // everything the 🤖 bots panel shows: switches, what each bot did, per character
 HUB.botsInfo = function botsInfo() {
   const s = HUB.store.data.settings; const now = Date.now();
-  const sw = {}; for (const k of ['watcher', 'watcherHourly', 'marketBot', 'autoList', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) sw[k] = s[k] !== false;
+  const sw = {}; for (const k of ['watcher', 'watcherHourly', 'marketBot', 'autoList', 'autoReprice', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) sw[k] = s[k] !== false;
   const chars = HUB.openGames().filter(([, g]) => g.inGame && !g.demo).map(([id, g]) => {
     const k = K(g); const L = HUB.keeperLearned(id); const map = HUB.mapOf(g); const here = L.maps[map];
     return {
