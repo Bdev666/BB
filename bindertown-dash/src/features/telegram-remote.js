@@ -38,6 +38,7 @@ const SWITCH = {
   ผู้คุมเกิด: ['keeperRespawn', 'ผู้คุม: กดเกิดเมื่อตายค้าง'], ผู้คุมรีเซ็ต: ['keeperKick', 'ผู้คุม: รีเซ็ต AUTO เมื่อฟาร์มช้า'],
   ผู้คุมแจ้ง: ['keeperTell', 'ผู้คุม: แจ้งเตือน'], ตรวจย้อน: ['auditReview', 'ผู้ตรวจ: ตรวจย้อนทุก 10 นาที'],
   จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'ย่อยอุปกรณ์ที่ขายไม่ได้'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ที่ขายออกจริง'],
+  ลงตลาด: ['autoList', 'ลงตลาดของที่ขายออกชัวร์อัตโนมัติ (Premium)'], ย่อย: ['autoSalvage', 'ย่อยอุปกรณ์ไร้ค่าอัตโนมัติ'],
   ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
   เปิดต่อ: ['autoResume', 'เปิด AUTO ให้เองหลังเกิด/ต่อใหม่'], วนตาย: ['deathLoopGuard', 'กันตายวนซ้ำ'], รับค่าหัว: ['bountyAutoClaim', 'รับรางวัลค่าหัวที่ทำเสร็จเอง'],
   ตีเฉพาะเป้า: ['bountyOnlyTarget', 'ทำค่าหัวแล้วตีเฉพาะมอนเป้าหมาย'], ซื้อยา: ['autoBuy', 'ซื้อยาเองตอนใกล้หมด'],
@@ -154,77 +155,158 @@ const NATURAL_HELP = [
   'คำสั่งแบบ / ยังใช้ได้เหมือนเดิม: /help',
 ].join('\n');
 // which accounts a message names ('' = none named)
+const ACC_MARK = '(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\\s*(?:ที่\\s*)?';
+const ACC_NUMS = '\\d+(?:\\s*(?:,|และ|กับ|&|\\s)\\s*\\d+)*';
+const ACC_RE = () => new RegExp(`${ACC_MARK}(${ACC_NUMS})`, 'gi');
+const ALL_RE = /(ทุก|ทั้ง)\s*(จอ|ตัว|ไอดี|บัญชี|id|acc|อัน)|ทั้งหมด|ทุกคน|(?:ให้)?หมดเลย|ให้หมด|\ball\b|everyone/i;
 function accountsIn(t) {
-  if (/(ทุก|ทั้ง)\s*(จอ|ตัว|ไอดี|บัญชี|id|acc)|ทั้งหมด|ทุกคน|\ball\b/i.test(t)) return 'all';
+  if (ALL_RE.test(t)) return 'all';
   const list = HUB.store.data.accounts; const nums = new Set();
-  for (const m of t.matchAll(/(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\s*((?:\d+[\s,และ]*)+)/gi)) for (const n of m[1].match(/\d+/g)) if (Number(n) >= 1 && Number(n) <= list.length) nums.add(Number(n));
+  for (const m of t.matchAll(ACC_RE())) for (const n of m[1].match(/\d+/g)) if (Number(n) >= 1 && Number(n) <= list.length) nums.add(Number(n));
+  if (/(จอ|ตัว|ไอดี|บัญชี)(ที่)?แรก/.test(t)) nums.add(1);
+  if (/(จอ|ตัว|ไอดี|บัญชี)(ที่)?สุดท้าย/.test(t) && list.length) nums.add(list.length);
   const low = t.toLowerCase();
-  list.forEach((a, i) => { const n = String(HUB.rt(a.id).data.stats.name || '').toLowerCase(); if (n.length >= 3 && low.includes(n)) nums.add(i + 1); });
+  list.forEach((a, i) => { const n = String((HUB.rt(a.id).data.stats || {}).name || '').toLowerCase(); if (n.length >= 3 && low.includes(n)) nums.add(i + 1); });
   return [...nums].sort((x, y) => x - y).join(' ');
 }
-const numsOut = (t) => (t.replace(/(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\s*\d+(?:[\s,และ]+\d+)*/gi, ' ').match(/\d+(?:\.\d+)?/g) || []);
+const numsOut = (t) => (t.replace(ACC_RE(), ' ').match(/\d+(?:\.\d+)?/g) || []);
 // the item name left in a message once the command word, the accounts and the filler are taken out ('' = none)
 function itemWords(t) {
-  let q = ` ${t} `.replace(/(?:ทุก|ทั้ง)\s*(?:จอ|ตัว|ไอดี|บัญชี)|ทั้งหมด|ทุกคน|\ball\b/gi, ' ').replace(/(?:จอ|ตัว|ไอดี|บัญชี|acc|id|#)\s*\d+(?:[\s,และ]+\d+)*/gi, ' ');
+  let q = ` ${t} `.replace(new RegExp(ALL_RE.source, 'gi'), ' ').replace(ACC_RE(), ' ');
   for (const a of HUB.store.data.accounts) { const n = String((HUB.rt(a.id).data.stats || {}).name || ''); if (n.length >= 3) q = q.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' '); }
   q = q.replace(/\s(ของ|ให้หน่อย|หน่อย|ที|ด้วย|ให้|ไว้|นะ|ครับ|ค่ะ|คับ|จ้า|ที่มี|ใน|กระเป๋า|ทุกชิ้น|ชิ้น)(?=\s)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^ของ(?=\S)/, '');
+  q = q.replace(/(?:ไว้ก่อน|ไว้|แล้ว|ด้วย|นะ|เลย|ทิ้ง|ให้หมด)$/, '').trim();
+  q = q.replace(/(?:ของ)?ในกระเป๋า|ตัว(?:แรก|สุดท้าย)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!q || /^(ไร้ค่า|ขยะ|ที่ไม่ใช้|ทั้งหมด|ทุกอย่าง|ทุกชิ้น|ไม่มีค่า|อัตโนมัติ|ของ)$/.test(q)) return '';
   return q.length >= 2 ? q : '';
 }
+// ---------- settings in words: "ปิดขายขยะอัตโนมัติ", "จัดกระเป๋าที่ 70%", "ปิดแจ้งเตือนตาย", "จอ 2 มีพรีเมียม", "กดสกิล 1 2 3 จอ 1" ----------
+const OFF_RE = /(?<!เ)ปิด|ไม่ต้อง|เลิก|หยุด|ไม่เอา|ยกเลิก|\boff\b/i;
+const AUTO_WORD = /อัตโนมัติ|เอง|ออโต้|auto|ระบบ|สวิตช์/i;
+// [what the player says, the switch, needs "อัตโนมัติ / เอง" (the same words are also an order to do it now)]
+const SWITCH_WORDS = [
+  [/ตั้งราคาใหม่|รีไพรซ์|reprice/i, 'ตั้งราคาใหม่'], [/บอทตลาด/, 'บอทตลาด'], [/สรุป(ราย)?ชั่วโมง|สรุปทุกชั่วโมง/, 'สรุปรายชั่วโมง'],
+  [/สรุป(ตอน)?เช้า/, 'สรุปเช้า'], [/ผู้เฝ้าจอ|เฝ้าจอ|ผู้เฝ้า/, 'เฝ้าจอ'], [/ผู้คุม(ตัวละคร)?เกิด/, 'ผู้คุมเกิด'], [/ผู้คุม(ตัวละคร)?รีเซ็ต/, 'ผู้คุมรีเซ็ต'],
+  [/ผู้คุม(ตัวละคร)?แจ้ง/, 'ผู้คุมแจ้ง'], [/ผู้คุม/, 'ผู้คุม'], [/ตรวจย้อน|ผู้ตรวจ/, 'ตรวจย้อน'], [/แก้(ออโต้|auto)?ค้าง/i, 'แก้ค้าง'],
+  [/เกิดที่เดิม/, 'เกิดที่เดิม'], [/วินโดวส์|windows|เปิดคอม/i, 'เปิดกับวินโดวส์'], [/รับค่าหัว/, 'รับค่าหัว'], [/ตีเฉพาะ(มอน)?เป้า/, 'ตีเฉพาะเป้า'],
+  [/กันตายวน|วนตาย|ตายวน/, 'วนตาย'], [/หยุด(เมื่อ)?ยาหมด|ยาหมดหยุด/, 'หยุดยาหมด'], [/คืนแรม/, 'แรม'], [/บันทึกสถิติ|เก็บสถิติ/, 'สถิติ'],
+  [/เปิดออโต้ต่อ|เปิดต่อ(หลัง|เอง)/, 'เปิดต่อ'],
+  [/ต่อใหม่|ต่อเน็ตใหม่|reconnect/i, 'ต่อใหม่', true], [/ขายขยะ/, 'ขายขยะ', true], [/จัดกระเป๋า/, 'จัดกระเป๋า', true],
+  [/ซื้อยา/, 'ซื้อยา', true], [/ลงตลาด|ลงขาย/, 'ลงตลาด', true], [/ย่อย|แยกชิ้น/, 'ย่อย', true],
+];
+const NUM_WORDS = [
+  [/จัดกระเป๋า.*?(ที่|เมื่อ|ตอน|ถึง)/, 'จัดกระเป๋าที่'], [/(ลงตลาด|ลงขาย).*?(ตั้งแต่|ขั้นต่ำ|อย่างน้อย)|(ขั้นต่ำ|อย่างน้อย).*?(ลงตลาด|ลงขาย)/, 'ลงตลาดตั้งแต่'],
+  [/(ย่อย|แยกชิ้น)(ครั้งละ|รอบละ)/, 'แยกชิ้นครั้งละ'], [/บอส.*?ล่วงหน้า|ล่วงหน้า.*?บอส/, 'บอสล่วงหน้า'], [/ต่อใหม่.*?(หลัง|รอ)|หลุด.*?(รอ|หลัง)/, 'ต่อใหม่นาที'],
+  [/(ออโต้|auto)?ค้าง.*?(เตือน|นาที)/i, 'ค้างนาที'], [/แรม.*?(สูงสุด|เกิน|ไม่เกิน)/, 'แรมสูงสุด'], [/ยา.*?เหลือ.*?นาที|เตือนยา/, 'ยาเหลือ'],
+];
+const NOTICE_WORDS = [
+  [/ตายบ่อย/, 'deathRate'], [/ตาย/, 'death'], [/หลุด/, 'disconnect'], [/เลเวลอั[ปพ]|เวลอั[ปพ]|level ?up/i, 'levelUp'], [/กระซิบ|whisper/i, 'whisper'],
+  [/ปาร์ตี้|party/i, 'party'], [/การ์ด/, 'card'], [/ของมีค่า/, 'valuable'], [/(ดรอป|ของ)หายาก/, 'rareDrop'], [/ยา/, 'potion'], [/กระเป๋า/, 'weight'],
+  [/พรีเมี[ยี่]+ม|premium/i, 'premium'], [/บอสสนาม/, 'fieldBoss'], [/บอส/, 'worldBoss'], [/อีเว[นน้]+[ตท]์?|event/i, 'event'], [/รายวัน/, 'daily'],
+  [/ราคา/, 'marketWatch'], [/(หน้าเกม)?ค้าง|crash/i, 'crash'], [/ปิดปรับปรุง|อัปเดตเกม|อัพเดทเกม/, 'maintenance'], [/(ออโต้|auto).*ไม่ทำงาน|idle/i, 'idle'], [/ของใกล้หมด/, 'itemLow'],
+];
+function settingsOrder(t, acc) {
+  if (/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ|เก็บ|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/.test(t) && !/อุปกรณ์\s*(ขาว|normal|ธรรมดา)/i.test(t)) return null; // the keep list
+  const off = OFF_RE.test(t); const on = /เปิด|ด้วย|\bon\b|เอา/i.test(t);
+  // AUTO's loot filter: "ไม่เก็บอุปกรณ์ขาว" = the switch on, "เก็บอุปกรณ์ขาวด้วย" = off
+  if (/อุปกรณ์\s*(ขาว|normal|ธรรมดา)/i.test(t)) return [`/set ไม่เก็บอุปกรณ์ขาว ${/ไม่เก็บ|อย่าเก็บ|ห้ามเก็บ/.test(t) ? (/(?<!เ)ปิด/.test(t) ? 'off' : 'on') : 'off'}`];
+  // notices by kind ("ปิดแจ้งเตือนตาย"): "แจ้งเตือน" alone = the list
+  if (/แจ้ง/.test(t)) {
+    if (/^แจ้งเตือน(อะไรบ้าง|ทั้งหมด)?$/.test(t)) return ['/notify'];
+    const k = NOTICE_WORDS.find(([re]) => re.test(t.replace(/แจ้ง(เตือน)?/, ' ')));
+    if (k) return [`/notify ${k[1]} ${off ? 'off' : 'on'}`];
+  }
+  // a number setting ("จัดกระเป๋าที่ 70%", "ลงตลาดตั้งแต่ 500k")
+  const num = /(\d[\d,.]*\s*[kKmM]?)\s*(%|g|gold|โกลด์|นาที|mb|เมก)?/i.exec(t.replace(ACC_RE(), ' '));
+  if (num) { const w = NUM_WORDS.find(([re]) => re.test(t)); if (w) return [`/set ${w[1]} ${num[1].replace(/\s+/g, '').replace(/,/g, '')}`]; }
+  // Premium: "จอ 2 มีพรีเมียม" / "ตัว 3 ไม่มี premium" / "พรีเมียม"
+  if (/พรีเมี[ยี่]+ม|premium/i.test(t)) {
+    const mode = /ไม่มี|หมด(อายุ)?|\bno\b/i.test(t) ? 'no' : /ดูเอง|อัตโนมัติ|\bauto\b/i.test(t) ? 'auto' : /มี|\byes\b|ซื้อแล้ว|ต่อแล้ว/i.test(t) && !/ไหน|ใคร|ไหม|มั้ย/.test(t) ? 'yes' : '';
+    return [mode && acc ? `/premium ${acc === 'all' ? 'all' : acc} ${mode}` : '/premium'];
+  }
+  // the program's own skill presser ("กดสกิล 1 2 3 จอ 1")
+  if (/กดสกิล|ส[แป]?[ปแ]?ามสกิล|สแปม|สปาม|spam|ย้ำสกิล/i.test(t)) {
+    const id = (acc && acc !== 'all' ? acc.split(' ')[0] : '1');
+    if (off) return [`/spam ${id} off`];
+    const keys = numsOut(t.replace(/\d+\s*(ms|มิล)/gi, ' ')).filter((n) => Number(n) >= 1 && Number(n) <= 12);
+    return [`/spam ${id} on${keys.length ? ` ${keys.join(',')}` : ''}`];
+  }
+  // a switch: "เปิด/ปิด" + its name (the words that are also an order need "อัตโนมัติ / เอง")
+  if (off || on) {
+    const w = SWITCH_WORDS.find(([re, , needs]) => re.test(t) && (!needs || AUTO_WORD.test(t)));
+    if (w && !(w[1] === 'เปิดกับวินโดวส์' && !/พร้อม|กับ|ตอนเปิด|เปิดคอม/.test(t))) return [`/set ${w[1]} ${off ? 'off' : 'on'}`];
+  }
+  return null;
+}
+// the player's own chat line ("พิมพ์แชทจอ 1 ว่า ...", "บอกในปาร์ตี้ว่า ..."): read from the raw message (the words after ว่า stay as typed)
+function sayOrder(raw) {
+  const m = /^(?:ช่วย|รบกวน)?\s*(?:พิมพ์|แชท|บอก|พูด|ส่งข้อความ|ประกาศ|ตะโกน)([^]*?)ว่า\s*([^]+)$/.exec(String(raw || '').trim());
+  if (!m) return null;
+  const head = m[1]; const acc = accountsIn(head); const id = acc && acc !== 'all' ? acc.split(' ')[0] : '1';
+  const room = /ปาร์ตี้|party|ตี้/i.test(head) ? 'party ' : /กิลด์|guild/i.test(head) ? 'guild ' : /โลก|world/i.test(head) ? 'world ' : /เทรด|trade|ซื้อขาย/i.test(head) ? 'trade ' : '';
+  return `/say ${id} ${room}${m[2].trim()}`;
+}
+HUB.sayOrder = sayOrder;
+
 // a message -> one or more "/" commands, or a reply of its own
 function naturalToCommands(text) {
   const t = text.trim(); const acc = accountsIn(t); const off = /((?<!เ)ปิด|หยุด|เลิก|off|ไม่ต้อง)/i.test(t);
   const each = (cmd, def = '1') => pickAccounts(acc || def).map((id) => `${cmd} ${pickNo(id)}`);
-  if (/^(ช่วย|help|เมนู|menu|คำสั่ง|สั่งอะไรได้|ทำอะไรได้|start|เริ่มต้น|สวัสดี|hi|hello)/i.test(t)) return { help: true };
+  if (/^(ช่วย|help|เมนู|menu|คำสั่ง|สั่งอะไรได้|ทำอะไรได้|start(?!\s*(auto|farm))|เริ่มต้น|สวัสดี|hi|hello)/i.test(t)) return { help: true };
+  if (/(เก็บ|รับ)(รางวัล|ของรายวัน|จดหมาย)/.test(t)) return [`/claim ${acc || 'all'}`];
+  const set = settingsOrder(t, acc); if (set) return set;
+  if (/^(เช็ค|เช็ก|ตรวจ|ดู)?ราคา(ตลาด|ในตลาด)$/.test(t)) return ['/watch'];
+  if (/^ราคา\s*(.+)/.test(t)) return [`/watch find ${/^ราคา\s*(.+)/.exec(t)[1]}`];
   if (/^(เช็ค|เช็ก|ตรวจ)ราคา/.test(t)) return [`/price ${t.replace(/^(เช็ค|เช็ก|ตรวจ)ราคา\s*/, '')}`.trim()];
   // by the item's name: "เก็บ แหวนผู้คุม" (never sold / salvaged / listed), "เลิกเก็บ ...", "ย่อย แหวนเหล็ก ทุกตัว"
   const named = (re) => itemWords(t.replace(re, ' '));
   if (/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/.test(t)) { const q = named(/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/); return [q ? `/keep del ${q}` : '/keep']; }
-  if (/^(รายการเก็บ|ของที่เก็บ|เก็บอะไรไว้|ของที่สั่งเก็บ)/.test(t)) return ['/keep'];
+  if (/^(รายการเก็บ|ของที่เก็บ|เก็บอะไรไว้|ของที่สั่งเก็บ)|ของที่(ห้ามขาย|ห้ามย่อย|สั่งเก็บ|เก็บไว้)/.test(t)) return ['/keep'];
   if (/^(เก็บ|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/.test(t)) { const q = named(/^(เก็บ(ไว้)?|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/); return [q ? `/keep add ${q}` : '/keep']; }
   if (/ย่อย/.test(t)) { const q = named(/ย่อย/); return q ? [`/scrap ${acc || 'all'} | ${q}`] : [`/salvage ${acc || 'all'}`]; }
   if (/รีสตาร์ท|restart|เปิดโปรแกรมใหม่/i.test(t)) return ['/restart'];
   if (/บอส/.test(t)) return ['/bosses'];
   if (/ค่าหัว|bounty/i.test(t)) return [`/bounty ${off ? 'off' : 'on'} ${acc || 'all'}`];
-  if (/เกิด|ฟื้น|รีสปอน|respawn/i.test(t)) return [`/respawn ${acc || 'all'}`];
+  if (/เกิด|ฟื้น|รีสปอน|respawn|revive|ชุบ/i.test(t)) return [`/respawn ${acc || 'all'}`];
   if (/ซื้อยา|ซื้อโพชั่น/.test(t)) { const n = numsOut(t); return [`/buy ${n.length ? `${(acc || '1').split(' ')[0]} ${n.join(' ')}` : ''}`.trim()]; }
   if (/เลิกเงียบ|ยกเลิกเงียบ|เปิดแจ้งเตือน/.test(t)) return ['/mute off'];
-  if (/เงียบ|งดแจ้งเตือน|(?<!เ)ปิดแจ้งเตือน|mute/i.test(t)) { const n = numsOut(t)[0] || '1'; return [`/mute ${n}${/นาที|min|m\b/i.test(t) ? 'm' : 'h'}`]; }
+  if (/เงียบ|งดแจ้งเตือน|(?<!เ)ปิดแจ้งเตือน|ไม่ต้องแจ้ง(เตือน)?\s*\d|mute/i.test(t)) { const n = numsOut(t)[0] || '1'; return [`/mute ${n}${/นาที|min|m\b/i.test(t) ? 'm' : 'h'}`]; }
   if (/ซ่อน|(?<!เ)ปิดจอ|(?<!เ)ปิดหน้าจอ/.test(t)) return ['/windows hide']; // the screens only: the games keep playing
   if (/ตีบวก|refine/i.test(t)) return off ? each('/refine', '1').map((c) => c + ' stop') : each('/refine');
-  if (/เฝ้าจอ|เฝ้าเกม|ผู้เฝ้า|จอเป็นไง|ตัวละครเป็นไง|eyes/i.test(t) && !/ปิด|เปิด|สวิตช์/.test(t)) return ['/eyes'];
-  if (/ภาพ|แคป|ถ่าย|ส่อง|screenshot|shot|ขอดูจอ|ดูจอ/i.test(t)) return each('/shot');
-  if (/แสดง|โชว์|show|เปิดจอ|เปิดหน้า/i.test(t) && !/สถานะ/.test(t)) return acc && acc !== 'all' ? [`/show ${acc}`] : ['/windows show'];
+  if (/เฝ้าจอ|เฝ้าเกม|ผู้เฝ้า|จอเป็นไง|ตัวละครเป็นไง|ดูจอทุกตัว|ดูทุกจอ|ดูจอทุกจอ|eyes/i.test(t) && !/ปิด|เปิด|สวิตช์|ขอดู|ภาพ|รูป|แคป/.test(t)) return ['/eyes'];
+  if (/ภาพ(?!รวม)|รูป|แคป|ถ่าย|ส่อง|screenshot|shot|ขอดูจอ|ดูจอ/i.test(t)) return each('/shot');
+  if ((/แสดง|โชว์|show|เปิดจอ|เปิดหน้า/i.test(t) || /จอ.*ขึ้นมา|เอาจอ/.test(t)) && !/สถานะ/.test(t)) return acc && acc !== 'all' ? [`/show ${acc}`] : ['/windows show'];
   if (/พักจอ/.test(t)) return [`/sleep ${acc || 'all'}`];
-  if (/รีโหลด|โหลดใหม่|รีเฟรช|reload/i.test(t)) return acc ? [`/reload ${acc}`] : { text: 'รีโหลดจอไหน? เช่น "รีโหลดจอ 2" หรือ "รีโหลดทุกจอ"' };
+  if (/รีโหลด|โหลดใหม่|รีเฟรช|reload|\bf5\b/i.test(t)) return acc ? [`/reload ${acc}`] : { text: 'รีโหลดจอไหน? เช่น "รีโหลดจอ 2" หรือ "รีโหลดทุกจอ"' };
   if (/(?<!เ)ปิดเกม|(?<!เ)ปิดไอดี|ออกเกม/.test(t)) return acc ? [`/close ${acc}`] : { text: 'ปิดเกมจอไหน? เช่น "ปิดเกมจอ 3"' };
   if (/เปิดเกม|เปิดไอดี|เข้าเกม/.test(t)) return [`/open ${acc || 'all'}`];
   if (/แมพ|map/i.test(t)) return each('/maps');
   if (/ปลดล็อก|ปลดล็อค|เลิกล็อก|unlock/i.test(t)) return ['/unlock'];
-  if (/ตรวจโปรแกรม|รีวิว|review|ผู้ตรวจ/i.test(t)) return ['/review'];
+  if (/ตรวจโปรแกรม|รีวิว|review|ผู้ตรวจ|โปรแกรมทำอะไร/i.test(t)) return ['/review'];
   if (/คุมตัวละคร|ผู้คุม|keeper|ตัวละครปกติ/i.test(t)) return ['/keeper'];
-  if (/ถอน(ของ)?(จาก)?ตลาด|เอาของ(ใน)?ตลาดคืน|ยกเลิก(การ)?(วาง)?ขาย/.test(t)) return [`/recall ${acc || 'all'}`];
-  if (/ขายขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
-  if (/จัดกระเป๋า|เคลียร์กระเป๋า|ล้างกระเป๋า|ขายของ|แยกชิ้น/.test(t) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc || 'all'}`];
-  if (/รับของ|รับรางวัล|เคลม|claim/i.test(t)) return [`/claim ${acc || 'all'}`];
+  if (/ถอน(ของ)?(จาก|ใน|ที่)?ตลาด|ถอนของที่(ลง)?ขาย|เอาของ(ใน|จาก)?ตลาดคืน|ยกเลิก(การ)?(วาง|ลง)?ขาย/.test(t)) return [`/recall ${acc || 'all'}`];
+  if (/ขาย(ของ)?ขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc || 'all'}`];
+  if ((/จัดกระเป๋า|เคลียร์|ล้างกระเป๋า|แยกชิ้น/.test(t) || /^ขายของ$/.test(t) || /กระเป๋า.*(จัด|เคลียร์|ล้าง)/.test(t)) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc || 'all'}`];
+  if (/รับของ|รับรางวัล|เคลม|claim|จดหมาย|เมล|mail/i.test(t)) return [`/claim ${acc || 'all'}`];
   if (/ของในกระเป๋า|จะไปไหน|คุ้มกัน|guard/i.test(t)) return ['/guard'];
   if (/กระเป๋า|bag/i.test(t)) return [`/bag ${acc || 'all'}`];
-  if (/ลงขาย|ที่ขายอยู่|listing/i.test(t)) return [`/listings ${acc || 'all'}`];
+  if (/ลงขาย|ที่ขายอยู่|ขาย(อะไร)?อยู่|ของที่ขาย|ที่ลงไว้|listing/i.test(t)) return [`/listings ${acc || 'all'}`];
   if (/^ราคา\s*(.+)/.test(t)) return [`/watch find ${/^ราคา\s*(.+)/.exec(t)[1]}`];
   if (/ติดตามราคา|ตลาด/.test(t)) return ['/watch'];
-  if (/สรุป|ย้อนหลัง|report/i.test(t)) return [`/report ${numsOut(t)[0] || 7}`];
-  if (/เงิน|รายได้|กำไร|ได้เท่าไ|money/i.test(t)) return ['/money'];
-  if (/ปัญหา|เตือน|alert/i.test(t)) return ['/alerts'];
-  if (/แนะนำ|advice/i.test(t)) return ['/advice'];
-  if (/อัปเดต|อัพเดท|อัพเดต|update/i.test(t)) return [/เลย|ติดตั้ง|now/i.test(t) ? '/update now' : '/update'];
+  if (/สรุป|ย้อนหลัง|report|รายงาน|สัปดาห์|อาทิตย์/i.test(t)) return [`/report ${numsOut(t)[0] || 7}`];
+  if (/เงิน|รายได้|กำไร|ได้เท่าไ|money|income|ตัง|ชั่วโมงละ|ต่อชั่วโมง|ต่อชม|ชม\.ละ/i.test(t)) return ['/money'];
+  if (/ปัญหา|เตือน|alert|ผิดปกติ|แปลกๆ|มีอะไรไหม/i.test(t)) return ['/alerts'];
+  if (/แนะนำ|advice|ควรทำอะไร|ทำอะไรดี|ควรทำไง/i.test(t)) return ['/advice'];
+  if (/อัปเดต|อัพเดท|อัพเดต|update|เวอร์ชั่น|เวอร์ชัน|version/i.test(t)) return [/เลย|ติดตั้ง|now/i.test(t) ? '/update now' : '/update'];
   if (/ตั้งค่า|สวิตช์|setting/i.test(t)) return ['/set'];
   if (/คอม|เครื่อง|แรม|ram|\bpc\b/i.test(t)) return ['/pc'];
   if (/log|ล็อก|เหตุการณ์|ประวัติ/i.test(t)) return each('/log');
   if (/อีเวนต์|อีเว้นท์|event/i.test(t)) return ['/events'];
   if (/รายวัน|ภารกิจ|pass|เควส/i.test(t)) return ['/daily'];
   // AUTO last: "ตี" / "ฟาร์ม" are in many phrases above
-  if (off && /(ออโต้|auto|ตี|ฟาร์ม|บอท|ทุกจอ|ทั้งหมด|จอ)/i.test(t) || /^(หยุด|stop)/i.test(t)) return [`/auto off ${acc || 'all'}`];
+  if (off && /(ออโต้|auto|ตี|ฟาร์ม|บอท|ทุกจอ|ทั้งหมด|จอ)/i.test(t) || /^(หยุด|stop)|พัก(ฟาร์ม|ตี|ออโต้)|เบรก/i.test(t)) return [`/auto off ${acc || 'all'}`];
   if (/สถานะ|เป็นไง|เป็นยังไง|status|เช็ค|ดู/i.test(t)) return acc && acc !== 'all' ? [`/acc ${acc}`] : ['/status'];
-  if (/ออโต้|auto|ตีมอน|ฟาร์ม|ตี|เริ่ม|ลุย/i.test(t)) return [`/auto on ${acc || 'all'}`];
+  if (/ออโต้|auto|ตีมอน|ฟาร์ม|\bfarm|ตี|เริ่ม|ลุย|บอท/i.test(t)) return [`/auto on ${acc || 'all'}`];
   if (acc) return acc === 'all' ? ['/status'] : [`/acc ${acc}`];
   return null;
 }
@@ -240,42 +322,65 @@ async function runOrders(r, t) {
   return out.filter(Boolean).join('\n\n');
 }
 const helpText = () => (HUB.assistantHelp ? HUB.assistantHelp() : NATURAL_HELP);
+const CONFIRM_RE = /^(ยืนยัน|ตกลง|ok|yes|ใช่|เอา|จัดไป|ได้|โอเคเลย|ทำเลย)\s*(ครับ|ค่ะ|คับ|จ้า|เลย)?\s*$/i;
+const CANCEL_RE = /^(ยกเลิก|ไม่เอา|ไม่ใช่|ไม่ต้อง|cancel|no|ช่างมัน)\s*(ครับ|ค่ะ|คับ|จ้า|แล้ว)?\s*$/i;
+const HELP_RE = /^(ทำอะไรได้|ช่วยอะไรได้|สั่งอะไรได้|ถามอะไรได้|ใช้ยังไง|ใช้งานยังไง|วิธีใช้|ช่วยเหลือ|help|เมนู|menu|คำสั่ง|start(?!\s*(auto|farm))|เริ่มต้น|มีคำสั่งอะไร|พิมพ์อะไรได้|สอนใช้|สอนหน่อย|สอน$)/i;
+// what a message means, without doing anything (the tests read every phrase through this):
+//   { confirm } · { cancel } · { help } · { reply } · { steps: [{ reply } | { orders }] } · { orders } · { ask } · { guess } · { unknown }
+function planMessage(text) {
+  const t = String(text || '').trim();
+  if (CONFIRM_RE.test(t)) return { confirm: true };
+  if (CANCEL_RE.test(t)) return { cancel: true };
+  const say = sayOrder(t); if (say) return { orders: [say] }; // the player's own chat line, as typed
+  const clean = (HUB.politeStrip && HUB.politeStrip(t)) || t; // "ช่วย...หน่อยครับ" = the order itself
+  if (HELP_RE.test(clean) || HELP_RE.test(t)) return { help: true };
+  // "A แล้ว B" / "รับของ ขายขยะ แล้วจัดกระเป๋า": each part alone, when every part makes sense alone (else the whole message is one)
+  const one = (x) => { const q = HUB.assistantReply && HUB.assistantReply(x); if (q) return { reply: q }; const r = naturalToCommands(x); return Array.isArray(r) ? { orders: r, text: x } : null; };
+  const GENERIC = /^(ดู|เช็ค|เช็ก|ขอ|ช่วย|ให้|เอา|เปิด|ปิด|ทำ|จอ|ตัว|ทุกจอ|ทุกตัว|ทั้งหมด|หมดเลย|on|off)$/i;
+  // a space list only when every word is an order of its own: never a name, an item, an English word, or an order that takes a name after it
+  const ARG_VERB = /^(เก็บ|เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย|ย่อย|เช็คราคา|เช็กราคา|ตรวจราคา|ราคา|ซื้อ|ตีบวก|พิมพ์|บอก)$/;
+  const words = (x) => { const w = x.split(/\s+/).filter(Boolean); if (w.length < 2 || ARG_VERB.test(w[0]) || w.some((y) => y.length < 3 || GENERIC.test(y) || /^[a-z0-9.%]+$/i.test(y) || (HUB.accountsIn && HUB.accountsIn(y)))) return null; const each = w.map(one); return each.every((e) => e && e.orders) ? each : null; };
+  const parts = HUB.assistantSplit ? HUB.assistantSplit(clean) || [clean] : [clean];
+  const steps = []; let split = parts.length > 1;
+  for (const x of parts) { const w = words(x); if (w) { steps.push(...w); split = true; } else steps.push(one(x)); }
+  if (split && steps.length > 1 && steps.every(Boolean)) {
+    const same = steps.every(x => x.orders && JSON.stringify(x.orders) === JSON.stringify(steps[0].orders));
+    return same ? { orders: steps[0].orders } : { steps }; }
+  const said = HUB.assistantReply && HUB.assistantReply(clean); // small talk, questions about the characters
+  if (said) return { reply: said };
+  const r = naturalToCommands(clean);
+  if (Array.isArray(r)) return { orders: r };
+  if (r && r.help) return { help: true };
+  if (r && r.text) return { ask: r.text };
+  const guess = HUB.assistantGuess && HUB.assistantGuess(clean);
+  return guess ? { guess } : { unknown: true };
+}
+HUB.planMessage = planMessage;
 // plain words (Telegram and the 🤖 panel): the in-program assistant (assistant.js) - no AI service, no key, no cost
 async function naturalCommand(text) {
   const t = text.trim();
   const fresh = (p) => p && Date.now() - p.at < 120000;
+  const plan = planMessage(t);
   // "ยืนยัน" after a question that asked for it (salvage, restart), or "ใช่" to the assistant's "did you mean ...?": within 2 minutes
-  if (/^(ยืนยัน|ตกลง|ok|yes|ใช่|เอา|จัดไป|ได้)\s*(ครับ|ค่ะ|คับ|จ้า)?\s*$/i.test(t)) {
+  if (plan.confirm) {
     const p = HUB.tgPending; HUB.tgPending = null;
     if (fresh(p)) return remoteCommand(`${p.cmd} yes`);
     const q = HUB.asstPending; HUB.asstPending = null;
     if (fresh(q)) return naturalCommand(q.text);
     return 'ไม่มีอะไรรอยืนยัน 👍';
   }
-  if (/^(ยกเลิก|ไม่เอา|ไม่ใช่|cancel|no)\s*(ครับ|ค่ะ|คับ|จ้า)?\s*$/i.test(t)) { HUB.tgPending = null; HUB.asstPending = null; return 'ยกเลิกแล้ว'; }
-  const clean = (HUB.politeStrip && HUB.politeStrip(t)) || t; // "ช่วย...หน่อยครับ" = the order itself
-  if (/^(ทำอะไรได้|ช่วยอะไรได้|สั่งอะไรได้|ถามอะไรได้|ใช้ยังไง|ใช้งานยังไง|วิธีใช้|ช่วยเหลือ|help|เมนู|menu|คำสั่ง|start|เริ่มต้น)/i.test(clean)) return { text: helpText(), markup: KEYBOARD };
-  const said = HUB.assistantReply && HUB.assistantReply(clean); // small talk, questions about the characters
-  if (said) return said;
-  // "A แล้ว B" first: both, when each makes sense alone (else the whole message is one order)
-  if (HUB.assistantSplit) { // "A แล้ว B": both, when each makes sense alone
-    const parts = HUB.assistantSplit(clean);
-    const each = parts ? parts.map((x) => (HUB.assistantReply && HUB.assistantReply(x)) || naturalToCommands(x)) : null;
-    if (each && each.every((x) => x && !x.help)) {
-      const out = [];
-      for (let i = 0; i < each.length; i++) { const x = each[i]; out.push(typeof x === 'string' ? x : Array.isArray(x) ? await runOrders(x, parts[i]) : x.text); } // eslint-disable-line no-await-in-loop
-      return out.filter(Boolean).join('\n\n');
-    }
+  if (plan.cancel) { HUB.tgPending = null; HUB.asstPending = null; return 'ยกเลิกแล้ว'; }
+  if (plan.help) return { text: helpText(), markup: KEYBOARD };
+  if (plan.reply) return plan.reply;
+  if (plan.ask) return plan.ask;
+  if (plan.steps) {
+    const out = [];
+    for (const x of plan.steps) out.push(x.reply || await runOrders(x.orders, x.text)); // eslint-disable-line no-await-in-loop
+    return out.filter(Boolean).join('\n\n');
   }
-  const r = naturalToCommands(clean);
-  if (!r) {
-    const guess = HUB.assistantGuess && HUB.assistantGuess(clean);
-    if (guess) { HUB.asstPending = { text: guess, at: Date.now() }; return `ไม่แน่ใจ 🤔 หมายถึง "${guess}" ใช่ไหม? พิมพ์ "ใช่" เพื่อทำ · หรือพิมพ์ "ทำอะไรได้" ดูทั้งหมด`; }
-    return { text: `ยังไม่เข้าใจ 🤔 ลองพิมพ์สั้นๆ อีกที\n\n${helpText()}`, markup: KEYBOARD };
-  }
-  if (r.help) return { text: helpText(), markup: KEYBOARD };
-  if (r.text) return r.text;
-  return runOrders(r, t);
+  if (plan.orders) return runOrders(plan.orders, t);
+  if (plan.guess) { HUB.asstPending = { text: plan.guess, at: Date.now() }; return `ไม่แน่ใจ 🤔 หมายถึง "${plan.guess}" ใช่ไหม? พิมพ์ "ใช่" เพื่อทำ · หรือพิมพ์ "ทำอะไรได้" ดูทั้งหมด`; }
+  return { text: `ยังไม่เข้าใจ 🤔 ลองพิมพ์สั้นๆ อีกที\n\n${helpText()}`, markup: KEYBOARD };
 }
 HUB.remoteCommand = (text) => remoteCommand(text);
 HUB.accountsIn = (t) => accountsIn(t);
