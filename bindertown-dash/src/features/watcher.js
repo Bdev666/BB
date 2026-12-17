@@ -157,10 +157,14 @@ HUB.watcherSummary = function watcherSummary() {
 
 // the player talks to the program (the 🤖 panel): the same plain words Telegram understands
 HUB.botAsk = async function botAsk(text) {
-  const t = String(text || '').trim().slice(0, 300); if (!t) return '';
+  const t = String(text || '').trim().slice(0, 2000); if (!t) return '';
   HUB.botSay('you', t);
   let res;
-  try { res = await HUB.remoteCommand(t); } catch (e) { res = `ทำไม่ได้: ${e.message}`; }
+  // the AI (a key set in ⚙): any question, any order; "/..." and the player's own "ยืนยัน"/"ยกเลิก" go straight to the program
+  const direct = /^\//.test(t) || /^(ยืนยัน|ตกลง|ok|yes|ใช่|เอา|จัดไป|ได้|ยกเลิก|ไม่เอา|cancel|no)\s*$/i.test(t);
+  if (/^(เริ่มใหม่|ล้างแชท|reset)\s*$/i.test(t) && HUB.aiReset) res = HUB.aiReset();
+  else if (!direct && HUB.aiReady && HUB.aiReady()) { try { res = await HUB.aiAsk(t); } catch (e) { res = `AI ทำไม่ได้: ${e.message}`; } }
+  if (res == null) try { res = await HUB.remoteCommand(t); } catch (e) { res = `ทำไม่ได้: ${e.message}`; }
   const out = typeof res === 'string' ? res : (res && (res.text || res.caption)) || 'ทำแล้ว';
   HUB.botSay('app', out);
   return out;

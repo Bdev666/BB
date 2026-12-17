@@ -30,7 +30,7 @@ function stamp() {
 function clean(v) {
   if (v instanceof Error) return `${v.message}\n${(v.stack || '').split('\n').slice(1, 6).join('\n')}`;
   if (typeof v === 'object') {
-    try { return JSON.stringify(v, (k, x) => (/token|password|secret|chatId/i.test(k) ? '***' : x)); } catch { return String(v); }
+    try { return JSON.stringify(v, (k, x) => (/token|password|secret|chatId|aiKey/i.test(k) ? '***' : x)); } catch { return String(v); }
   }
   return String(v);
 }

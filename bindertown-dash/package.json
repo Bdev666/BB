@@ -1,7 +1,7 @@
 {
   "name": "bindertown-dash",
   "productName": "BinderDash",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Fan-made multi-account launcher and dashboard for Binder Town (unofficial)",
   "main": "src/main.js",
   "private": true,
@@ -72,6 +72,7 @@
     "afterPack": "build/adhoc-sign.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "electron-updater": "^6.3.9",
     "msgpackr": "^1.11.2"
   }

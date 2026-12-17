@@ -12,6 +12,7 @@
     <a href="#general" data-tab="general">ทั่วไป</a>
     <a href="#notify" data-tab="notify">แจ้งเตือน</a>
     <a href="#telegram" data-tab="telegram">Telegram</a>
+    <a href="#ai" data-tab="ai">🤖 ผู้ช่วย AI</a>
     <a href="#data" data-tab="data">ข้อมูล</a>
     <a href="#test" data-tab="test">ทดสอบระบบ</a>
     <a href="#about" data-tab="about">เกี่ยวกับ</a>
@@ -231,6 +232,32 @@
           <p>ถ้าไม่ขึ้น ดูที่ Settings ของ Windows › System › Notifications และปิด Do not disturb</p>
           <button id="test-notify" class="primary">ลองแจ้งเตือน</button>
         </div>
+      </div>
+    </section>
+
+    <!-- the AI assistant -->
+    <section data-page="ai">
+      <div class="card">
+        <h2>🤖 ผู้ช่วย AI</h2>
+        <p class="lead">ให้ช่อง 🤖 ผู้ช่วย (และข้อความธรรมดาใน Telegram) คุยได้ทุกเรื่องและสั่งงานด้วยภาษาพูด เหมือนคุยกับ AI ทั่วไป · ใช้ Claude ของ Anthropic ด้วย API key ของคุณเอง (คิดเงินตามการใช้ ที่บัญชี Anthropic ของคุณ)</p>
+        <ol class="steps">
+          <li>เข้า <code>console.anthropic.com</code> สมัคร/ล็อกอิน เติมเครดิต แล้วสร้าง API key (ขึ้นต้นด้วย <code>sk-ant-</code>)</li>
+          <li>วาง key ด้านล่างแล้วกด "บันทึก" · key เก็บแบบเข้ารหัสในเครื่องนี้เท่านั้น</li>
+          <li>ไปที่ 🤖 ผู้ช่วย แล้วพิมพ์คุยได้เลย เช่น "ตัวไหนฟาร์มได้เงินเยอะสุด" · "ย่อยแหวนเหล็กทุกตัว" · "เปิดออโต้ทุกจอแล้วสรุปให้หน่อย"</li>
+        </ol>
+        <div class="row">
+          <input type="password" id="ai-key" class="mono grow" placeholder="API key (sk-ant-...)">
+          <button id="ai-save" class="primary">บันทึก</button>
+          <button id="ai-clear">ลบ key</button>
+        </div>
+        <p id="ai-msg" class="msg"></p>
+        <div class="row">
+          <div><b>เปิดผู้ช่วย AI</b><p>ปิด = กลับไปใช้คำสั่งแบบเดิม (เข้าใจคำสั่งที่ตั้งไว้เท่านั้น) · พิมพ์ "เริ่มใหม่" ในช่องผู้ช่วยเพื่อล้างบทสนทนา</p></div>
+          <label class="switch"><input type="checkbox" data-set="aiChat"><i></i></label>
+        </div>
+        <p class="lead">ทำอะไรได้: ดูสถานะ/กระเป๋า/ตลาด/รายได้จริง · เปิดปิด AUTO · เกิดใหม่ · รับของ · ขายขยะ · จัดกระเป๋า · ตั้งค่า · ย่อย/เก็บของตามชื่อ · คุยเรื่องทั่วไป<br>
+          ทำไม่ได้ (กฎเดิมยังอยู่): ย่อย/ถอนตลาด/เปิดโปรแกรมใหม่ ต้องให้คุณพิมพ์ "ยืนยัน" เอง · ไม่แชทคุยกับผู้เล่นอื่นแทนคุณ · ไม่ตีบวก · ไม่ใช้เพชร · ไม่แตะของล็อก/มีเครื่องหมาย · ไม่เดินตัวละคร<br>
+          ข้อมูลที่ส่งไป Anthropic: ข้อความที่คุณพิมพ์ และผลคำสั่ง (ชื่อตัวละคร ของ ราคา เงิน) · ไม่ส่งรหัสผ่านเกมหรือ KEY Telegram</p>
       </div>
     </section>
 

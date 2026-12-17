@@ -3,8 +3,8 @@ async function openBots() {
   const body = el('div', { class: 'bots' });
   // 👁 the watcher + talking to the program: built once (the 5-second refresh redraws only the timeline, never what is being typed)
   const feed = el('div', { class: 'bot-feed' }); const screens = el('div', { class: 'bot-screens' }); const wStat = el('span', { class: 'hint' }); const wSws = el('div', { class: 'bot-sws' });
-  const ask = el('input', { type: 'text', placeholder: 'สั่งได้ทุกอย่าง เช่น: ย่อยแหวนเหล็กทุกตัว · เก็บ แหวนผู้คุม · ทุกตัวเกิดใหม่ · จัดกระเป๋าจอ 1 · ราคา แหวน · ช่วย', class: 'bot-ask' });
-  const send = async (text) => { const t = String(text || '').trim(); if (!t) return; ask.value = ''; ask.disabled = true; try { await dash.invoke('bot-ask', t); } finally { ask.disabled = false; ask.focus(); } draw(); };
+  const ask = el('input', { type: 'text', placeholder: 'พิมพ์คุย/สั่งได้ทุกอย่าง เช่น: ตัวไหนได้เงินเยอะสุด · ย่อยแหวนเหล็กทุกตัว · เก็บ แหวนผู้คุม · เปิดออโต้ทุกจอ' });
+  const send = async (text) => { const t = String(text || '').trim(); if (!t) return; const ph = ask.placeholder; ask.value = ''; ask.disabled = true; ask.placeholder = 'กำลังคิด…'; setTimeout(draw, 300); try { await dash.invoke('bot-ask', t); } finally { ask.disabled = false; ask.placeholder = ph; ask.focus(); } draw(); };
   ask.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(ask.value); });
   const quick = [['👁 จอทุกตัว', 'เฝ้าจอ'], ['💰 ราคาของในกระเป๋า', 'ของในกระเป๋าจะไปไหน'], ['🏷 ของที่ลงขาย', 'ของที่ลงขาย'], ['📊 สถานะ', '/status'], ['💵 เงิน', 'เงิน'], ['🛡 ตัวละคร', '/keeper'], ['🔎 ตรวจโปรแกรม', '/review']];
   const chat = el('section', { class: 'bot-card bot-chat' },
@@ -14,7 +14,7 @@ async function openBots() {
       el('li', {}, 'เรื่องที่ระบบแก้เองได้ → บอกในไทม์ไลน์แล้วให้ระบบนั้นแก้ · เรื่องที่ต้องใช้คน (🙋 เช่น เกมถามยืนยันตัวตน อยู่นอกแมพฟาร์ม ยาหมดซื้อไม่ได้) → แจ้งเตือนทันที'),
       el('li', {}, 'ดูตลาดแทนคุณทุก 5 นาทีต่อตัว (Premium): บอกเมื่อขายได้ โดนตัดราคา หรือช่องตลาดเต็ม · ทุกอย่างที่เกมแจ้ง (กระซิบ ปาร์ตี้ ดรอปดี เลเวลอัป) ก็ขึ้นที่นี่'),
       el('li', {}, 'รวมคำพูดของบอททุกตัว (บอทตลาด · ผู้คุม · ผู้ตรวจ · ตรวจประกาศ) ไว้ในไทม์ไลน์เดียวด้านล่าง · สรุปทุกชั่วโมง'),
-      el('li', {}, 'พิมพ์ถาม/สั่งได้เหมือนใน Telegram (ไม่ต้องมี /) · ไม่เดินย้ายแมพ ไม่ใช้เพชร ไม่แชทแทนคุณ ไม่แตะของล็อก'))),
+      el('li', {}, 'พิมพ์คุย/สั่งได้ทุกเรื่องเหมือน AI ทั่วไป (ตั้ง API key ที่ ⚙ ตั้งค่า › 🤖 ผู้ช่วย AI · ไม่ตั้ง = เข้าใจคำสั่งแบบ Telegram) · ย่อย/ถอนตลาดต้องพิมพ์ "ยืนยัน" เอง · ไม่เดินย้ายแมพ ไม่ใช้เพชร ไม่แชทแทนคุณ ไม่แตะของล็อก'))),
     wSws,
     screens,
     el('div', { class: 'bot-quick' }, ...quick.map(([label, cmd]) => el('button', { class: 'tiny', onclick: () => send(cmd) }, label))),

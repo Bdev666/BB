@@ -26,6 +26,7 @@ const DEFAULTS = {
     autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)
     autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
     autoList: true, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
+    aiChat: true, aiKey: '', // the 🤖 assistant as a real AI (Claude): the player's own API key, kept on this PC only
     autoReprice: true,       // ... a listing that will not sell (the player's own too): taken down and listed again at the market's real price
     // the in-app bots (the 🤖 panel): each can be switched off; the program reviewer's gate (diamonds, locks, prices) is always on
     watcher: true, watcherHourly: false, marketBot: true, keeper: true, keeperRespawn: true, keeperKick: true, keeperTell: true, auditReview: true,
@@ -136,6 +137,9 @@ class Store {
     { const tg = this.data.settings.telegram; const C = Store.secretCodec;
       if (tg.tokenEnc) { let t = null; try { t = C ? C.dec(tg.tokenEnc) : null; } catch { t = null; } if (t) tg.token = t; else if (!tg.token) this.tokenLost = true; }
       delete tg.tokenEnc; } // in memory the token is plain text, as every other module reads it
+    { const st = this.data.settings; const C = Store.secretCodec; // the AI key: kept encrypted on disk like the Telegram token
+      if (st.aiKeyEnc) { let t = null; try { t = C ? C.dec(st.aiKeyEnc) : null; } catch { t = null; } if (t) st.aiKey = t; }
+      delete st.aiKeyEnc; }
     if (!Array.isArray(this.data.accounts)) this.data.accounts = structuredClone(DEFAULTS.accounts);
     // what the app learns while it runs (boss fights, Build Lab calibration, farm ledger, market history, event lengths) lives
     // in stats.json: config.json stays small (settings + accounts) and is rewritten only with them; an older config that
@@ -151,7 +155,8 @@ class Store {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const cfg = { ...this.data }; const st = {};
       { const C = Store.secretCodec; const tg = (cfg.settings || {}).telegram;
-        if (C && tg && tg.token) { let e = null; try { e = C.enc(tg.token); } catch { e = null; } if (e) cfg.settings = { ...cfg.settings, telegram: { ...tg, token: '', tokenEnc: e } }; } }
+        if (C && tg && tg.token) { let e = null; try { e = C.enc(tg.token); } catch { e = null; } if (e) cfg.settings = { ...cfg.settings, telegram: { ...tg, token: '', tokenEnc: e } }; }
+        const k = (cfg.settings || {}).aiKey; if (C && k) { let e = null; try { e = C.enc(k); } catch { e = null; } if (e) cfg.settings = { ...cfg.settings, aiKey: '', aiKeyEnc: e }; } }
       for (const k of STATS_KEYS) if (cfg[k] !== undefined) { st[k] = cfg[k]; delete cfg[k]; }
       const write = (file, text) => {
         const tmp = file + '.tmp';

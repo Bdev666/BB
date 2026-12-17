@@ -237,6 +237,8 @@ async function naturalCommand(text) {
     return 'ไม่มีอะไรรอยืนยัน';
   }
   if (/^(ยกเลิก|ไม่เอา|cancel|no)\s*$/i.test(t)) { HUB.tgPending = null; return 'ยกเลิกแล้ว'; }
+  // the AI (a key set in ⚙): plain words go to it, as in the 🤖 panel (not while it is itself running a command)
+  if (HUB.aiReady && HUB.aiReady() && !HUB.aiBusy()) { const a = await HUB.aiAsk(t); if (a != null) return a; }
   const r = naturalToCommands(t);
   if (!r) return { text: `ไม่แน่ใจว่าให้ทำอะไร 🤔\n\n${NATURAL_HELP}`, markup: KEYBOARD };
   if (r.help) return { text: NATURAL_HELP, markup: KEYBOARD };
@@ -251,6 +253,7 @@ async function naturalCommand(text) {
   return out.join('\n\n');
 }
 HUB.remoteCommand = (text) => remoteCommand(text);
+HUB.remoteHelp = () => HELP;
 HUB.naturalToCommands = (text) => naturalToCommands(text);
 
 async function remoteCommand(text) {
