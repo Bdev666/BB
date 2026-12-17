@@ -96,6 +96,14 @@ jobs:
         run: |
           git rev-parse HEAD > dist/BUILD_SHA
           node tools/release-check.js dist dist "${{ needs.prepare.outputs.version }}" ${{ matrix.side }} "${{ needs.prepare.outputs.sha }}"
+      - name: The release gate from this workflow's own commit
+        if: ${{ matrix.side == 'win' }}
+        uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: bindertown-dash/gate, sparse-checkout: bindertown-dash/tools }
+      - name: Install on Windows for real (fresh + update from 2.0.8, data kept) before anything is released
+        if: ${{ matrix.side == 'win' }}
+        shell: pwsh
+        run: ./gate/bindertown-dash/tools/win-install-test.ps1 -Setup "dist/BinderDash-Setup-${{ needs.prepare.outputs.version }}.exe" -Version '${{ needs.prepare.outputs.version }}'
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.side }}
