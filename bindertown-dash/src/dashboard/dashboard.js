@@ -968,7 +968,7 @@ async function openOvernight(opts = {}) {
   const from = el('input', { type: 'time', value: r.night.from, 'aria-label': 'เริ่ม' });
   const to = el('input', { type: 'time', value: r.night.to, 'aria-label': 'ถึง' });
   const ago = r.nightsAgo || 0;
-  const go = (n) => openOvernight({ from: from.value, to: to.value, nightsAgo: n });
+  const go = (n, which = r.which) => openOvernight({ from: from.value, to: to.value, nightsAgo: n, which });
   const back = { 'user': 'ผู้ใช้สั่งโหลดใหม่', self: 'กลับมาเอง', notYet: 'ยังไม่กลับ', unknown: NO_DATA };
   const card = (a) => {
     const rec = a.received;
@@ -981,14 +981,19 @@ async function openOvernight(opts = {}) {
       el('ul', { class: 'night-drops' }, ...dropRows),
       el('p', {}, 'เงินที่ได้รับจริง: ', el('b', {}, rec ? goldTxt(rec.net) : NO_DATA), rec && a.missingMin > 0 ? el('span', { class: 'hint' }, ' (เฉพาะช่วงที่มีข้อมูล)') : null),
       rec ? el('p', { class: 'hint' }, `มอน ${goldTxt(rec.kill)} · ขาย NPC ${goldTxt(rec.npc)} · ย่อย ${goldTxt(rec.salvage)} · ตลาด ${goldTxt(rec.market)}${rec.fee ? ` · ค่าลงตลาด −${goldTxt(rec.fee)}` : ''}`) : null,
+      a.unconfirmed > 0 ? el('p', {}, 'ยังยืนยันยอดไม่ได้ (ไม่นับเป็นรายได้): ', el('b', {}, goldTxt(a.unconfirmed))) : null,
       el('p', {}, 'ของที่ยังไม่ขาย (ราคา NPC, ยังไม่ใช่เงิน): ', el('b', {}, a.unsold == null ? NO_DATA : goldTxt(a.unsold))));
   };
-  openModal('🌙 สรุปเมื่อคืน', [
-    el('p', { class: 'hint' }, `${clock(r.from)} – ${clock(r.to)} (เวลาเครื่องนี้) · อ่านอย่างเดียว · ไม่นับยอด Gold ในกระเป๋าเป็นรายได้ · ช่วงที่แอปปิดแสดง "${NO_DATA}"`),
+  const stateTxt = r.which === 'tonight' ? (r.state === 'notStarted' ? ' · ยังไม่เริ่ม' : ' · กำลังบันทึก (ถึงตอนนี้)') : '';
+  openModal(r.which === 'tonight' ? '🌙 คืนนี้' : '🌙 สรุปเมื่อคืน', [
+    el('div', { class: 'row' },
+      el('button', { class: 'tiny', 'aria-pressed': String(r.which !== 'tonight'), onclick: () => go(0, 'last') }, 'เมื่อคืน'),
+      el('button', { class: 'tiny', 'aria-pressed': String(r.which === 'tonight'), onclick: () => go(0, 'tonight') }, 'คืนนี้')),
+    el('p', { class: 'hint' }, `${clock(r.from)} – ${clock(r.to)}${stateTxt} (เวลาเครื่องนี้) · อ่านอย่างเดียว · ไม่นับยอด Gold ในกระเป๋าเป็นรายได้ · ช่วงที่แอปปิดแสดง "${NO_DATA}"`),
     el('div', { class: 'row' }, 'ช่วงเวลา ', from, ' – ', to,
       el('button', { class: 'tiny', onclick: () => go(ago) }, 'ดู'),
-      el('button', { class: 'tiny', onclick: () => go(ago + 1) }, '◀ คืนก่อน'),
-      ago > 0 ? el('button', { class: 'tiny', onclick: () => go(ago - 1) }, 'คืนถัดไป ▶') : null),
+      r.which === 'tonight' ? null : el('button', { class: 'tiny', onclick: () => go(ago + 1) }, '◀ คืนก่อน'),
+      ago > 0 && r.which !== 'tonight' ? el('button', { class: 'tiny', onclick: () => go(ago - 1) }, 'คืนถัดไป ▶') : null),
     el('div', { class: 'night-grid' }, ...r.accounts.map(card)),
   ]);
   $('#modal').classList.add('wide');

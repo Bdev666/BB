@@ -106,10 +106,34 @@ HUB.approvalConfirm = async function approvalConfirm(channel, code) {
     return { ok: false, changed: true, pending: n.pending, text: `⚠ รายการเปลี่ยนไปจากที่แสดง (ของถูกล็อก/ขาย/หายไป หรือราคาเปลี่ยน) · ยังไม่ได้ทำอะไร\n\n${n.text}` };
   }
   HUB.log.info(`approval ${a.code} (${channel}): ${a.kind} approved`);
-  let text;
-  try { text = await K.run(a.preview, a.args); } catch (e) { text = `ทำไม่สำเร็จ: ${e.message}`; }
-  return { ok: true, text, rest: a.rest };
+  let out;
+  try { out = outcome(await K.run(a.preview, a.args)); } catch (e) { out = outcome({ status: 'failed', text: `✖ ทำไม่สำเร็จ: ${e.message}` }); }
+  HUB.log.info(`approval ${a.code}: ${out.status}${out.notDone.length ? ` (not done: ${out.notDone.join(', ')})` : ''}`);
+  // the rest of a multi-step order goes on only after a full success: a partial / failed step stops it (the player decides)
+  const held = out.status !== 'ok' && a.rest && a.rest.length ? a.rest : null;
+  const tail = out.status === 'ok' ? '' : out.status === 'partial'
+    ? `\n⚠ สำเร็จบางส่วน${out.done.length ? ` · ทำแล้ว: ${out.done.join(', ')}` : ''}${out.notDone.length ? ` · ยังไม่ทำ/ไม่ครบ: ${out.notDone.join(', ')}` : ''}`
+    : `\n✖ ไม่สำเร็จ${out.notDone.length ? ` · ยังไม่ทำ: ${out.notDone.join(', ')}` : ''}`;
+  const heldText = held ? `\nหยุดคำสั่งที่เหลือ ${held.length} ขั้นไว้ ยังไม่ทำต่อ: ${held.join(' · ')}` : '';
+  return { ok: out.status === 'ok', status: out.status, text: out.text + tail + heldText, done: out.done, notDone: out.notDone, results: out.results, rest: out.status === 'ok' ? a.rest : null, held };
 };
+
+// what a run returns -> { status: ok | partial | failed, text, done: [names], notDone: [names] }
+// a run gives either one account's result { status, name?, text } or many { rows: [...] }; anything else (a bare string, ok:true
+// without status) is not trusted as "done": only an explicit status counts
+function outcome(r) {
+  const rows = r && Array.isArray(r.rows) ? r.rows : [r];
+  const st = (x) => (x && ['ok', 'partial', 'failed'].includes(x.status) ? x.status : 'failed');
+  const done = []; const notDone = [];
+  for (const x of rows) { const n = (x && x.name) || ''; if (st(x) === 'ok') { if (n) done.push(n); } else if (st(x) === 'partial') { if (n) { done.push(`${n} (บางส่วน)`); notDone.push(`${n} (ส่วนที่เหลือ)`); } } else if (n) notDone.push(n); }
+  const all = rows.map(st);
+  const status = !rows.length ? 'failed' : all.every((x) => x === 'ok') ? 'ok' : all.every((x) => x === 'failed') ? 'failed' : 'partial';
+  const text = rows.map((x) => (x && (x.text || x.error)) || '✖ ไม่มีผลลัพธ์').join('\n');
+  const results = rows.flatMap((x) => (x && x.results) || []);
+  return { status, text, done, notDone, results };
+}
+const res = (name, status, text, extra) => ({ name, status, text, ...extra });
+const byCount = (done, want) => (done >= want && want > 0 ? 'ok' : done > 0 ? 'partial' : 'failed');
 
 // ---------- what each kind shows and does ----------
 const accountList = (ids) => (ids || []).filter((id) => HUB.account(id));
@@ -119,21 +143,30 @@ const needAccounts = (ids) => (accountList(ids).length === ids.length && ids.len
 
 // salvage, pieces as given: the last gate (still there, not locked, nothing on it, not kept) right before each batch of 10
 async function salvageItems(id, items, why) {
-  const g = HUB.games.get(id); if (!ready(g)) return `– ${nameOf(id)}: ไม่ได้อยู่ในเกม`;
-  if (HUB.driverOf && HUB.driverOf(g)) return `– ${nameOf(id)}: รอก่อน กำลัง${(HUB.DRIVE_TH && HUB.DRIVE_TH[HUB.driverOf(g)]) || HUB.driverOf(g)}`;
-  let done = 0; let left = 0; const today = HUB.guardDoneToday ? HUB.guardDoneToday(id) : { salvaged: [] };
+  const g = HUB.games.get(id); if (!ready(g)) return res(nameOf(id), 'failed', `– ${nameOf(id)}: ไม่ได้อยู่ในเกม`);
+  if (HUB.driverOf && HUB.driverOf(g)) return res(nameOf(id), 'failed', `– ${nameOf(id)}: รอก่อน กำลัง${(HUB.DRIVE_TH && HUB.DRIVE_TH[HUB.driverOf(g)]) || HUB.driverOf(g)}`);
+  let done = 0; let left = 0; let fail = ''; const today = HUB.guardDoneToday ? HUB.guardDoneToday(id) : { salvaged: [] };
   for (let i = 0; i < items.length; i += 10) {
     const batch = items.slice(i, i + 10).filter((x) => stillOk(g, x.key)); left += Math.min(10, items.length - i) - batch.length;
     if (!batch.length) continue;
-    const r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.key) }); // eslint-disable-line no-await-in-loop
-    if (!r || !r.ok) break;
+    let r; try { r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.key) }); } catch (e) { r = { ok: false, error: e.message }; } // eslint-disable-line no-await-in-loop
+    if (!r || !r.ok) { fail = (r && r.error) || 'เกมไม่รับคำสั่ง'; break; }
     done += batch.length; for (const x of batch) today.salvaged.push(`${x.label} (${why})`);
     await HUB.sleep(1500); // eslint-disable-line no-await-in-loop
   }
   HUB.log.info(`acc ${id}: approved salvage ${done} piece(s)${left ? `, ${left} left alone (changed)` : ''}`);
-  return `${done ? '✔' : '–'} ${nameOf(id)}: ย่อยแล้ว ${done} ชิ้น${left ? ` · ข้าม ${left} ชิ้นที่เปลี่ยนไป` : ''}`;
+  const st = byCount(done, items.length);
+  return res(nameOf(id), st, `${st === 'ok' ? '✔' : st === 'partial' ? '⚠' : '✖'} ${nameOf(id)}: ย่อยแล้ว ${done}/${items.length} ชิ้น${left ? ` · ข้าม ${left} ชิ้นที่เปลี่ยนไป` : ''}${fail ? ` · หยุด: ${fail}` : ''}`, { n: done });
 }
-const runEach = async (p, fn) => { const out = []; for (const a of p.accounts) if (a.items.length) out.push(await fn(a)); return out.join('\n') || 'ไม่มีอะไรทำ'; }; // eslint-disable-line no-await-in-loop
+// one account after another; one that throws is "failed" (the others still report what they did)
+const runEach = async (p, fn) => {
+  const rows = [];
+  for (const a of p.accounts) {
+    if (!a.items.length) continue;
+    try { rows.push(await fn(a)); } catch (e) { rows.push(res(a.name, 'failed', `✖ ${a.name}: ${e.message}`)); } // eslint-disable-line no-await-in-loop
+  }
+  return { rows };
+};
 
 // junk the guard calls worthless (Telegram /salvage, "ย่อยของ")
 KINDS.salvage = {
@@ -184,7 +217,9 @@ KINDS.junk = {
   },
   run: (p) => runEach(p, async (a) => {
     const r = await HUB.sellStacks(a.id, new Map(a.items.map((i) => [i.key, i.qty])));
-    return `${r.ok ? '🪙' : '–'} ${a.name}: ${r.ok ? `ขายขยะ ${r.n} ชิ้น ได้ ${G(r.gold)} G` : r.error}`;
+    const want = a.items.length; const kinds = r.kinds != null ? r.kinds : r.ok ? want : 0;
+    const st = r.ok && !r.error ? byCount(kinds, want) : r.n > 0 ? 'partial' : 'failed';
+    return res(a.name, st, `${st === 'ok' ? '🪙' : st === 'partial' ? '⚠' : '✖'} ${a.name}: ${r.n ? `ขายขยะ ${r.n} ชิ้น ได้ ${G(r.gold)} G` : ''}${r.error ? `${r.n ? ' · หยุด: ' : ''}${r.error}` : ''}${st === 'partial' && !r.error ? ` · ขายได้ ${kinds}/${want} ชนิด` : ''}`);
   }),
 };
 // the whole bag run, shown first: junk -> NPC, a piece that sells -> the market, the rest -> salvaged
@@ -219,7 +254,10 @@ KINDS.clean = {
     for (const i of a.items) if (i.act === 'junk') plan.junk.set(i.key, i.qty); else if (i.act === 'list') plan.list.set(i.key, i.price); else plan.salvage.add(i.key);
     const r = await HUB.bagRun(a.id, 'ยืนยัน', plan);
     const g = HUB.games.get(a.id);
-    return r.ok ? `✔ ${a.name}: ${g && g.sysBag ? g.sysBag.why : 'เสร็จ'}` : `✖ ${a.name}: ${r.error}`;
+    if (!r.ok) return res(a.name, 'failed', `✖ ${a.name}: ${r.error}`);
+    const want = plan.junk.size + plan.list.size + plan.salvage.size; const got = (r.junkKinds ?? (r.junk ? plan.junk.size : 0)) + (r.listed || 0) + (r.salvaged || 0);
+    const st = byCount(got, want);
+    return res(a.name, st, `${st === 'ok' ? '✔' : '⚠'} ${a.name}: ${g && g.sysBag ? g.sysBag.why : 'เสร็จ'}${st !== 'ok' ? ` · ทำได้ ${got}/${want} รายการ` : ''}`);
   }),
 };
 // listings back into the bag: every listing of the accounts, or the ones named (the 🤖 panel's "ถอน")
@@ -240,14 +278,15 @@ KINDS.recall = {
     return strip({ ok: true, title: '🏷 ถอนของจากตลาดกลับเข้ากระเป๋า', verb: 'ถอน', accounts: rows, emptyText: 'ไม่มีของวางขาย', footer: 'ค่าธรรมเนียมลงขายที่จ่ายไปแล้วไม่คืน' });
   },
   run: (p) => runEach(p, async (a) => {
-    const g = HUB.games.get(a.id); if (!g || !g.inGame) return `– ${a.name}: ไม่ได้อยู่ในเกม`;
+    const g = HUB.games.get(a.id); if (!g || !g.inGame) return res(a.name, 'failed', `✖ ${a.name}: ไม่ได้อยู่ในเกม`);
     const r = await HUB.cancelListings(a.id, g, a.items.map((i) => i.key));
-    return `${r.n ? '✔' : '–'} ${a.name}: ถอนกลับกระเป๋าแล้ว ${r.n} ชิ้น`;
+    const st = r.ok ? byCount(r.n, a.items.length) : 'failed';
+    return res(a.name, st, `${st === 'ok' ? '✔' : st === 'partial' ? '⚠' : '✖'} ${a.name}: ถอนกลับกระเป๋าแล้ว ${r.n || 0}/${a.items.length} ชิ้น${r.error ? ` · ${r.error}` : ''}`);
   }),
 };
 KINDS.restart = {
   async preview() { return { ok: true, noItems: true, title: '♻ เปิดโปรแกรมใหม่', verb: 'เปิดใหม่', accounts: [], text: 'จะปิดโปรแกรมแล้วเปิดใหม่ บัญชีที่เปิดอยู่จะเปิดกลับมาเอง (~1 นาที)' }; },
-  async run() { setTimeout(() => HUB.restartApp(), 2500); return '♻ กำลังเปิดโปรแกรมใหม่ · ประมาณ 1 นาทีลอง /status'; },
+  async run() { setTimeout(() => HUB.restartApp(), 2500); return res('', 'ok', '♻ กำลังเปิดโปรแกรมใหม่ · ประมาณ 1 นาทีลอง /status'); },
 };
 // the dashboard's own buttons, one account: salvage / NPC sell / ETC sell / market list / market take-down
 const GAME_TH = { salvage: ['🔨 ย่อยของที่เลือก', 'ย่อย'], sell: ['🪙 ขายให้ NPC', 'ขาย'], sellNpc: ['🪙 ขายอุปกรณ์ให้ NPC', 'ขาย'], sellEtc: ['🪙 ขายของดรอป (ETC) ให้ NPC', 'ขาย'], marketList: ['🏷 ลงขายตลาดกลาง', 'ลงขาย'] };
@@ -279,9 +318,10 @@ KINDS.game = {
     const g = HUB.games.get(id); const a = p.accounts[0];
     const items = a.items.filter((i) => stillOk(g, i.key, { gear: cmd !== 'marketList' }));
     const skipped = a.items.length - items.length;
-    if (!items.length) return { ok: false, error: 'ของที่เลือกเปลี่ยนไปแล้ว (ล็อก/หายไป) ไม่ได้ทำอะไร' };
+    if (!items.length) return res(a.name, 'failed', `✖ ${a.name}: ของที่เลือกเปลี่ยนไปแล้ว (ล็อก/หายไป) ไม่ได้ทำอะไร`);
+    const part = (st) => (st === 'ok' && skipped ? 'partial' : st); // a piece left out because it changed = not everything shown was done
     let r;
-    if (cmd === 'salvage') return { ok: true, text: await salvageItems(id, items, 'กดย่อยในโปรแกรม') };
+    if (cmd === 'salvage') { const x = await salvageItems(id, items, 'กดย่อยในโปรแกรม'); return { ...x, status: part(x.status) }; }
     if (cmd === 'marketList') {
       const results = [];
       for (const i of items) {
@@ -289,11 +329,14 @@ KINDS.game = {
         if (r && r.ok && HUB.earn) HUB.earn(g, 'fee', HUB.listingFee(i.price * i.qty));
         results.push({ itemId: i.key, ...r });
       }
-      const n = results.filter((x) => x.ok).length;
-      return { ok: n > 0, results, error: n ? '' : (results[0] && results[0].error) || 'ลงขายไม่สำเร็จ', text: `🏷 ${a.name}: ส่งลงขายแล้ว ${n}/${items.length} รายการ${skipped ? ` · ข้าม ${skipped} ที่เปลี่ยนไป` : ''}` };
+      const n = results.filter((x) => x.ok).length; const st = part(byCount(n, items.length));
+      const err = n < items.length ? ((results.find((x) => !x.ok) || {}).error || 'ลงขายไม่สำเร็จ') : '';
+      return res(a.name, st, `${st === 'ok' ? '🏷' : st === 'partial' ? '⚠' : '✖'} ${a.name}: ส่งลงขายแล้ว ${n}/${items.length} รายการ${skipped ? ` · ข้าม ${skipped} ที่เปลี่ยนไป` : ''}${err ? ` · ${err}` : ''}`, { results });
     }
-     r = await HUB.gameCommand(id, 'sellNpc', { items: items.map((i) => ({ itemId: i.key, qty: Math.min(i.qty, g.adapter.inv.get(i.key) || 0) })) });
-    return r && r.ok ? { ...r, text: `✔ ${a.name}: ${GAME_TH[cmd][1]}แล้ว ${items.length} รายการ${skipped ? ` · ข้าม ${skipped} ที่เปลี่ยนไป` : ''}` } : r;
+    r = await HUB.gameCommand(id, 'sellNpc', { items: items.map((i) => ({ itemId: i.key, qty: Math.min(i.qty, g.adapter.inv.get(i.key) || 0) })) });
+    if (!r || !r.ok) return res(a.name, 'failed', `✖ ${a.name}: ${(r && r.error) || 'ขายไม่สำเร็จ'}`);
+    const st = part('ok');
+    return res(a.name, st, `${st === 'ok' ? '✔' : '⚠'} ${a.name}: ${GAME_TH[cmd][1]}แล้ว ${items.length} รายการ${skipped ? ` · ข้าม ${skipped} ที่เปลี่ยนไป` : ''}`);
   },
 };
 // the dashboard's "every account" buttons

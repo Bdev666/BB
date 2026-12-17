@@ -80,19 +80,19 @@ async function sellOne(id, g, itemId, qty) {
 async function sellJunk(id, g, only) {
   const junk = HUB.junkStacks(g).filter((x) => !only || only.has(x.id)); if (!junk.length) return { n: 0, gold: 0 };
   if (g.junkRemoteNoUntil && Date.now() < g.junkRemoteNoUntil) return { n: 0, gold: 0, why: 'ไม่มี Premium: เกมให้ขายที่ร้านในเมืองเท่านั้น' };
-  g.soldSilver = 0; let n = 0; let why = '';
+  g.soldSilver = 0; let n = 0; let kinds = 0; let why = '';
   for (const it of junk) {
     const qty = Math.min(g.adapter.inv.get(it.id) || 0, only ? only.get(it.id) || 0 : Infinity); if (!(qty > 0)) continue;
     if (g.adapter.locks && g.adapter.locks.has(it.id)) continue; // locked after the preview: not touched
     const r = await sellOne(id, g, it.id, qty); // eslint-disable-line no-await-in-loop
     if (!r.ok) { why = r.why || 'ขายไม่สำเร็จ'; if (r.premium) g.junkRemoteNoUntil = Date.now() + 6 * 3600000; break; }
-    n += qty; await HUB.sleep(150); // eslint-disable-line no-await-in-loop
+    n += qty; kinds++; await HUB.sleep(150); // eslint-disable-line no-await-in-loop
   }
   const gold = g.soldSilver || 0;
   if (n) { const L = HUB.bagLedger(id); L.junkN += n; L.junkGold += gold; }
   if (n) { g.sysJunk = { ok: true, why: `ขายขยะมอน ${n} ชิ้น ได้ ${gold.toLocaleString('en-US')} G`, at: Date.now() }; if (HUB.selftest && HUB.selftest.count) HUB.selftest.count(id, 'junkSold', n); }
   else if (why) g.sysJunk = { ok: false, why, at: Date.now() };
-  return { n, gold, why };
+  return { n, gold, why, kinds };
 }
 // 2) salvage, cheapest first, up to cap pieces a run (10 at a time, the bag answers in between): all of it, the weight is for materials
 async function salvageGear(id, g, cap, only) {
@@ -103,14 +103,17 @@ async function salvageGear(id, g, cap, only) {
     // the game answers a salvage with a notice of what it gave, so gameCommand's "a notice came = refused" does not apply: what counts
     // is the piece leaving the bag (live, 16 Dec)
     const snap = () => { const o = { gold: Number(g.data.stats.silver) || 0, items: {} }; for (const [k, q] of g.adapter.inv || []) if (/^essence_/.test(k) || k === 'repair_kit') o.items[k] = q; return o; };
-    const before = snap();
+    const before = snap(); const seq0 = g.earnSeq || 0;
     await HUB.runCommand(id, 'salvage', { itemIds: batch.map((x) => x.id) }); // eslint-disable-line no-await-in-loop
     await HUB.sleep(2500); // eslint-disable-line no-await-in-loop
     const gone = batch.filter((x) => !(g.adapter.inv && g.adapter.inv.has(x.id)));
     if (gone.length) {
       // what the salvage gave: the bag and the Gold before / after (the game's notice text is not read)
       const after = snap(); const L = HUB.bagLedger(id); L.salvN += gone.length;
-      const dg = after.gold - before.gold; if (dg > 0 && dg < 5000000) { L.salvGold += dg; earn(g, 'salvage', dg); }
+      // the Gold the salvage gave = the balance before / after, but only when nothing else paid in between (a kill, the game's
+      // auto-sell): then it cannot be told apart and it is kept as "ยังยืนยันยอดไม่ได้", not as salvage income
+      const dg = after.gold - before.gold;
+      if (dg > 0 && dg < 5000000) { if ((g.earnSeq || 0) === seq0) { L.salvGold += dg; earn(g, 'salvage', dg); } else earn(g, 'unconfirmed', dg); }
       for (const [k, q] of Object.entries(after.items)) { const d = q - (before.items[k] || 0); if (d > 0) { if (k === 'repair_kit') L.kits += d; else L.ess[k] = (L.ess[k] || 0) + d; } }
     }
     for (const x of gone) { done.push(x.label); today.salvaged.push(`${x.label} (${x.why[0]})`); }
@@ -181,12 +184,14 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
   for (let i = 0; i < 20 && !(g.myListings && g.myListings.at >= t0); i++) await HUB.sleep(200); // eslint-disable-line no-await-in-loop
   const m = g.myListings; if (!m || m.at < t0) return out;
   if (m.pending > 0) {
-    const gold0 = Number(g.data.stats.silver) || 0; const pend = m.pending;
-    await HUB.sendInput(id, { type: 'marketCollect' }); await HUB.sleep(1500);
-    const got = (Number(g.data.stats.silver) || 0) - gold0;
-    out.collected = got > 0 ? got : pend; HUB.bagLedger(id).soldGold += out.collected; earn(g, 'market', out.collected); if (HUB.farmDirty) HUB.farmDirty(g);
-    HUB.log.info(`acc ${id}: market: collected ${out.collected} G from sales (${m.soldToday || 0} sold today)`);
-    g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${out.collected.toLocaleString('en-US')} G`);
+    // what counts as collected is the market's own number going down (asked again after "รับเงิน"), never the Gold balance (kills and
+    // the game's auto-sell move it at the same time) and never "pending" alone. Not confirmed -> kept apart as "ยังยืนยันยอดไม่ได้"
+    const r = await HUB.marketCollectConfirmed(id, g);
+    out.collected = r.confirmed; out.unconfirmed = r.unconfirmed;
+    if (r.confirmed > 0) { HUB.bagLedger(id).soldGold += r.confirmed; earn(g, 'market', r.confirmed); if (HUB.farmDirty) HUB.farmDirty(g); }
+    if (r.unconfirmed > 0) earn(g, 'unconfirmed', r.unconfirmed);
+    HUB.log.info(`acc ${id}: market: collected ${r.confirmed} G from sales (confirmed by the market)${r.unconfirmed ? `, ${r.unconfirmed} G not confirmed` : ''} (${m.soldToday || 0} sold today)`);
+    if (r.confirmed > 0) g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${r.confirmed.toLocaleString('en-US')} G`);
   }
   const gone = new Set();
   for (const x of HUB.store.data.settings.autoList === false ? [] : HUB.staleListings(id, g).slice(0, 5)) {
@@ -273,7 +278,7 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
     g.sysBag = { ok: parts.length > 0, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีอะไรต้องทำ', at: Date.now() };
     if (parts.length) g.data.log('other', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
     if (parts.length && why !== 'auto') HUB.notify(id, 'bag', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
-    return parts.length ? { ok: true, junk: junk.n, gold: junk.gold, salvaged: salv.length, listed: listed.length, w0, w1 } : { ok: false, error: note || 'ไม่มีขยะมอน/อุปกรณ์ที่ควรแยกชิ้นหรือลงตลาด (ของที่เหลือเป็นวัตถุดิบ/ยา/ของที่ล็อก)' };
+    return parts.length ? { ok: true, junk: junk.n, junkKinds: junk.kinds || 0, gold: junk.gold, salvaged: salv.length, listed: listed.length, w0, w1 } : { ok: false, error: note || 'ไม่มีขยะมอน/อุปกรณ์ที่ควรแยกชิ้นหรือลงตลาด (ของที่เหลือเป็นวัตถุดิบ/ยา/ของที่ล็อก)' };
   } finally { g.bagBusy = false; HUB.pushState(); }
 };
 
@@ -308,9 +313,25 @@ HUB.sellStacks = async function sellStacks(id, only) {
   if (g.bagBusy) return { ok: false, error: 'กำลังจัดกระเป๋าอยู่' };
   if (!HUB.isPremium(id, g)) return { ok: false, error: 'ไม่มี Premium: เกมให้ขายที่ร้านในเมืองเท่านั้น (โปรแกรมไม่เดินไปให้)' };
   g.bagBusy = true;
-  try { const r = await sellJunk(id, g, only); return r.n ? { ok: true, n: r.n, gold: r.gold } : { ok: false, error: r.why || 'ไม่มีขยะมอนที่ขายได้แล้ว' }; } finally { g.bagBusy = false; HUB.pushState(); }
+  try { const r = await sellJunk(id, g, only); return r.n ? { ok: true, n: r.n, gold: r.gold, kinds: r.kinds, error: r.why || '' } : { ok: false, n: 0, kinds: 0, error: r.why || 'ไม่มีขยะมอนที่ขายได้แล้ว' }; } finally { g.bagBusy = false; HUB.pushState(); }
 };
 // this account's listings, asked from the market now (Premium: the HUD market)
+// "รับเงิน" then ask the market again: collected = what pending went down by (the market's own figures). A retry finds pending
+// already 0 and counts nothing, so a collect is never counted twice.
+HUB.marketCollectConfirmed = async function marketCollectConfirmed(id, g) {
+  const ask = async () => {
+    const t0 = Date.now();
+    await HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
+    for (let i = 0; i < 20 && !(g.myListings && g.myListings.at >= t0); i++) await HUB.sleep(200); // eslint-disable-line no-await-in-loop
+    const m = g.myListings; return m && m.at >= t0 && Number.isFinite(Number(m.pending)) ? Number(m.pending) : null;
+  };
+  const before = await ask(); // fresh, right before: a retry with an old figure finds 0 here and counts nothing
+  if (!(before > 0)) return { confirmed: 0, unconfirmed: 0 };
+  await HUB.sendInput(id, { type: 'marketCollect' }); await HUB.sleep(1500);
+  const after = await ask();
+  if (after == null || after >= before) return { confirmed: 0, unconfirmed: before }; // no answer / still held by the market
+  return { confirmed: before - after, unconfirmed: 0 };
+};
 HUB.myListingsNow = async function myListingsNow(id, g) {
   if (!HUB.isPremium(id, g)) return { ok: false, error: 'ไม่มี Premium: ตลาดผ่าน HUD ใช้ไม่ได้ ถอนในเกมที่ตลาดในเมือง' };
   const t0 = Date.now();

@@ -58,7 +58,7 @@ t('an approval from the other channel is refused, and the right channel can stil
   const x = await say(`ยืนยัน ${code}`, app);
   assert.ok(/อีกช่องทาง/.test(x.text), x.text); assert.strictEqual(sent.length, 0);
   const y = await say(`ยืนยัน ${code}`, tg);
-  assert.ok(/ย่อยแล้ว 2 ชิ้น/.test(y.text), y.text); assert.deepStrictEqual(salvaged().map((s) => s[2]), [['ring_t3#1', 'ring_t3#2']]);
+  assert.ok(/ย่อยแล้ว 2\/2 ชิ้น/.test(y.text), y.text); assert.deepStrictEqual(salvaged().map((s) => s[2]), [['ring_t3#1', 'ring_t3#2']]);
 });
 t('ok / ใช่ / ได้ / ตกลง / เอา never run a waiting approval; a bare "ยืนยัน" asks for the code', async () => {
   world();
@@ -234,6 +234,74 @@ t('every-account buttons (ETC sell) go through the same step', async () => {
   assert.ok(!(await HUB.approvalConfirm('telegram', r.code)).ok, 'not from Telegram');
   await HUB.approvalConfirm('app', r.code);
   assert.strictEqual(sent.filter((x) => x[1] === 'sell').length, 2);
+});
+
+// ---------- the result says what really happened (ok / partial / failed); only a full success lets the next step run ----------
+t('the game command throws: "failed", nothing claimed as done, the next step is held', async () => {
+  world();
+  HUB.gameCommand = async () => { throw new Error('socket closed'); };
+  const r = await say('ย่อย แหวน จอ 1 แล้วรับของ', tg);
+  const x = await HUB.approvalConfirm('telegram', codeOf(r));
+  assert.strictEqual(x.status, 'failed'); assert.ok(!x.ok);
+  assert.ok(/ย่อยแล้ว 0\/2/.test(x.text) && /socket closed/.test(x.text) && /ไม่สำเร็จ/.test(x.text), x.text);
+  assert.deepStrictEqual(x.notDone, ['Alpha']); assert.deepStrictEqual(x.done, []);
+  assert.strictEqual(x.rest, null); assert.ok(x.held && x.held.length === 1 && /หยุดคำสั่งที่เหลือ/.test(x.text), x.text);
+  assert.strictEqual(claims, 0, 'the claim after it never ran');
+});
+t('the game answers "not ok": failed, and the step after it does not run (through the chat path too)', async () => {
+  world();
+  HUB.gameCommand = async (id, cmd) => { sent.push([id, cmd]); return { ok: false, error: 'เกมปฏิเสธ' }; };
+  const r = await say('ย่อย แหวน จอ 1 แล้วรับของ', tg);
+  const x = await say(`ยืนยัน ${codeOf(r)}`, tg);
+  assert.ok(/ไม่สำเร็จ/.test(x.text) && /เกมปฏิเสธ/.test(x.text) && /หยุดคำสั่งที่เหลือ/.test(x.text), x.text);
+  assert.strictEqual(claims, 0);
+});
+t('partial: the first batch goes, the second is refused -> "partial", done / not done named, the next step held', async () => {
+  world();
+  const g = HUB.games.get('acc-a');
+  for (let i = 10; i < 22; i++) g.adapter.inv.set(`ring_t3#${i}`, 1);
+  let calls = 0;
+  HUB.gameCommand = async (id, cmd, arg) => { calls++; sent.push([id, cmd, arg.itemIds]); if (calls > 1) return { ok: false, error: 'กระเป๋าไม่ตอบ' }; for (const k of arg.itemIds) g.adapter.inv.delete(k); return { ok: true }; };
+  const r = await say('ย่อย แหวน จอ 1 แล้วรับของ', tg);
+  const x = await HUB.approvalConfirm('telegram', codeOf(r));
+  assert.strictEqual(x.status, 'partial', x.text); assert.ok(!x.ok);
+  assert.ok(/ย่อยแล้ว 10\/14/.test(x.text) && /สำเร็จบางส่วน/.test(x.text), x.text);
+  assert.deepStrictEqual(x.done, ['Alpha (บางส่วน)']); assert.deepStrictEqual(x.notDone, ['Alpha (ส่วนที่เหลือ)']);
+  assert.strictEqual(x.rest, null); assert.strictEqual(claims, 0);
+});
+t('two accounts, one fails: partial, the good one is "done", the failed one "not done"', async () => {
+  world();
+  HUB.gameCommand = async (id, cmd, arg) => { sent.push([id, cmd]); if (id === 'acc-b') return { ok: false, error: 'หลุด' }; for (const k of arg.itemIds || []) HUB.games.get(id).adapter.inv.delete(k); return { ok: true }; };
+  const r = await say('ย่อย แหวน จอ 1 และ 2', tg);
+  const x = await HUB.approvalConfirm('telegram', codeOf(r));
+  assert.strictEqual(x.status, 'partial', x.text); assert.deepStrictEqual(x.done, ['Alpha']); assert.deepStrictEqual(x.notDone, ['Bravo']);
+});
+t('full success: ok, and only then the next step runs; confirming again does nothing more', async () => {
+  world();
+  const r = await say('ย่อย แหวน จอ 1 แล้วรับของ', tg);
+  const code = codeOf(r);
+  const x = await say(`ยืนยัน ${code}`, tg);
+  assert.ok(claims > 0, x.text); const n = claims;
+  const again = await HUB.approvalConfirm('telegram', code);
+  assert.ok(!again.ok && /ไม่มีรายการ|ทำไปแล้ว/.test(again.text), again.text); assert.strictEqual(claims, n); assert.strictEqual(salvaged().length, 1);
+});
+t('the list changed: nothing done, a new preview (still bound to the channel, account id and one use)', async () => {
+  world();
+  const a = await HUB.approvalAsk('telegram', 'scrap', { accounts: ['acc-a'], q: 'แหวน' });
+  HUB.games.get('acc-a').adapter.inv.delete('ring_t3#2');
+  const b = await HUB.approvalConfirm('telegram', a.code);
+  assert.ok(b.changed && !b.ok && b.pending && b.pending !== a.code); assert.strictEqual(sent.length, 0);
+  assert.ok(!(await HUB.approvalConfirm('app', b.pending)).ok, 'other channel');
+  const c = await HUB.approvalConfirm('telegram', b.pending);
+  assert.strictEqual(c.status, 'ok'); assert.deepStrictEqual(salvaged().map((x) => x[2]), [['ring_t3#1']]);
+});
+t('the dashboard market list: one of two refused -> partial with per-item results', async () => {
+  world();
+  HUB.gameCommand = async (id, cmd, arg) => (arg.itemId === 'ring_t3#2' ? { ok: false, error: 'ราคาต่ำเกิน' } : { ok: true });
+  const a = await HUB.approvalAsk('app', 'game', { id: 'acc-a', cmd: 'marketList', arg: { items: [{ itemId: 'ring_t3#1', qty: 1, unitPrice: 9000 }, { itemId: 'ring_t3#2', qty: 1, unitPrice: 9000 }] } });
+  const b = await HUB.approvalConfirm('app', a.code);
+  assert.strictEqual(b.status, 'partial'); assert.ok(/1\/2/.test(b.text) && /ราคาต่ำเกิน/.test(b.text), b.text);
+  assert.deepStrictEqual(b.results.map((x) => [x.itemId, x.ok]), [['ring_t3#1', true], ['ring_t3#2', false]]);
 });
 
 (async () => {

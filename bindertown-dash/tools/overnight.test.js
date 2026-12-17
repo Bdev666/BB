@@ -9,7 +9,7 @@ const HUB = require('../src/core/hub');
 const logs = [];
 HUB.log = { info: (...a) => logs.push(a.join(' ')), warn: (...a) => logs.push(a.join(' ')), error: (...a) => logs.push(a.join(' ')) };
 HUB.baseOf = (k) => String(k).split(/[#|]/)[0];
-const { summarize, nightWindow, parseLines, dayFile, GAP } = require('../src/features/overnight');
+const { summarize, nightWindow, tonightWindow, parseLines, dayFile, GAP } = require('../src/features/overnight');
 
 let pass = 0;
 const test = (name, fn) => { try { fn(); pass++; } catch (err) { console.error(`✗ ${name}\n`, err); process.exit(1); } };
@@ -41,8 +41,8 @@ const W = { from: T(16, 22, 0), to: T(17, 8, 0), accounts: ACCS, now: T(17, 9, 0
 test('the window crosses midnight: 22:00 -> 08:00 is 10 hours, the night that just ended', () => {
   const w = nightWindow(T(17, 9, 15), '22:00', '08:00');
   assert.strictEqual(w.from, T(16, 22, 0)); assert.strictEqual(w.to, T(17, 8, 0));
-  const during = nightWindow(T(17, 2, 0), '22:00', '08:00'); // in the middle of the night: this night, so far
-  assert.strictEqual(during.from, T(16, 22, 0)); assert.strictEqual(during.to, T(17, 8, 0));
+  const during = nightWindow(T(17, 2, 0), '22:00', '08:00'); // in the middle of a night: "เมื่อคืน" is the one before, which has ended
+  assert.strictEqual(during.from, T(15, 22, 0)); assert.strictEqual(during.to, T(16, 8, 0));
   const before = nightWindow(T(17, 21, 0), '22:00', '08:00'); // the evening before the next night: still last night
   assert.strictEqual(before.from, T(16, 22, 0));
   const prev = nightWindow(T(17, 9, 15), '22:00', '08:00', 1);
@@ -53,6 +53,33 @@ test('the window crosses midnight: 22:00 -> 08:00 is 10 hours, the night that ju
   assert.strictEqual(sameDay.from, T(17, 1, 0)); assert.strictEqual(sameDay.to, T(17, 6, 0));
   const bad = nightWindow(T(17, 9, 15), 'xx', '99:00'); // nonsense -> the defaults
   assert.strictEqual(bad.from, T(16, 22, 0)); assert.strictEqual(bad.to, T(17, 8, 0));
+});
+
+test('"เมื่อคืน" = the latest ENDED night, "คืนนี้" = the one not ended (recording / not started): 21:59, 22:00, 23:59, 00:00, 08:00', () => {
+  const cases = [
+    // now,            last night from..to,          tonight from..to,           tonight state
+    [T(17, 21, 59), [T(16, 22), T(17, 8)], [T(17, 22), T(18, 8)], 'notStarted'],
+    [T(17, 22, 0), [T(16, 22), T(17, 8)], [T(17, 22), T(18, 8)], 'recording'],
+    [T(17, 23, 59), [T(16, 22), T(17, 8)], [T(17, 22), T(18, 8)], 'recording'],
+    [T(18, 0, 0), [T(16, 22), T(17, 8)], [T(17, 22), T(18, 8)], 'recording'],
+    [T(18, 7, 59), [T(16, 22), T(17, 8)], [T(17, 22), T(18, 8)], 'recording'],
+    [T(18, 8, 0), [T(17, 22), T(18, 8)], [T(18, 22), T(19, 8)], 'notStarted'],
+  ];
+  for (const [now, last, tonight, state] of cases) {
+    const at = new Date(now).toTimeString().slice(0, 5);
+    const l = nightWindow(now, '22:00', '08:00'); const n = tonightWindow(now, '22:00', '08:00');
+    assert.deepStrictEqual([l.from, l.to], last, `last @${at}`); assert.ok(l.to <= now, `last ended @${at}`);
+    assert.deepStrictEqual([n.from, n.to, n.state], [...tonight, state], `tonight @${at}`);
+  }
+});
+
+test('"คืนนี้" while recording: only up to now counts, nothing after now is "missing"; before it starts everything is empty', () => {
+  const beats = mockNight();
+  const n = tonightWindow(T(17, 2, 0), '22:00', '08:00');
+  const r = summarize(beats, { from: n.from, to: n.to, accounts: ACCS, now: T(17, 2, 0) });
+  assert.strictEqual(r.spanMin, 240); assert.strictEqual(r.accounts[0].onlineMin, 240); assert.strictEqual(r.accounts[0].missingMin, 0);
+  const pre = summarize(beats, { ...tonightWindow(T(17, 21, 0), '22:00', '08:00'), accounts: ACCS, now: T(17, 21, 0) });
+  assert.strictEqual(pre.spanMin, 0); assert.strictEqual(pre.accounts[0].onlineMin, null);
 });
 
 test('DST night (Europe/Berlin, clocks back 25 Oct 2026): 22:00 -> 08:00 is 11 real hours', () => {
@@ -183,6 +210,39 @@ test('journal: Gold is flushed once per beat, a reopened app does not count it a
     HUB.overnightSummary({ from: 'nonsense' }); // a bad time is not stored
     assert.strictEqual(HUB.store.data.settings.night.from, '23:15');
   } finally { Date.now = realNow; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('journal: a failed disk write keeps the Gold for the next minute, a half-written line does not break the file, a restart writes nothing twice', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-journal2-'));
+  HUB.userDataDir = dir;
+  HUB.store = { data: { accounts: [{ id: 1, name: 'A' }], settings: {} }, save() {} };
+  const g = { status: 'online', inGame: true, win: { isDestroyed: () => false }, data: { stats: {} }, adapter: { inv: new Map() } };
+  HUB.games = new Map([[1, g]]);
+  const realNow = Date.now; const realAppend = fs.appendFileSync; let clockNow = T(17, 1, 0); let diskFull = false;
+  Date.now = () => clockNow;
+  fs.appendFileSync = (f, text, ...rest) => { if (diskFull) { realAppend(f, text.slice(0, 7), ...rest); const e = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; } return realAppend(f, text, ...rest); };
+  try {
+    HUB.earn(g, 'npc', 500); HUB.earn(g, 'unconfirmed', 77);
+    diskFull = true; assert.strictEqual(HUB.journalBeat(), false); // failed: half a line on disk
+    assert.ok(g.earned && g.earned.npc === 500, 'kept in memory');
+    clockNow += MIN; HUB.earn(g, 'npc', 300); assert.strictEqual(HUB.journalBeat(), false);
+    diskFull = false; clockNow += MIN; HUB.earn(g, 'kill', 10);
+    assert.strictEqual(HUB.journalBeat(), true);
+    assert.strictEqual(g.earned, null, 'cleared only after the write');
+    clockNow += MIN; HUB.journalBeat(); // nothing new
+    // a normal quit: the last minute is written too
+    HUB.earn(g, 'market', 1000); clockNow += 20000; assert.strictEqual(HUB.journalFlush(), true);
+    // "restart": a fresh runtime, the same file
+    g.earned = null; clockNow += 5 * MIN; HUB.journalBeat();
+    const file = path.join(dir, 'journal', dayFile(T(17, 1, 0)));
+    const lines = parseLines(fs.readFileSync(file, 'utf8'));
+    const total = (k) => lines.reduce((n, b) => n + ((b.a[1].g || {})[k] || 0), 0);
+    assert.deepStrictEqual([total('npc'), total('kill'), total('market')], [800, 10, 1000], 'every Gold once: none lost, none twice');
+    assert.strictEqual(lines.reduce((n, b) => n + (b.a[1].uc || 0), 0), 77);
+    assert.strictEqual(lines.length, 4, 'the two half lines are skipped (4 good: after the disk came back, the quiet minute, the quit, the restart)');
+    const r = summarize(lines, { from: T(17, 0, 0), to: T(17, 8, 0), accounts: [{ id: 1, name: 'A' }], now: T(17, 9, 0) });
+    assert.strictEqual(r.accounts[0].received.total, 1810); assert.strictEqual(r.accounts[0].unconfirmed, 77, '"not confirmed" is its own figure');
+  } finally { Date.now = realNow; fs.appendFileSync = realAppend; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('GAP is a few minutes, so one missed beat (a busy PC) is not "app closed"', () => {

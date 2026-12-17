@@ -530,7 +530,7 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   assert.ok(/Junk/.test(ask.text) && !/Good/.test(ask.text), ask.text); assert.strictEqual(sent.length, 0);
   assert.ok(/ยืนยัน \d{4}/.test(await HUB.remoteCommand('ยืนยัน', ctx)) && sent.length === 0, 'a bare "ยืนยัน" asks for the code');
   const done = await HUB.remoteCommand(`ยืนยัน ${code}`, ctx);
-  assert.ok(/ย่อยแล้ว 1 ชิ้น/.test(done), done); assert.deepStrictEqual(sent, [['salvage', ['a#1']]]);
+  assert.ok(/ย่อยแล้ว 1\/1 ชิ้น/.test(done), done); assert.deepStrictEqual(sent, [['salvage', ['a#1']]]);
   assert.ok(/ไม่มีอะไรรอยืนยัน/.test(await HUB.remoteCommand('ยืนยัน', ctx)));
   HUB.games = keepG; HUB.approvalReset();
   Object.assign(HUB, keep);
@@ -667,7 +667,7 @@ t('market upkeep: sale Gold collected, an own listing unsold after 24 h taken do
   const board = { list: [{ id: 1, itemId: 'axe_t12|epic#mine1', qty: 1, price: 6000000, at: now - day }, { id: 2, itemId: 'bow_t12|epic#mine2', qty: 1, price: 9000000, at: now - day }, { id: 3, itemId: 'ring_t10|rare#player', qty: 1, price: 900000, at: now - day }], pending: 250000, soldToday: 1 };
   keep.baseOf = HUB.baseOf; keep.pretty = HUB.pretty; keep.rarityOf = HUB.rarityOf;
   Object.assign(HUB, { baseOf: (x) => String(x).split(/[|#]/)[0], rarityOf: (x) => (/\|epic/.test(x) ? 'epic' : 'rare'), pretty: (x) => x, isPremium: () => true, sleep: async () => {}, priceGear: async () => 0, account: () => acct, farmDirty: () => {}, log: { info() {}, warn() {} }, store: { data: { settings: { autoList: true }, bagLedger: {} }, save() {} },
-    sendInput: async (id, m) => { sent.push(m); if (m.type === 'marketQuery') g.myListings = { ...board, at: Date.now() }; if (m.type === 'marketCollect') g.data.stats.silver += 250000; return true; } });
+    sendInput: async (id, m) => { sent.push(m); if (m.type === 'marketQuery') g.myListings = { ...board, at: Date.now() }; if (m.type === 'marketCollect') { g.data.stats.silver += 250000; board.pending = 0; } return true; } });
   try {
     const r = await HUB.marketUpkeep(1, g);
     assert.strictEqual(r.collected, 250000);
@@ -689,6 +689,34 @@ t('bag ledger: salvage Gold / Essences / kits measured from the bag, listing fee
     const L = HUB.bagLedger(1);
     assert.deepStrictEqual([L.salvN, L.salvGold, L.ess, L.kits], [1, 57, { essence_luk: 1 }, 1]);
     assert.ok(/แยกชิ้น 1 ชิ้น ได้ 57 G \+ Essence 1/.test(HUB.ledgerText(L)), HUB.ledgerText(L));
+  } finally { Object.assign(HUB, keep); }
+});
+t('gold trust: salvage Gold only when nothing else paid at the same time; else "not confirmed", never salvage income', async () => {
+  const keep = { store: HUB.store, runCommand: HUB.runCommand, sleep: HUB.sleep, guardRules: HUB.guardRules, salvageCandidates: HUB.salvageCandidates, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty, earn: HUB.earn };
+  const inv = new Map([['boots_t4#a', 1]]);
+  const g = { adapter: { inv, locks: new Set(), bound: new Set() }, data: { stats: { silver: 100 } } };
+  const got = []; HUB.earn = (gg, src, n) => { got.push([src, n]); if (src === 'kill' || src === 'npc') gg.earnSeq = (gg.earnSeq || 0) + 1; };
+  Object.assign(HUB, { store: { data: { settings: {}, bagLedger: {} }, save() {} }, sleep: async () => {}, farmDirty: () => {}, guardDoneToday: () => ({ salvaged: [] }), guardRules: () => ({ action: 'salvage', why: ['x'] }),
+    salvageCandidates: () => [...inv.keys()].map((id) => ({ id, qty: 1, label: id, why: ['x'] })),
+    runCommand: async () => { inv.clear(); g.data.stats.silver += 57; HUB.earn(g, 'kill', 900); g.data.stats.silver += 900; return { ok: true }; } }); // a kill paid while salvaging
+  try {
+    await HUB.bagRun.__salvage(7, g, 40);
+    assert.strictEqual(HUB.bagLedger(7).salvGold, 0, 'the mixed change is not salvage income');
+    assert.deepStrictEqual(got, [['kill', 900], ['unconfirmed', 957]]);
+  } finally { Object.assign(HUB, keep); }
+});
+t('gold trust: market Gold counts only when the market itself shows it collected; pending alone is not income; a retry is not counted twice', async () => {
+  const keep = { sendInput: HUB.sendInput, sleep: HUB.sleep, MARKET_FILTER: HUB.MARKET_FILTER };
+  const g = { data: { stats: { silver: 0 } } }; let pending = 250000; let answer = true; let collectWorks = true;
+  Object.assign(HUB, { sleep: async () => {}, MARKET_FILTER: {},
+    sendInput: async (id, m) => { if (m.type === 'marketCollect' && collectWorks) { g.data.stats.silver += pending; pending = 0; } if (m.type === 'marketQuery' && answer) g.myListings = { list: [], pending, at: Date.now() }; return true; } });
+  try {
+    assert.deepStrictEqual(await HUB.marketCollectConfirmed(1, g), { confirmed: 250000, unconfirmed: 0 });
+    assert.deepStrictEqual(await HUB.marketCollectConfirmed(1, g), { confirmed: 0, unconfirmed: 0 }, 'retry: already collected, nothing counted again');
+    pending = 80000; collectWorks = false;
+    assert.deepStrictEqual(await HUB.marketCollectConfirmed(1, g), { confirmed: 0, unconfirmed: 80000 }, 'the market still holds it: pending is not income');
+    collectWorks = true; let n = 0; HUB.sendInput = async (id, m) => { if (m.type === 'marketCollect') pending = 0; if (m.type === 'marketQuery' && n++ === 0) g.myListings = { list: [], pending, at: Date.now() }; return true; };
+    assert.deepStrictEqual(await HUB.marketCollectConfirmed(1, g), { confirmed: 0, unconfirmed: 80000 }, 'no answer after the collect: not confirmed');
   } finally { Object.assign(HUB, keep); }
 });
 t('recall: every listing back to the bag, only after "yes"; salvage gate refuses Tidebound / Inscription / Rare', async () => {

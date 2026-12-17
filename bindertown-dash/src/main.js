@@ -1352,7 +1352,7 @@ function registerIpc() {
   handle('game-cmd', (id, cmd, arg) => (RISKY.has(cmd) ? { ok: false, error: 'ต้องดูรายการและยืนยันก่อน' } : HUB.gameCommand(id, cmd, arg || {})));
   handle('game-cmd-all', (cmd, arg) => (RISKY.has(cmd) ? [] : commandAll(cmd, arg || {})));
   handle('approval-ask', (a) => HUB.approvalAsk('app', a && a.kind, (a && a.args) || {}).then((r) => ({ ok: r.ok, code: r.code, text: r.text, empty: r.empty })));
-  handle('approval-confirm', async (code) => { const r = await HUB.approvalConfirm('app', code); const x = r.text && typeof r.text === 'object' ? r.text : null; return { ...(x || {}), ok: r.ok && (!x || x.ok !== false), text: x ? x.text || x.error : r.text, error: (x && x.error) || (!r.ok ? r.text : ''), changed: r.changed, code: r.pending }; });
+  handle('approval-confirm', async (code) => { const r = await HUB.approvalConfirm('app', code); return { ok: r.ok, status: r.status || (r.ok ? 'ok' : 'failed'), text: r.text, error: r.ok ? '' : r.text, done: r.done || [], notDone: r.notDone || [], results: r.results || [], changed: r.changed, code: r.pending }; });
   handle('approval-cancel', () => HUB.approvalCancel('app'));
   handle('bounty', (id, on) => HUB.bountyStart(id, on !== false));
   handle('spam-set', (id, cfg) => HUB.spamSet(id, cfg || {}));
@@ -1602,7 +1602,7 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
 // ---------- app lifecycle ----------
 app.on('second-instance', () => createDashboard());
 app.on('window-all-closed', () => { /* stay in the tray */ });
-app.on('before-quit', () => { quitting = true; try { HUB.farmSaveTick(); } catch { /* closing */ } });
+app.on('before-quit', () => { quitting = true; try { HUB.farmSaveTick(); } catch { /* closing */ } if (HUB.journalFlush && HUB.userDataDir) HUB.journalFlush(); });
 
 // Google refuses sign-in in browsers that announce Electron: every window (game pages and
 // their sign-in popups) presents itself as plain Chrome

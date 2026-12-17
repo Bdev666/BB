@@ -28,16 +28,27 @@ function parseClock(s, dflt) {
   if (!m || +m[1] > 23 || +m[2] > 59) return dflt;
   return { h: +m[1], m: +m[2] };
 }
-// the night that ended most recently (nightsAgo = 0), or the one still running; local time, so it crosses midnight (and DST) right
-function nightWindow(now, from = '22:00', to = '08:00', nightsAgo = 0) {
+// local time, so a night crosses midnight (and DST) right
+const clockAt = (base, dayShift, c) => { const d = new Date(base); d.setDate(d.getDate() + dayShift); d.setHours(c.h, c.m, 0, 0); return d.getTime(); };
+function nightParts(from, to) {
   const f = parseClock(from, { h: 22, m: 0 }); const e = parseClock(to, { h: 8, m: 0 });
-  const at = (base, dayShift, c) => { const d = new Date(base); d.setDate(d.getDate() + dayShift); d.setHours(c.h, c.m, 0, 0); return d.getTime(); };
-  const crosses = f.h * 60 + f.m >= e.h * 60 + e.m;
-  let end = at(now, 0, e);
-  let start = at(end, crosses ? -1 : 0, f);
-  if (start > now) { end = at(now, -1, e); start = at(end, crosses ? -1 : 0, f); }
-  for (let i = 0; i < nightsAgo; i++) { end = at(end, -1, e); start = at(end, crosses ? -1 : 0, f); }
-  return { from: start, to: end };
+  return { f, e, startOf: (end) => clockAt(end, f.h * 60 + f.m >= e.h * 60 + e.m ? -1 : 0, f) };
+}
+// "เมื่อคืน": the latest night that has ENDED (end <= now); nightsAgo = 1, 2 ... the ones before it
+function nightWindow(now, from = '22:00', to = '08:00', nightsAgo = 0) {
+  const { e, startOf } = nightParts(from, to);
+  let end = clockAt(now, 0, e);
+  if (end > now) end = clockAt(now, -1, e);
+  for (let i = 0; i < nightsAgo; i++) end = clockAt(end, -1, e);
+  return { from: startOf(end), to: end };
+}
+// "คืนนี้": the night that has not ended yet - recording (started) or not started yet
+function tonightWindow(now, from = '22:00', to = '08:00') {
+  const { e, startOf } = nightParts(from, to);
+  let end = clockAt(now, 0, e);
+  if (end <= now) end = clockAt(now, 1, e);
+  const start = startOf(end);
+  return { from: start, to: end, state: now < start ? 'notStarted' : 'recording' };
 }
 function parseLines(text) {
   const out = [];
@@ -58,7 +69,7 @@ function summarize(beats, { from, to, accounts, now = Date.now() }) {
   const res = [];
   for (const acc of accounts) {
     const key = String(acc.id);
-    let covered = 0; let online = 0; let fee = 0; let anyIncome = false; let uv = null; let uvAt = 0;
+    let covered = 0; let online = 0; let fee = 0; let unconfirmed = 0; let anyIncome = false; let uv = null; let uvAt = 0;
     const got = Object.fromEntries(SOURCES.map((s) => [s, 0]));
     const drops = []; let cur = null; let prev = null; // prev: { t, on }
     for (const b of list) {
@@ -75,6 +86,7 @@ function summarize(beats, { from, to, accounts, now = Date.now() }) {
       if (b.t > from && b.t <= end) {
         if (e.g) for (const s of SOURCES) { const n = Number(e.g[s]) || 0; if (n > 0) { got[s] += n; anyIncome = true; } }
         if (Number(e.fee) > 0) fee += Number(e.fee);
+        if (Number(e.uc) > 0) unconfirmed += Number(e.uc); // Gold seen but not tied to a source: apart, never in "received"
         if (Number.isFinite(e.uv) && b.t >= uvAt) { uv = e.uv; uvAt = b.t; }
       }
       if (!joined && cur && !cur.back) { cur.back = 'unknown'; cur = null; } // the app was closed during the drop: how it ended is not known
@@ -105,6 +117,7 @@ function summarize(beats, { from, to, accounts, now = Date.now() }) {
       drops: has ? drops : null,
       // Gold that came in: null (= "ไม่มีข้อมูล") when nothing of the night is known, else what was seen (partial if missingMin > 0)
       received: has ? { total: sum, ...got, fee, net: sum - fee, any: anyIncome } : null,
+      unconfirmed: has ? unconfirmed : null, // "ยังยืนยันยอดไม่ได้": not received, not unsold, not the balance
       unsold: uv, // the junk still in the bag at the NPC price (last value seen in the window), null if never seen
     });
   }
@@ -114,9 +127,8 @@ function summarize(beats, { from, to, accounts, now = Date.now() }) {
 // ---------- the app part ----------
 let dir = null; let lastBeat = 0;
 function journalDir() {
-  if (dir) return dir;
-  dir = path.join(HUB.userDataDir || '.', 'journal');
-  try { fs.mkdirSync(dir, { recursive: true }); } catch { /* reported when writing */ }
+  const want = path.join(HUB.userDataDir || '.', 'journal');
+  if (dir !== want || !fs.existsSync(want)) { dir = want; try { fs.mkdirSync(dir, { recursive: true }); } catch { /* reported when writing */ } }
   return dir;
 }
 function prune() {
@@ -128,8 +140,10 @@ function prune() {
 // count Gold that really came in (never the balance). src: kill | npc | salvage | market, or 'fee' for a listing fee paid
 HUB.earn = function earn(g, src, n) {
   n = Number(n); if (!g || !(n > 0) || !Number.isFinite(n) || g.demo) return;
-  const e = g.earned || (g.earned = { kill: 0, npc: 0, salvage: 0, market: 0, fee: 0 });
-  if (src in e) e[src] += n;
+  const e = g.earned || (g.earned = { kill: 0, npc: 0, salvage: 0, market: 0, fee: 0, unconfirmed: 0 });
+  if (!(src in e)) return;
+  e[src] += n;
+  if (src === 'kill' || src === 'npc') g.earnSeq = (g.earnSeq || 0) + 1; // something else paid: a balance change cannot be put on one source
 };
 HUB.userTouched = (g) => { if (g) g.userTouchAt = Date.now(); };
 let sellTable = null;
@@ -139,7 +153,7 @@ function unsoldValue(g) {
   let v = 0; for (const [k, q] of g.adapter.inv) if (/^drop_/.test(k) && q > 0) v += npcUnit(k) * q;
   return Math.round(v);
 }
-function beatLine(now) {
+function beatLine(now, flushed = []) {
   const a = {};
   for (const acc of HUB.store.data.accounts) {
     const g = HUB.games.get(acc.id);
@@ -148,19 +162,34 @@ function beatLine(now) {
     const e = { s: !open ? 'closed' : g.status === 'online' && g.inGame ? 'online' : g.status || 'unknown' };
     if (g.userTouchAt && g.userTouchAt > lastBeat) e.u = 1;
     if (g.earned) {
-      const x = g.earned; g.earned = null; // flushed once: a reopened app starts from zero, nothing counted twice
+      // kept in memory until this line is really on disk (journalBeat clears it after the write): a failed write carries it to the next
+      const x = g.earned; flushed.push(g);
       const gg = {}; for (const s of SOURCES) if (x[s] > 0) gg[s] = Math.round(x[s]);
       if (Object.keys(gg).length) e.g = gg;
       if (x.fee > 0) e.fee = Math.round(x.fee);
+      if (x.unconfirmed > 0) e.uc = Math.round(x.unconfirmed);
     }
     const uv = unsoldValue(g); if (uv !== undefined) e.uv = uv;
     a[acc.id] = e;
   }
   return { t: now, a };
 }
+let brokenTail = false; let failures = 0;
 HUB.journalBeat = function journalBeat() {
-  const now = Date.now();
-  try { fs.appendFileSync(path.join(journalDir(), dayFile(now)), `${JSON.stringify(beatLine(now))}\n`); lastBeat = now; } catch (err) { HUB.log.warn('journal: write failed', err); }
+  const now = Date.now(); const flushed = [];
+  const line = JSON.stringify(beatLine(now, flushed));
+  try {
+    // after a failed write the file may end in half a line: start on a fresh line (the half one is skipped when read)
+    fs.appendFileSync(path.join(journalDir(), dayFile(now)), `${brokenTail ? '\n' : ''}${line}\n`);
+    brokenTail = false; lastBeat = now;
+    for (const g of flushed) g.earned = null; // on disk: counted once, never again
+    if (failures) { HUB.log.info(`journal: writing again after ${failures} failed minute(s); nothing lost`); failures = 0; }
+    return true;
+  } catch (err) {
+    brokenTail = true; failures++;
+    if (failures === 1 || failures % 60 === 0) HUB.log.warn(`journal: write failed (${failures}x), the Gold counted is kept for the next minute`, err);
+    return false;
+  }
 };
 function readRange(from, to) {
   const out = [];
@@ -175,9 +204,10 @@ HUB.overnightSummary = function overnightSummary(opts = {}) {
   if (opts.from && parseClock(opts.from)) night.from = opts.from;
   if (opts.to && parseClock(opts.to)) night.to = opts.to;
   if (opts.from || opts.to) HUB.store.save();
-  const w = nightWindow(Date.now(), night.from, night.to, Math.max(0, Math.min(KEEP_DAYS - 1, Number(opts.nightsAgo) || 0)));
+  const now = Date.now(); const which = opts.which === 'tonight' ? 'tonight' : 'last';
+  const w = which === 'tonight' ? tonightWindow(now, night.from, night.to) : { ...nightWindow(now, night.from, night.to, Math.max(0, Math.min(KEEP_DAYS - 1, Number(opts.nightsAgo) || 0))), state: 'ended' };
   const accounts = HUB.store.data.accounts.map((x) => ({ id: x.id, name: x.name }));
-  return { ...summarize(readRange(w.from, w.to), { ...w, accounts }), night: { ...night }, nightsAgo: Number(opts.nightsAgo) || 0 };
+  return { ...summarize(readRange(w.from, w.to), { from: w.from, to: w.to, accounts, now }), which, state: w.state, night: { ...night }, nightsAgo: which === 'last' ? Number(opts.nightsAgo) || 0 : 0 };
 };
 HUB.journalStart = function journalStart() {
   prune();
@@ -185,4 +215,7 @@ HUB.journalStart = function journalStart() {
   setInterval(prune, 6 * 3600000);
 };
 
-module.exports = { summarize, nightWindow, parseLines, parseClock, dayFile, GAP, CAUSE };
+// a normal quit: one last line so the last minute's Gold is not lost (main.js before-quit)
+HUB.journalFlush = () => { try { return HUB.journalBeat(); } catch { return false; } };
+
+module.exports = { summarize, nightWindow, tonightWindow, parseLines, parseClock, dayFile, GAP, CAUSE };
