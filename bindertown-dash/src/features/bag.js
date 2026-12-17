@@ -21,6 +21,7 @@ const byVerdict = (g, act) => {
   return out;
 };
 // monster junk (drop_*) in the bag: since the 10 Dec patch the whole Gold of the kills, 1 weight each
+const earn = (...a) => HUB.earn && HUB.earn(...a); // overnight.js: Gold that really came in ("สรุปเมื่อคืน")
 HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !(g.adapter.locks && g.adapter.locks.has(k)) && !(HUB.isKept && HUB.isKept(k))).map(([id, qty]) => ({ id, qty }));
 // what may ever be salvaged / listed by the program, whatever the verdict or the setting: a plain piece with nothing on it (any grade).
 // Never Tidebound, an Inscription (^), a Region Set (!), Fine / Pristine (~), a sign (@), a refine, a seal, a Star, Masterwork or a Pact
@@ -109,7 +110,7 @@ async function salvageGear(id, g, cap, only) {
     if (gone.length) {
       // what the salvage gave: the bag and the Gold before / after (the game's notice text is not read)
       const after = snap(); const L = HUB.bagLedger(id); L.salvN += gone.length;
-      const dg = after.gold - before.gold; if (dg > 0 && dg < 5000000) L.salvGold += dg;
+      const dg = after.gold - before.gold; if (dg > 0 && dg < 5000000) { L.salvGold += dg; earn(g, 'salvage', dg); }
       for (const [k, q] of Object.entries(after.items)) { const d = q - (before.items[k] || 0); if (d > 0) { if (k === 'repair_kit') L.kits += d; else L.ess[k] = (L.ess[k] || 0) + d; } }
     }
     for (const x of gone) { done.push(x.label); today.salvaged.push(`${x.label} (${x.why[0]})`); }
@@ -136,7 +137,7 @@ async function listGear(id, g, only) {
     const r = await HUB.gameCommand(id, 'marketList', { itemId: it.id, qty: it.qty, unitPrice: Math.round(it.price) }); // eslint-disable-line no-await-in-loop
     if (!r || !r.ok) { HUB.log.info(`acc ${id}: market list ${it.label}: ${(r && r.error) || 'refused'} -> stop listing this run`); break; }
     out.push(`${it.label} ${Math.round(it.price).toLocaleString('en-US')}`); room--;
-    { const L = HUB.bagLedger(id); L.listedN++; L.fees += HUB.listingFee(Math.round(it.price) * it.qty); rememberListed(id, it.id); }
+    { const L = HUB.bagLedger(id); L.listedN++; const fee = HUB.listingFee(Math.round(it.price) * it.qty); L.fees += fee; earn(g, 'fee', fee); rememberListed(id, it.id); }
     await HUB.sleep(600); // eslint-disable-line no-await-in-loop
   }
   out.skipped = skipped;
@@ -183,7 +184,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     const gold0 = Number(g.data.stats.silver) || 0; const pend = m.pending;
     await HUB.sendInput(id, { type: 'marketCollect' }); await HUB.sleep(1500);
     const got = (Number(g.data.stats.silver) || 0) - gold0;
-    out.collected = got > 0 ? got : pend; HUB.bagLedger(id).soldGold += out.collected; if (HUB.farmDirty) HUB.farmDirty(g);
+    out.collected = got > 0 ? got : pend; HUB.bagLedger(id).soldGold += out.collected; earn(g, 'market', out.collected); if (HUB.farmDirty) HUB.farmDirty(g);
     HUB.log.info(`acc ${id}: market: collected ${out.collected} G from sales (${m.soldToday || 0} sold today)`);
     g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${out.collected.toLocaleString('en-US')} G`);
   }

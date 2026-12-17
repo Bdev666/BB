@@ -526,6 +526,8 @@ function handleEvents(id, events) {
   for (const ev of events) {
     g.data.ingest(ev);
     HUB.farmEvent(id, g, ev);
+    // "สรุปเมื่อคืน": Gold that really came in (a kill's own Gold, the NPC shop's answer, the game's auto-sell), never the balance
+    if ((ev.type === 'kill' || ev.type === 'sold') && HUB.earn) HUB.earn(g, ev.type === 'kill' ? 'kill' : 'npc', ev.silver);
     switch (ev.type) {
       case 'hit':
       case 'kill':
@@ -915,6 +917,7 @@ require('./features/screens');
 require('./features/by-name');
 require('./features/assistant');
 require('./features/approvals'); // one confirm step: salvage / sell / market take-down / restart (app + Telegram)
+require('./features/overnight'); // "สรุปเมื่อคืน": a line a minute per account in userData/journal, summarized read-only
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1219,7 +1222,8 @@ function registerIpc() {
   handle('show', (id) => showGame(id));
   handle('screens', (ids) => HUB.screensWatch(ids));
   handle('screen-input', (id, ev) => HUB.screenInput(id, ev));
-  handle('reload', (id) => { const g = HUB.rt(id); if (g.win && !g.win.isDestroyed()) g.win.webContents.reload(); });
+  handle('reload', (id) => { const g = HUB.rt(id); HUB.userTouched(g); if (g.win && !g.win.isDestroyed()) g.win.webContents.reload(); });
+  handle('overnight-summary', (opts) => HUB.overnightSummary(opts || {}));
   handle('toggle-all', () => toggleAllGames());
   // the Dashboard's sleep view: hide the game windows that are showing (they keep playing; a hidden window
   // draws nothing, so the PC runs cooler and the other games smoother), show them again on the way out
@@ -1617,7 +1621,7 @@ app.whenReady().then(() => {
   if (HUB.store.tokenLost) HUB.log.warn('settings: the saved Telegram token could not be decrypted (another PC or user?) - type it again in Settings');
   if (HUB.store.needsScrub || HUB.store.data.settings.telegram.token) HUB.store.save(); // an older plain token: encrypted, or off the disk
   if (!Store.secretCodec) HUB.log.warn('settings: this OS cannot encrypt the Telegram KEY - it is kept only while the program runs, never written to disk');
-  HUB.userDataDir = app.getPath('userData'); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
+  HUB.userDataDir = app.getPath('userData'); HUB.journalStart(); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
   if (HUB.store.data.calib && Object.keys(HUB.store.data.calib).some((k) => !k.includes(':'))) { HUB.store.data.calib = {}; HUB.store.save(); } // 0.37 compared without crits: start over
   if (HUB.store.loadError) HUB.log.warn(`settings: ${HUB.store.loadError}${HUB.store.loadedFrom ? ' -> loaded the backup ' + HUB.path.basename(HUB.store.loadedFrom) : ' -> started with defaults'}`);
   gameUrl = HUB.store.data.settings.gameUrl || DEFAULT_GAME_URL;

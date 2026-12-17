@@ -956,6 +956,44 @@ try { setChatMin(localStorage.getItem('chatMin') === '1'); } catch { /* storage 
 $('#lab-btn').addEventListener('click', () => openLab());
 $('#mkt-btn').addEventListener('click', () => openMarketWatch());
 $('#price-btn').addEventListener('click', () => openPriceCheck());
+
+// ---------- "สรุปเมื่อคืน" (read only): from the app's own minute-by-minute journal; time the app was closed = "ไม่มีข้อมูล", never 0 ----------
+const NO_DATA = 'ไม่มีข้อมูล';
+const hm = (min) => (min == null ? NO_DATA : min >= 60 ? `${Math.floor(min / 60)} ชม. ${min % 60} นาที` : `${min} นาที`);
+const clock = (t) => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const goldTxt = (n) => `${Math.round(n).toLocaleString('en-US')} G`;
+async function openOvernight(opts = {}) {
+  const r = await dash.invoke('overnight-summary', opts);
+  if (!r || !r.accounts) return;
+  const from = el('input', { type: 'time', value: r.night.from, 'aria-label': 'เริ่ม' });
+  const to = el('input', { type: 'time', value: r.night.to, 'aria-label': 'ถึง' });
+  const ago = r.nightsAgo || 0;
+  const go = (n) => openOvernight({ from: from.value, to: to.value, nightsAgo: n });
+  const back = { 'user': 'ผู้ใช้สั่งโหลดใหม่', self: 'กลับมาเอง', notYet: 'ยังไม่กลับ', unknown: NO_DATA };
+  const card = (a) => {
+    const rec = a.received;
+    const dropRows = a.drops == null ? [el('li', {}, NO_DATA)] : a.drops.length ? a.drops.map((d) => el('li', {},
+      `${clock(d.at)} · ${d.cause} · ${back[d.back] || d.back}${d.outMin != null ? ` (หลุด ${hm(d.outMin)})` : ''}`)) : [el('li', {}, 'ไม่หลุดเลย')];
+    return el('div', { class: 'night-card' },
+      el('h4', {}, a.name),
+      el('p', {}, 'ออนไลน์: ', el('b', {}, hm(a.onlineMin)), a.missingMin > 0 && a.onlineMin != null ? el('span', { class: 'hint' }, ` · ไม่มีข้อมูล ${hm(a.missingMin)} (แอปปิด)`) : null),
+      el('p', {}, `หลุด: ${a.drops == null ? NO_DATA : `${a.drops.length} ครั้ง`}`),
+      el('ul', { class: 'night-drops' }, ...dropRows),
+      el('p', {}, 'เงินที่ได้รับจริง: ', el('b', {}, rec ? goldTxt(rec.net) : NO_DATA), rec && a.missingMin > 0 ? el('span', { class: 'hint' }, ' (เฉพาะช่วงที่มีข้อมูล)') : null),
+      rec ? el('p', { class: 'hint' }, `มอน ${goldTxt(rec.kill)} · ขาย NPC ${goldTxt(rec.npc)} · ย่อย ${goldTxt(rec.salvage)} · ตลาด ${goldTxt(rec.market)}${rec.fee ? ` · ค่าลงตลาด −${goldTxt(rec.fee)}` : ''}`) : null,
+      el('p', {}, 'ของที่ยังไม่ขาย (ราคา NPC, ยังไม่ใช่เงิน): ', el('b', {}, a.unsold == null ? NO_DATA : goldTxt(a.unsold))));
+  };
+  openModal('🌙 สรุปเมื่อคืน', [
+    el('p', { class: 'hint' }, `${clock(r.from)} – ${clock(r.to)} (เวลาเครื่องนี้) · อ่านอย่างเดียว · ไม่นับยอด Gold ในกระเป๋าเป็นรายได้ · ช่วงที่แอปปิดแสดง "${NO_DATA}"`),
+    el('div', { class: 'row' }, 'ช่วงเวลา ', from, ' – ', to,
+      el('button', { class: 'tiny', onclick: () => go(ago) }, 'ดู'),
+      el('button', { class: 'tiny', onclick: () => go(ago + 1) }, '◀ คืนก่อน'),
+      ago > 0 ? el('button', { class: 'tiny', onclick: () => go(ago - 1) }, 'คืนถัดไป ▶') : null),
+    el('div', { class: 'night-grid' }, ...r.accounts.map(card)),
+  ]);
+  $('#modal').classList.add('wide');
+}
+$('#night-btn').addEventListener('click', () => openOvernight());
 $('#bots-btn').addEventListener('click', () => openBots());
 
 

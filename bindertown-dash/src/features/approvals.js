@@ -284,7 +284,11 @@ KINDS.game = {
     if (cmd === 'salvage') return { ok: true, text: await salvageItems(id, items, 'กดย่อยในโปรแกรม') };
     if (cmd === 'marketList') {
       const results = [];
-      for (const i of items) results.push({ itemId: i.key, ...(await HUB.gameCommand(id, 'marketList', { itemId: i.key, qty: i.qty, unitPrice: i.price })) }); // eslint-disable-line no-await-in-loop
+      for (const i of items) {
+        const r = await HUB.gameCommand(id, 'marketList', { itemId: i.key, qty: i.qty, unitPrice: i.price }); // eslint-disable-line no-await-in-loop
+        if (r && r.ok && HUB.earn) HUB.earn(g, 'fee', HUB.listingFee(i.price * i.qty));
+        results.push({ itemId: i.key, ...r });
+      }
       const n = results.filter((x) => x.ok).length;
       return { ok: n > 0, results, error: n ? '' : (results[0] && results[0].error) || 'ลงขายไม่สำเร็จ', text: `🏷 ${a.name}: ส่งลงขายแล้ว ${n}/${items.length} รายการ${skipped ? ` · ข้าม ${skipped} ที่เปลี่ยนไป` : ''}` };
     }
