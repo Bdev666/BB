@@ -1,0 +1,68 @@
+# Real Windows check of a built installer (GitHub windows runner): fresh install + start, then 2.0.8 -> new version over the top
+# with the old data kept. Mock data only (no game login, no real Telegram KEY). Exits non-zero with the reason on any failure.
+#   pwsh tools/win-install-test.ps1 -Setup dist\BinderDash-Setup-2.1.0.exe -Version 2.1.0 -OldVersion 2.0.8
+param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Version, [string]$OldVersion = '2.0.8', [string]$Repo = 'Bdev666/BB')
+$ErrorActionPreference = 'Stop'
+$exe = Join-Path $env:LOCALAPPDATA 'Programs\BinderDash\BinderDash.exe'   # oneClick=false, perMachine=false: per-user folder
+$data = Join-Path $env:APPDATA 'BinderDash'
+$log = Join-Path $data 'logs\binderdash.log'
+function Fail($m) { Write-Host "::error::$m"; if (Test-Path $log) { Get-Content $log -Tail 40 }; exit 1 }
+function Install($file) {
+  $p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { Fail "installer $file exit code $($p.ExitCode)" }
+  if (-not (Test-Path $exe)) { Fail "after installing $file there is no $exe" }
+}
+function Stop-App { Get-Process BinderDash -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+function Run-App($want, $secs = 25) {
+  Stop-App; $p = Start-Process -FilePath $exe -PassThru; Start-Sleep $secs
+  $alive = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+  if (-not $alive) { Fail "BinderDash $want closed by itself within $secs s (exit $($p.ExitCode))" }
+  if (-not (Test-Path $log)) { Fail "BinderDash $want started but wrote no log at $log" }
+  $start = Select-String -Path $log -Pattern "BinderDash $([regex]::Escape($want)) start" | Select-Object -Last 1
+  if (-not $start) { Fail "the log has no 'BinderDash $want start' line" }
+  $err = Select-String -Path $log -Pattern '\[error\]' | Where-Object { $_.LineNumber -gt $start.LineNumber }
+  Write-Host "running: BinderDash $want (pid $($p.Id)) · $($start.Line)"
+  if ($err) { Write-Host "log errors after start:"; $err | ForEach-Object { Write-Host "  $($_.Line)" } }
+  Stop-App
+}
+$ver = (Get-Item $Setup).VersionInfo
+Write-Host "installer: $Setup $([math]::Round((Get-Item $Setup).Length / 1MB, 1)) MB"
+
+# 1) fresh install on a machine without BinderDash
+Stop-App; if (Test-Path $data) { Remove-Item $data -Recurse -Force }
+Install $Setup
+$pv = (Get-Item $exe).VersionInfo.ProductVersion
+if ($pv -notlike "$Version*") { Fail "installed exe says $pv, not $Version" }
+Run-App $Version
+if (-not (Test-Path (Join-Path $data 'config.json'))) { Fail 'fresh install: no config.json after the first start' }
+Write-Host "PASS fresh install $Version"
+
+# 2) the old version, with data, then the new installer over it
+$un = Join-Path $env:LOCALAPPDATA 'Programs\BinderDash\Uninstall BinderDash.exe'
+if (Test-Path $un) { Start-Process -FilePath $un -ArgumentList '/S' -Wait; Start-Sleep 5 }
+if (Test-Path $data) { Remove-Item $data -Recurse -Force }
+$old = Join-Path $env:RUNNER_TEMP "BinderDash-Setup-$OldVersion.exe"
+Invoke-WebRequest "https://github.com/$Repo/releases/download/v$OldVersion/BinderDash-Setup-$OldVersion.exe" -OutFile $old
+Install $old
+if ((Get-Item $exe).VersionInfo.ProductVersion -notlike "$OldVersion*") { Fail "old install is not $OldVersion" }
+Run-App $OldVersion
+$cfgPath = Join-Path $data 'config.json'
+$cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
+$cfg.accounts = @(@{ id = 1; name = 'ทดสอบ A' }, @{ id = 2; name = 'ทดสอบ B' }); $cfg.nextId = 3
+$cfg.settings | Add-Member -NotePropertyName installTestMarker -NotePropertyValue 'kept-208' -Force
+$cfg.settings.telegram.chatId = '4242'
+[IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
+New-Item -ItemType Directory -Force (Join-Path $data 'journal') | Out-Null
+Set-Content (Join-Path $data 'journal\install-test.jsonl') '{"t":1,"a":{}}'
+Run-App $OldVersion 15   # the old app reads and re-saves it
+Install $Setup
+$pv = (Get-Item $exe).VersionInfo.ProductVersion
+if ($pv -notlike "$Version*") { Fail "after the update the exe says $pv, not $Version" }
+Run-App $Version
+$after = Get-Content $cfgPath -Raw | ConvertFrom-Json
+$names = ($after.accounts | ForEach-Object { $_.name }) -join ','
+if ($names -ne 'ทดสอบ A,ทดสอบ B') { Fail "accounts after the update: '$names'" }
+if ($after.settings.installTestMarker -ne 'kept-208') { Fail 'a setting from 2.0.8 was lost' }
+if ($after.settings.telegram.chatId -ne '4242') { Fail 'the Telegram chat id was lost' }
+if (-not (Test-Path (Join-Path $data 'journal\install-test.jsonl'))) { Fail 'the journal from 2.0.8 was lost' }
+Write-Host "PASS update ${OldVersion} -> ${Version}: accounts '$names', settings, Telegram chat id and journal kept"

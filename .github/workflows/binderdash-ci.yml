@@ -56,6 +56,10 @@ jobs:
         run: |
           git rev-parse HEAD > dist/BUILD_SHA
           node tools/release-check.js dist dist "$(node -p "require('./package.json').version")" ${{ matrix.side }} "$(git rev-parse HEAD)"
+      - name: Install on Windows for real (fresh + update from 2.0.8, data kept)
+        if: ${{ matrix.side == 'win' }}
+        shell: pwsh
+        run: ./tools/win-install-test.ps1 -Setup "dist/BinderDash-Setup-$(node -p "require('./package.json').version").exe" -Version (node -p "require('./package.json').version")
       - uses: actions/upload-artifact@v4
         with:
           name: BinderDash-${{ matrix.side }}-${{ github.sha }}
