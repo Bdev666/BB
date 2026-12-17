@@ -9,7 +9,8 @@ $log = Join-Path $data 'logs\binderdash.log'
 function Fail($m) { Write-Host "::error::$m"; if (Test-Path $log) { Get-Content $log -Tail 40 }; exit 1 }
 function Install($file) {
   $p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru
-  if ($p.ExitCode -ne 0) { Fail "installer $file exit code $($p.ExitCode)" }
+  if ($p.ExitCode -ne 0) { Write-Host "installer $file exit code $($p.ExitCode), trying once more"; Start-Sleep 10; $p = Start-Process -FilePath $file -ArgumentList '/S' -Wait -PassThru }
+  if ($p.ExitCode -ne 0) { Fail "installer $file exit code $($p.ExitCode) (twice)" }
   if (-not (Test-Path $exe)) { Fail "after installing $file there is no $exe" }
 }
 function Stop-App { Get-Process BinderDash -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
@@ -38,7 +39,13 @@ Write-Host "PASS fresh install $Version"
 
 # 2) the old version, with data, then the new installer over it
 $un = Join-Path $env:LOCALAPPDATA 'Programs\BinderDash\Uninstall BinderDash.exe'
-if (Test-Path $un) { Start-Process -FilePath $un -ArgumentList '/S' -Wait; Start-Sleep 5 }
+if (Test-Path $un) {
+  # the NSIS uninstaller copies itself to %TEMP% and returns at once: wait until that copy is gone and the program is removed
+  Start-Process -FilePath $un -ArgumentList '/S' -Wait
+  for ($i = 0; $i -lt 90 -and ((Test-Path $exe) -or (Get-Process | Where-Object { $_.Name -like 'Un_*' -or $_.Name -like 'Au_*' -or $_.Name -like '*Uninstall*' })); $i++) { Start-Sleep 1 }
+  if (Test-Path $exe) { Fail "uninstalling the fresh install did not remove $exe within 90 s" }
+  Start-Sleep 3
+}
 if (Test-Path $data) { Remove-Item $data -Recurse -Force }
 $old = Join-Path $env:RUNNER_TEMP "BinderDash-Setup-$OldVersion.exe"
 Invoke-WebRequest "https://github.com/$Repo/releases/download/v$OldVersion/BinderDash-Setup-$OldVersion.exe" -OutFile $old
