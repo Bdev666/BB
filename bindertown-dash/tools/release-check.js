@@ -2,7 +2,9 @@
 // Pure checks, no network; the workflow fetches the GitHub state and passes it in. Each subcommand exits 1 with the reasons when not ok.
 //   node tools/release-check.js dist <dir> <version> <win|mac> <sha>   the installer + updater files of one side are all there and agree
 //   node tools/release-check.js plan <version> <sha> <tagSha|-> <release.json|->   may this version be released from this commit?
-//   node tools/release-check.js assets <version> <sha> <tagSha|-> <release.json>   the draft holds every file of both sides, from this commit
+//   node tools/release-check.js assets <version> <sha> <tagSha|-> <release.json> [win|mac|win,mac]   the draft holds every file of the sides
+//                                       being released (default both), from this commit
+//   node tools/release-check.js sides <win|win,mac>   the build matrix for those sides (JSON), refusing anything else
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -60,19 +62,27 @@ function releasePlan({ version, sha, tagSha, release }) {
   return { ok: !errors.length, errors, reuseDraft: !!(release && release.draft && !errors.length) };
 }
 
-// the draft right before it is opened to players: every file of both sides on it, nothing extra, from this commit
-function checkAssets({ version, sha, tagSha, release }) {
+// which sides a release ships: Windows alone, or Windows + macOS (a Mac-only release is not offered)
+const SIDE_SETS = { win: ['win'], 'win,mac': ['win', 'mac'] };
+const MATRIX = { win: { os: 'windows-latest', side: 'win', args: '--win nsis --x64' }, mac: { os: 'macos-latest', side: 'mac', args: '--mac --universal' } };
+function parseSides(x) { const k = String(x || '').replace(/\s|\+/g, ',').replace(/,+/g, ','); return SIDE_SETS[k] || null; }
+
+// the draft right before it is opened to players: every file of the sides being released on it, from this commit.
+// A side that is not released must have no files on the draft (no half-uploaded Mac files on a Windows-only release).
+function checkAssets({ version, sha, tagSha, release, sides = ['win', 'mac'] }) {
   const errors = [];
+  if (!sides || !sides.length || sides.some((x) => !REQUIRED[x])) return { ok: false, errors: [`bad sides ${JSON.stringify(sides)}`] };
   if (!release) return { ok: false, errors: ['no draft release'] };
   if (!release.draft) errors.push('the release is not a draft any more');
   if (release.target_commitish !== sha) errors.push(`the draft targets ${release.target_commitish}, not ${sha}`);
   if (tagSha && tagSha !== sha) errors.push(`tag v${version} points at ${tagSha}, not ${sha}`);
   const names = new Set((release.assets || []).filter((a) => a.state === undefined || a.state === 'uploaded').map((a) => a.name));
-  for (const f of [...REQUIRED.win(version), ...REQUIRED.mac(version)]) if (!names.has(f)) errors.push(`the draft lacks ${f}`);
+  for (const side of sides) for (const f of REQUIRED[side](version)) if (!names.has(f)) errors.push(`the draft lacks ${f}`);
+  for (const side of Object.keys(REQUIRED).filter((x) => !sides.includes(x))) for (const f of REQUIRED[side](version)) if (names.has(f)) errors.push(`the draft has ${f}, but ${side} is not in this release`);
   return { ok: !errors.length, errors };
 }
 
-module.exports = { checkDist, releasePlan, checkAssets, readUpdaterYml, REQUIRED };
+module.exports = { checkDist, releasePlan, checkAssets, readUpdaterYml, parseSides, REQUIRED, MATRIX };
 
 if (require.main === module) {
   const [cmd, ...a] = process.argv.slice(2);
@@ -81,8 +91,9 @@ if (require.main === module) {
   let r;
   if (cmd === 'dist') r = checkDist(a[0], a[1], a[2], a[3]);
   else if (cmd === 'plan') r = releasePlan({ version: a[0], sha: a[1], tagSha: tag(a[2]), release: json(a[3]) });
-  else if (cmd === 'assets') r = checkAssets({ version: a[0], sha: a[1], tagSha: tag(a[2]), release: json(a[3]) });
+  else if (cmd === 'assets') { const sides = a[4] ? parseSides(a[4]) : ['win', 'mac']; r = sides ? checkAssets({ version: a[0], sha: a[1], tagSha: tag(a[2]), release: json(a[3]), sides }) : { ok: false, errors: [`bad sides "${a[4]}" (win or win,mac)`] }; }
+  else if (cmd === 'sides') { const sides = parseSides(a[0]); r = sides ? { ok: true, out: JSON.stringify({ include: sides.map((x) => MATRIX[x]) }) } : { ok: false, errors: [`bad sides "${a[0]}" (win or win,mac)`] }; }
   else { console.error('usage: release-check.js dist|plan|assets ...'); process.exit(2); }
   if (!r.ok) { console.error(`✖ release check (${cmd}) failed:\n  ${r.errors.join('\n  ')}`); process.exit(1); }
-  if (r.files) console.log(r.files.join('\n')); else console.log(`✔ release check (${cmd}) ok${r.reuseDraft ? ' (re-using the draft for this commit)' : ''}`);
+  if (r.out) console.log(r.out); else if (r.files) console.log(r.files.join('\n')); else console.log(`✔ release check (${cmd}) ok${r.reuseDraft ? ' (re-using the draft for this commit)' : ''}`);
 }

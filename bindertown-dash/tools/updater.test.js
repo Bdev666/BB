@@ -24,6 +24,7 @@ const wait = (ms) => new Promise((r) => realTimeout(r, ms));
 (async () => {
   assert.strictEqual(u.newer('1.7.10', '1.7.9'), true); assert.strictEqual(u.newer('1.7.5', '1.7.5'), false); assert.strictEqual(u.newer('1.8.0', '1.7.99'), true);
   u.init({});
+  assert.strictEqual(fake.autoDownload, false, 'checks by itself, never downloads by itself'); assert.strictEqual(fake.autoInstallOnAppQuit, false, 'closing the app installs nothing');
   u.check(false); await wait(40); // 1.7.5 found: only shown, nothing downloads by itself (17 Dec: no automatic updates)
   assert.strictEqual(u.state().status, 'available'); assert.strictEqual(u.state().version, '1.7.5'); assert.deepStrictEqual(downloads, [], 'nothing fetched without the click'); assert.strictEqual(installed, null);
   latest = '1.7.7'; // two releases later the player clicks: straight to the newest (versions in between skipped)

@@ -6,7 +6,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const yaml = require('js-yaml');
-const { checkDist, releasePlan, checkAssets } = require('./release-check');
+const { checkDist, releasePlan, checkAssets, parseSides } = require('./release-check');
+const { execFileSync } = require('child_process');
 
 const V = '2.0.9'; const SHA = 'a'.repeat(40); const OTHER = 'b'.repeat(40);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-release-'));
@@ -95,7 +96,9 @@ t('release: by hand only, one SHA, publish waits for prepare + both builds, open
   assert.ok(rel.on.workflow_dispatch.inputs.sha.required); assert.strictEqual(rel.on.workflow_dispatch.inputs.mode.default, 'verify');
   assert.deepStrictEqual(rel.permissions, { contents: 'read' });
   const { prepare, build, publish } = rel.jobs;
-  assert.deepStrictEqual(build.strategy.matrix.include.map((m) => m.side).sort(), ['mac', 'win']);
+  assert.strictEqual(rel.on.workflow_dispatch.inputs.platforms.default, 'win');
+  assert.deepStrictEqual(rel.on.workflow_dispatch.inputs.platforms.options, ['win', 'win,mac']);
+  assert.strictEqual(build.strategy.matrix, '${{ fromJSON(needs.prepare.outputs.matrix) }}', 'the build matrix comes from the chosen platforms');
   assert.strictEqual(build.needs, 'prepare'); assert.strictEqual(build.steps[0].with.ref, '${{ needs.prepare.outputs.sha }}');
   assert.ok(/rev-parse HEAD/.test(runs(build)) && /npm run check/.test(runs(build)) && /--publish never/.test(runs(build)));
   assert.deepStrictEqual(publish.needs, ['prepare', 'build']);
@@ -103,11 +106,32 @@ t('release: by hand only, one SHA, publish waits for prepare + both builds, open
   assert.deepStrictEqual(publish.permissions, { contents: 'write' }); assert.ok(!prepare.permissions && !build.permissions, 'only publish may write');
   const order = publish.steps.map((s) => s.name || s.uses);
   const at = (re) => order.findIndex((x) => re.test(x));
-  assert.ok(at(/Both sides complete/) < at(/Still allowed/) && at(/Still allowed/) < at(/Draft release/) && at(/Draft release/) < at(/holds every file/) && at(/holds every file/) < at(/Open the release/));
+  assert.ok(at(/Every chosen side complete/) < at(/Still allowed/) && at(/Still allowed/) < at(/Draft release/) && at(/Draft release/) < at(/holds every file/) && at(/holds every file/) < at(/Open the release/));
   const open = publish.steps.find((s) => /Open the release/.test(s.name || ''));
   assert.strictEqual(open.if, "${{ inputs.mode == 'publish' }}");
   assert.ok(/--draft --target "\$SHA"/.test(runs(publish)), 'the draft is made on the built commit');
+  const mac = publish.steps.find((x) => x.with && x.with.name === 'release-mac');
+  assert.strictEqual(mac.if, "${{ needs.prepare.outputs.sides == 'win,mac' }}", 'a Windows-only release never waits for a Mac artifact');
+  assert.ok(/release\.json "\$SIDES"/.test(runs(publish)), 'the draft check knows which sides are released');
+  for (const j of [prepare, publish]) assert.ok(j.steps.some((x) => x.with && x.with.path === 'gate' && x.with.ref === '${{ github.sha }}'), 'the gate comes from the workflow commit');
   for (const [name, job] of Object.entries(rel.jobs)) assert.ok(!/git tag|git push|gh release delete|--force/.test(runs(job)), `${name} moves tags or deletes releases`);
+});
+
+t('Windows-only: the draft needs the 3 Windows files and no Mac file; both: all 6', () => {
+  const WIN = ALL.slice(0, 3); const ok = { draft: true, target_commitish: SHA, assets: assetsOf(WIN) };
+  assert.ok(checkAssets({ version: V, sha: SHA, tagSha: '', release: ok, sides: ['win'] }).ok);
+  for (const f of WIN) assert.ok(!checkAssets({ version: V, sha: SHA, tagSha: '', release: { ...ok, assets: assetsOf(WIN.filter((x) => x !== f)) }, sides: ['win'] }).ok, `without ${f}`);
+  assert.ok(!checkAssets({ version: V, sha: SHA, tagSha: '', release: { ...ok, assets: assetsOf([...WIN, ALL[5]]) }, sides: ['win'] }).ok, 'a stray Mac file');
+  assert.ok(!checkAssets({ version: V, sha: SHA, tagSha: '', release: ok }).ok, 'default is still both sides');
+  assert.ok(!checkAssets({ version: V, sha: SHA, tagSha: '', release: ok, sides: ['linux'] }).ok);
+});
+t('platforms: only win or win,mac; the CLI gives the build matrix', () => {
+  assert.deepStrictEqual(parseSides('win'), ['win']); assert.deepStrictEqual(parseSides('win,mac'), ['win', 'mac']); assert.deepStrictEqual(parseSides('win+mac'), ['win', 'mac']);
+  for (const x of ['', 'mac', 'linux', 'win,linux']) assert.strictEqual(parseSides(x), null, x);
+  const m = JSON.parse(execFileSync('node', [path.join(__dirname, 'release-check.js'), 'sides', 'win']).toString());
+  assert.deepStrictEqual(m.include.map((x) => [x.side, x.os, x.args]), [['win', 'windows-latest', '--win nsis --x64']]);
+  assert.strictEqual(JSON.parse(execFileSync('node', [path.join(__dirname, 'release-check.js'), 'sides', 'win,mac']).toString()).include.length, 2);
+  assert.throws(() => execFileSync('node', [path.join(__dirname, 'release-check.js'), 'sides', 'mac'], { stdio: 'pipe' }));
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });
