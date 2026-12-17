@@ -35,8 +35,10 @@ function clean(v) {
   return String(v);
 }
 
+// a Telegram bot token anywhere in a line (an error message, a URL /bot<token>/...) never reaches the log or a report
+const redactSecrets = (text) => String(text).replace(/(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}/g, '***');
 function write(level, args) {
-  const line = `${stamp()} [${level}] ${args.map(clean).join(' ')}\n`;
+  const line = redactSecrets(`${stamp()} [${level}] ${args.map(clean).join(' ')}\n`);
   if (level !== 'debug') (level === 'error' ? console.error : console.log)(line.trimEnd());
   if (!file) return;
   try { rotate(); fs.appendFileSync(file, line); } catch { /* disk full / read-only: keep going */ }
@@ -58,6 +60,7 @@ function tail(lines = 300) {
 }
 
 module.exports = {
+  redactSecrets,
   init,
   dir: () => dir,
   info: (...a) => write('info', a),

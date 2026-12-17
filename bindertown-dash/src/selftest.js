@@ -377,7 +377,7 @@ function create(deps) {
     for (const a of st.accounts || []) if (a.name) names.push([a.name, `acc ${a.id}`]);
     for (const [id, g] of games) { const n = g.data && g.data.stats && g.data.stats.name; if (n) names.push([n, `acc ${id}`]); }
     names.sort((a, b) => b[0].length - a[0].length);
-    const clean = (t) => { let x = String(t); for (const [n, r] of names) if (n.length >= 2) x = x.split(n).join(r); return x.replace(/(token|chatId|password|secret)("?\s*[:=]\s*"?)[^",\s}]+/gi, '$1$2***'); };
+    const clean = (t) => { let x = String(t); for (const [n, r] of names) if (n.length >= 2) x = x.split(n).join(r); return x.replace(/(token|chatId|password|secret)("?\s*[:=]\s*"?)[^",\s}]+/gi, '$1$2***').replace(/(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}/g, '***'); };
     const part = (title, body) => `\n===== ${title} =====\n${body}\n`;
     // The file has to stay under the chat's upload limit (30 MB): each part gets a size budget and keeps the NEWEST lines that fit
     const MB = 1024 * 1024; const trimmed = [];

@@ -65,8 +65,15 @@ const DEFAULTS = {
 };
 
 // The Telegram bot token is a password: with a codec (the OS's own store: Windows DPAPI, macOS Keychain; set by main.js before the Store is
-// made) it is written to config.json encrypted (settings.telegram.tokenEnc) and the plain field stays empty. Without one it stays as
-// before. A token saved on another PC / user cannot be read back: it is dropped (tokenLost) and has to be typed again.
+// made) it is written to config.json encrypted (settings.telegram.tokenEnc) and the plain field stays empty. WITHOUT one (or when the
+// OS refuses to encrypt) it is never written at all: it works until the program closes and the player is told (tokenNotSaved).
+// A token saved on another PC / user cannot be read back: it is dropped (tokenLost) and has to be typed again.
+// Older versions wrote it in plain text: on load it is kept in memory and every file next to config.json that may still hold it
+// (config.json, .bak, .tmp, .broken-*) is rewritten without it on the next save (needsScrub).
+// only the token inside "telegram": { ... } (nothing else in the file is touched)
+const PLAIN_TOKEN_RE = /("telegram"\s*:\s*\{[^{}]*?"token"\s*:\s*)"[^"]+"/g;
+const scrubText = (text) => String(text).replace(PLAIN_TOKEN_RE, '$1""');
+const hasPlainToken = (text) => new RegExp(PLAIN_TOKEN_RE.source).test(String(text));
 class Store {
   static secretCodec = null; // { enc(text) -> base64 | null, dec(base64) -> text | null }
   constructor(dir) {
@@ -76,6 +83,7 @@ class Store {
     let saved = null;
     for (const f of [this.file, this.file + '.bak']) {
       let text = null; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      if (hasPlainToken(text)) this.needsScrub = true; // a plain token from an older version (or its backup)
       try { saved = JSON.parse(text); this.loadedFrom = f; break; } catch {
         try { fs.copyFileSync(f, f + '.broken-' + Date.now()); } catch { /* keep going */ }
         this.loadError = (this.loadError ? this.loadError + '; ' : '') + path.basename(f) + ' อ่านไม่ได้';
@@ -135,7 +143,8 @@ class Store {
     } catch { /* keep defaults */ }
     { const tg = this.data.settings.telegram; const C = Store.secretCodec;
       if (tg.tokenEnc) { let t = null; try { t = C ? C.dec(tg.tokenEnc) : null; } catch { t = null; } if (t) tg.token = t; else if (!tg.token) this.tokenLost = true; }
-      delete tg.tokenEnc; } // in memory the token is plain text, as every other module reads it
+      delete tg.tokenEnc; // in memory the token is plain text, as every other module reads it
+      if (!this.needsScrub) { try { const d = path.dirname(this.file); this.needsScrub = fs.readdirSync(d).some((f) => /^config\.json\.(bak|tmp|broken-\d+)$/.test(f) && hasPlainToken(fs.readFileSync(path.join(d, f), 'utf8'))); } catch { /* no folder yet */ } } }
     delete this.data.settings.aiKey; delete this.data.settings.aiKeyEnc; delete this.data.settings.aiChat; // 2.0.6's AI key: gone with the AI
     if (!Array.isArray(this.data.accounts)) this.data.accounts = structuredClone(DEFAULTS.accounts);
     // what the app learns while it runs (boss fights, Build Lab calibration, farm ledger, market history, event lengths) lives
@@ -152,20 +161,36 @@ class Store {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const cfg = { ...this.data }; const st = {};
       { const C = Store.secretCodec; const tg = (cfg.settings || {}).telegram;
-        if (C && tg && tg.token) { let e = null; try { e = C.enc(tg.token); } catch { e = null; } if (e) cfg.settings = { ...cfg.settings, telegram: { ...tg, token: '', tokenEnc: e } }; } }
+        if (tg && tg.token) {
+          let e = null; try { e = C ? C.enc(tg.token) : null; } catch { e = null; }
+          // encrypted, or not written at all: never the plain token
+          cfg.settings = { ...cfg.settings, telegram: e ? { ...tg, token: '', tokenEnc: e } : { ...tg, token: '' } };
+          this.tokenNotSaved = !e;
+        } else this.tokenNotSaved = false; }
       for (const k of STATS_KEYS) if (cfg[k] !== undefined) { st[k] = cfg[k]; delete cfg[k]; }
       const write = (file, text) => {
         const tmp = file + '.tmp';
         fs.writeFileSync(tmp, text);
-        try { fs.copyFileSync(file, file + '.bak'); } catch { /* first save */ }
+        // the backup is the last good file, minus any plain token an older version left in it
+        try { const prev = fs.readFileSync(file, 'utf8'); if (hasPlainToken(prev)) fs.writeFileSync(file + '.bak', scrubText(prev)); else fs.copyFileSync(file, file + '.bak'); } catch { /* first save */ }
         fs.renameSync(tmp, file);
       };
       const cfgText = JSON.stringify(cfg, null, 2);
-      if (cfgText !== this.lastCfg) { write(this.file, cfgText); this.lastCfg = cfgText; }
+      if (hasPlainToken(cfgText)) throw new Error('refusing to write a plain Telegram token'); // the last guard
+      if (cfgText !== this.lastCfg || this.needsScrub) { write(this.file, cfgText); this.lastCfg = cfgText; }
+      if (this.needsScrub) {
+        const d = path.dirname(this.file);
+        for (const f of fs.readdirSync(d)) {
+          if (!/^config\.json(\.bak|\.tmp|\.broken-\d+)?$/.test(f)) continue;
+          const p = path.join(d, f); const text = fs.readFileSync(p, 'utf8');
+          if (hasPlainToken(text)) fs.writeFileSync(p, scrubText(text));
+        }
+        this.needsScrub = false;
+      }
       const stText = JSON.stringify(st); // compact: it is the big one
       if (this.statsFile && stText !== this.lastStats) { write(this.statsFile, stText); this.lastStats = stText; }
     } catch (err) { console.error('settings save failed:', err.message); } // disk full / no rights: keep running
   }
 }
 
-module.exports = { Store, STATS_KEYS };
+module.exports = { Store, STATS_KEYS, scrubText, hasPlainToken };

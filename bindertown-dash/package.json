@@ -9,7 +9,7 @@
     "start": "electron .",
     "lab-smoke": "electron . --lab-smoke",
     "update-data": "node tools/update-game-data.js --write",
-    "check": "node tools/check-syntax.js && node tools/check-page-scripts.js && node tools/session-data.test.js && node tools/features.test.js && node tools/updater.test.js && node tools/telegram.test.js && node src/game-adapter.test.js && node tools/phrases.test.js && node tools/approvals.test.js && node tools/release-check.test.js",
+    "check": "node tools/check-syntax.js && node tools/check-page-scripts.js && node tools/session-data.test.js && node tools/features.test.js && node tools/updater.test.js && node tools/telegram.test.js && node src/game-adapter.test.js && node tools/phrases.test.js && node tools/approvals.test.js && node tools/release-check.test.js && node tools/store-secret.test.js",
     "dist": "electron-builder --win nsis",
     "dist:mac": "electron-builder --mac --universal"
   },

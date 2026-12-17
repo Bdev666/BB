@@ -99,7 +99,7 @@ require('./features/premium');
 function publicState() {
   const now = Date.now();
   return {
-    settings: { ...HUB.store.data.settings, telegram: { connected: !!(HUB.store.data.settings.telegram.token && HUB.store.data.settings.telegram.chatId) } },
+    settings: { ...HUB.store.data.settings, telegram: { connected: !!(HUB.store.data.settings.telegram.token && HUB.store.data.settings.telegram.chatId), notSaved: !Store.secretCodec || !!HUB.store.tokenNotSaved, lost: !!HUB.store.tokenLost } },
     maxAccounts: MAX_ACCOUNTS,
     appHealth: HUB.appHealth ? HUB.appHealth() : null,
     update: { ...updater.state(), current: app.getVersion() },
@@ -942,7 +942,7 @@ function makeReport() {
     HUB.log.tail(400),
   ];
   const file = HUB.path.join(HUB.log.dir(), `report-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`);
-  HUB.fs.writeFileSync(file, lines.join('\n'));
+  HUB.fs.writeFileSync(file, HUB.log.redactSecrets(lines.join('\n')));
   HUB.log.info('problem report written');
   shell.showItemInFolder(file);
   return file;
@@ -1324,7 +1324,7 @@ function registerIpc() {
       HUB.syncRemote();
       await HUB.telegram.send(token, chatId, 'BinderDash เชื่อมต่อแล้ว 👋');
       HUB.pushState();
-      return { ok: true };
+      return { ok: true, notSaved: !!HUB.store.tokenNotSaved };
     } catch (err) {
       HUB.syncRemote();
       return { ok: false, error: /Unauthorized|404/.test(String(err.message)) ? 'KEY ใช้ไม่ได้ (ผิด หรือถูกเปลี่ยนใน @BotFather แล้ว)' : String(err.message || err) };
@@ -1615,7 +1615,8 @@ app.whenReady().then(() => {
   try { const { safeStorage } = require('electron'); if (safeStorage && safeStorage.isEncryptionAvailable()) Store.secretCodec = { enc: (t) => safeStorage.encryptString(t).toString('base64'), dec: (b) => safeStorage.decryptString(Buffer.from(b, 'base64')) }; } catch { /* plain, as before */ }
   HUB.store = new Store(app.getPath('userData'));
   if (HUB.store.tokenLost) HUB.log.warn('settings: the saved Telegram token could not be decrypted (another PC or user?) - type it again in Settings');
-  else if (Store.secretCodec && HUB.store.data.settings.telegram.token) HUB.store.save(); // an older plain token is written encrypted now
+  if (HUB.store.needsScrub || HUB.store.data.settings.telegram.token) HUB.store.save(); // an older plain token: encrypted, or off the disk
+  if (!Store.secretCodec) HUB.log.warn('settings: this OS cannot encrypt the Telegram KEY - it is kept only while the program runs, never written to disk');
   HUB.userDataDir = app.getPath('userData'); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
   if (HUB.store.data.calib && Object.keys(HUB.store.data.calib).some((k) => !k.includes(':'))) { HUB.store.data.calib = {}; HUB.store.save(); } // 0.37 compared without crits: start over
   if (HUB.store.loadError) HUB.log.warn(`settings: ${HUB.store.loadError}${HUB.store.loadedFrom ? ' -> loaded the backup ' + HUB.path.basename(HUB.store.loadedFrom) : ' -> started with defaults'}`);

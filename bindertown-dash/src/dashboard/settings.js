@@ -37,6 +37,8 @@ function render(state) {
     if (info) $('#gameUrl').value = s.gameUrl || info.defaultGameUrl;
   }
   $('#tg-on').hidden = !s.telegram.connected;
+  $('#tg-warn').hidden = !(s.telegram.notSaved || s.telegram.lost);
+  $('#tg-warn').textContent = s.telegram.lost ? '⚠ อ่าน KEY ที่บันทึกไว้ไม่ได้ (ย้ายเครื่องหรือผู้ใช้ Windows?) ใส่ KEY แล้วเชื่อมต่อใหม่' : '⚠ เครื่องนี้เข้ารหัส KEY ไม่ได้ (ระบบปฏิบัติการไม่มีที่เก็บรหัส) · KEY จะไม่ถูกบันทึกลงไฟล์ ใช้ได้จนปิดโปรแกรม เปิดใหม่ต้องเชื่อมต่ออีกครั้ง';
   if (state.update) $('#upd-status').textContent = updateText(state.update);
   $('#tg-off').hidden = s.telegram.connected;
 }
@@ -88,7 +90,7 @@ $('#tg-connect').addEventListener('click', async () => {
   $('#tg-msg').textContent = `KEY ถูกต้อง: บอท @${b.username} · เปิด Telegram ค้นหา @${b.username} แล้วพิมพ์อะไรก็ได้ (เช่น hi) ส่งไปตอนนี้ · รอได้ 2 นาที...`;
   const r = await dash.invoke('telegram-connect', $('#tg-token').value);
   btn.disabled = false;
-  $('#tg-msg').textContent = r.ok ? 'เชื่อมต่อแล้ว บอทส่งข้อความทักทายไปแล้ว' : r.error;
+  $('#tg-msg').textContent = r.ok ? `เชื่อมต่อแล้ว บอทส่งข้อความทักทายไปแล้ว${r.notSaved ? ' · ⚠ เครื่องนี้เข้ารหัส KEY ไม่ได้: KEY ใช้ได้จนปิดโปรแกรม ไม่ถูกบันทึกลงเครื่อง เปิดใหม่ต้องเชื่อมต่ออีกครั้ง' : ''}` : r.error;
   if (r.ok) $('#tg-token').value = '';
 });
 $('#tg-disconnect').addEventListener('click', () => { dash.invoke('telegram-disconnect'); $('#tg-msg').textContent = ''; });
