@@ -34,7 +34,6 @@ Install $Setup
 $pv = (Get-Item $exe).VersionInfo.ProductVersion
 if ($pv -notlike "$Version*") { Fail "installed exe says $pv, not $Version" }
 Run-App $Version
-if (-not (Test-Path (Join-Path $data 'config.json'))) { Fail 'fresh install: no config.json after the first start' }
 Write-Host "PASS fresh install $Version"
 
 # 2) the old version, with data, then the new installer over it
@@ -47,10 +46,13 @@ Install $old
 if ((Get-Item $exe).VersionInfo.ProductVersion -notlike "$OldVersion*") { Fail "old install is not $OldVersion" }
 Run-App $OldVersion
 $cfgPath = Join-Path $data 'config.json'
-$cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
-$cfg.accounts = @(@{ id = 1; name = 'ทดสอบ A' }, @{ id = 2; name = 'ทดสอบ B' }); $cfg.nextId = 3
+# the app writes config.json on its first save (adding an account, changing a setting): what a 2.0.8 user has after setting it up
+$cfg = if (Test-Path $cfgPath) { Get-Content $cfgPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+$cfg | Add-Member -NotePropertyName accounts -NotePropertyValue @(@{ id = 1; name = 'ทดสอบ A' }, @{ id = 2; name = 'ทดสอบ B' }) -Force
+$cfg | Add-Member -NotePropertyName nextId -NotePropertyValue 3 -Force
+if (-not $cfg.settings) { $cfg | Add-Member -NotePropertyName settings -NotePropertyValue ([pscustomobject]@{}) -Force }
 $cfg.settings | Add-Member -NotePropertyName installTestMarker -NotePropertyValue 'kept-208' -Force
-$cfg.settings.telegram.chatId = '4242'
+$cfg.settings | Add-Member -NotePropertyName telegram -NotePropertyValue ([pscustomobject]@{ token = ''; chatId = '4242' }) -Force
 [IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
 New-Item -ItemType Directory -Force (Join-Path $data 'journal') | Out-Null
 Set-Content (Join-Path $data 'journal\install-test.jsonl') '{"t":1,"a":{}}'
