@@ -111,7 +111,7 @@ function scrEmpty(a) {
 
 function scrTile(id) {
   const img = el('canvas', { class: 'scr-img', 'aria-hidden': 'true' }); // frames are decoded off the page thread (createImageBitmap) and drawn here
-  const view = el('div', { class: 'scr-view', role: 'img', 'aria-label': 'ภาพจากเกม' }, img, el('div', { class: 'scr-wait' }, 'กำลังโหลดภาพ…'),
+  const view = el('div', { class: 'scr-view', tabindex: '-1', role: 'img', 'aria-label': 'ภาพจากเกม' }, img, el('div', { class: 'scr-wait' }, 'กำลังโหลดภาพ…'),
     el('div', { class: 'scr-stale', hidden: '' }), el('div', { class: 'scr-armed', hidden: '' }, 'จอนี้รับเมาส์และคีย์บอร์ด · Esc หยุด'));
   const tile = el('div', { class: 'scr-tile', 'data-id': String(id) },
     el('div', { class: 'scr-bar' }, el('span', { class: 'scr-dot' }), el('b', { class: 'scr-name' }), el('small', { class: 'scr-sub' })),
@@ -128,7 +128,7 @@ function scrTile(id) {
   const send = (ev) => { if (armed()) dash.invoke('screen-input', id, ev); };
   let lastMove = 0;
   // not armed: a click only picks this screen (nothing reaches the game)
-  view.addEventListener('mousedown', (e) => { if (!armed()) { if (id !== selected) scrPick(id); return; } e.preventDefault(); const p = at(e); if (p) send({ type: 'mouseDown', ...p, button: e.button }); });
+  view.addEventListener('mousedown', (e) => { if (!armed()) { if (id !== selected) scrPick(id); return; } e.preventDefault(); view.focus(); const p = at(e); if (p) send({ type: 'mouseDown', ...p, button: e.button }); });
   view.addEventListener('mouseup', (e) => { if (!armed()) return; const p = at(e); if (p) send({ type: 'mouseUp', ...p, button: e.button }); });
   view.addEventListener('mousemove', (e) => { if (!armed()) return; const now = Date.now(); if (now - lastMove < (e.buttons ? 30 : 80)) return; lastMove = now; const p = at(e); if (p) send({ type: 'mouseMove', ...p }); });
   view.addEventListener('wheel', (e) => { if (!armed()) return; e.preventDefault(); const p = at(e); if (p) send({ type: 'mouseWheel', ...p, dx: e.deltaX, dy: e.deltaY }); }, { passive: false });
@@ -138,15 +138,27 @@ function scrTile(id) {
 
 // keys go to the armed screen only; Esc never goes to the game: it disarms
 const SCR_KEYS = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Control: 'Control', Meta: 'Meta' };
+// what a key does while a screen is armed: 'review' (a dialog is open: the dialog gets it), 'disarm' (Esc), 'ui' (Tab, typing in a field,
+// or focus is not inside the armed screen: the app keeps it) or 'game'. Pure, so tools/screens-input.test.js can check it.
+function scrKeyRoute(k) {
+  if (!k.armed) return 'none';
+  if (k.reviewOpen || k.modalOpen) return 'review';
+  if (k.key === 'Escape') return 'disarm';
+  if (k.key === 'Tab' || k.field || !k.inArmed) return 'ui';
+  return 'game';
+}
 function scrKey(e) {
-  if (!scrOn || scrControl == null || !scrIds.includes(scrControl)) return;
-  if (e.key === 'Escape') { if (e.type === 'keydown') { scrControl = null; renderScreens(); e.preventDefault(); e.stopImmediatePropagation(); } return; }
-  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  if (!$('#modal').hidden || $('#review').open) return;
+  const armed = scrOn && scrControl != null && scrIds.includes(scrControl);
+  const tile = armed && document.querySelector(`.scr-tile[data-id="${scrControl}"]`);
+  const route = scrKeyRoute({ armed, key: e.key, reviewOpen: !!$('#review').open, modalOpen: !$('#modal').hidden,
+    field: !!(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)), inArmed: !!(tile && tile.contains(document.activeElement)) });
+  if (route === 'disarm') { if (e.type === 'keydown') { scrControl = null; renderScreens(); } e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (route !== 'game') return;
   const key = SCR_KEYS[e.key] || e.key; if (!key || key === 'Unidentified' || key === 'Dead') return;
   e.preventDefault(); e.stopImmediatePropagation();
   dash.invoke('screen-input', scrControl, { type: e.type === 'keydown' ? 'keyDown' : 'keyUp', key, shift: e.shiftKey, control: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
 }
+if (typeof module !== 'undefined') module.exports = { scrKeyRoute };
 
 function initScreens() {
   dash.onFrame((f) => {
@@ -163,7 +175,10 @@ function initScreens() {
   });
   $('#v-single').addEventListener('click', () => setScrMode('single'));
   $('#v-grid').addEventListener('click', () => setScrMode('grid'));
-  $('#v-control').addEventListener('click', () => { scrControl = scrControl === selected ? null : selected; renderScreens(); });
+  $('#v-control').addEventListener('click', () => {
+    scrControl = scrControl === selected ? null : selected; renderScreens();
+    const v = scrControl != null && document.querySelector(`.scr-tile[data-id="${scrControl}"] .scr-view`); if (v) v.focus(); // keys reach the game only while focus is in this screen
+  });
   $('#v-window').addEventListener('click', () => { if (selected != null) dash.invoke('show', selected); });
   // the strip: a click picks (nothing goes to the game); arrows move along it
   $('#film').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) scrPick(Number(b.dataset.id)); });

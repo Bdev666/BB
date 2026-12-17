@@ -252,4 +252,16 @@ test('GAP is a few minutes, so one missed beat (a busy PC) is not "app closed"',
   assert.strictEqual(r.missingMin, 0); assert.strictEqual(r.onlineMin, 60);
 });
 
+
+test('timeline segments: cover only seen time, merge neighbours, mark the drop, leave the closed hours out (drawn as unknown)', () => {
+  const ok = (acc) => { let last = W.from; for (const [a, b] of acc.segments) { assert.ok(a >= last && b > a, 'ordered, no overlap'); last = b; } };
+  ok(A); ok(B); ok(C);
+  assert.deepStrictEqual(A.segments.map((x) => x[2]), ['on']); // one merged block, not 600
+  assert.ok(B.segments.some(([a, b, k]) => k === 'drop' && a >= T(17, 1, 10) - 60000 && b <= T(17, 1, 26)));
+  const seen = (acc) => acc.segments.reduce((n, [a, b]) => n + (b - a), 0) / 60000;
+  assert.strictEqual(Math.round(seen(C)), C.coveredMin); // the gap is not painted at all
+  assert.ok(!C.segments.some(([a, b]) => a < T(17, 5, 0) && b > T(17, 0, 0)));
+  assert.deepStrictEqual(summarize([], W).accounts[0].segments, []);
+});
+
 console.log(`overnight summary: ${pass} tests passed`);

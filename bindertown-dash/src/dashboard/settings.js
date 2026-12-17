@@ -38,7 +38,7 @@ function render(state) {
   }
   $('#tg-on').hidden = !s.telegram.connected;
   $('#tg-warn').hidden = !(s.telegram.notSaved || s.telegram.lost);
-  $('#tg-warn').textContent = s.telegram.lost ? '⚠ อ่าน KEY ที่บันทึกไว้ไม่ได้ (ย้ายเครื่องหรือผู้ใช้ Windows?) ใส่ KEY แล้วเชื่อมต่อใหม่' : '⚠ เครื่องนี้เข้ารหัส KEY ไม่ได้ (ระบบปฏิบัติการไม่มีที่เก็บรหัส) · KEY จะไม่ถูกบันทึกลงไฟล์ ใช้ได้จนปิดโปรแกรม เปิดใหม่ต้องเชื่อมต่ออีกครั้ง';
+  $('#tg-warn').textContent = s.telegram.lost ? 'อ่าน KEY ที่บันทึกไว้ไม่ได้ (ย้ายเครื่องหรือผู้ใช้ Windows?) ใส่ KEY แล้วเชื่อมต่อใหม่' : 'เครื่องนี้เข้ารหัส KEY ไม่ได้ (ระบบปฏิบัติการไม่มีที่เก็บรหัส) · KEY จะไม่ถูกบันทึกลงไฟล์ ใช้ได้จนปิดโปรแกรม เปิดใหม่ต้องเชื่อมต่ออีกครั้ง';
   if (state.update) $('#upd-status').textContent = updateText(state.update);
   $('#tg-off').hidden = s.telegram.connected;
 }
@@ -90,7 +90,7 @@ $('#tg-connect').addEventListener('click', async () => {
   $('#tg-msg').textContent = `KEY ถูกต้อง: บอท @${b.username} · เปิด Telegram ค้นหา @${b.username} แล้วพิมพ์อะไรก็ได้ (เช่น hi) ส่งไปตอนนี้ · รอได้ 2 นาที...`;
   const r = await dash.invoke('telegram-connect', $('#tg-token').value);
   btn.disabled = false;
-  $('#tg-msg').textContent = r.ok ? `เชื่อมต่อแล้ว บอทส่งข้อความทักทายไปแล้ว${r.notSaved ? ' · ⚠ เครื่องนี้เข้ารหัส KEY ไม่ได้: KEY ใช้ได้จนปิดโปรแกรม ไม่ถูกบันทึกลงเครื่อง เปิดใหม่ต้องเชื่อมต่ออีกครั้ง' : ''}` : r.error;
+  $('#tg-msg').textContent = r.ok ? `เชื่อมต่อแล้ว บอทส่งข้อความทักทายไปแล้ว${r.notSaved ? ' · เครื่องนี้เข้ารหัส KEY ไม่ได้: KEY ใช้ได้จนปิดโปรแกรม ไม่ถูกบันทึกลงเครื่อง เปิดใหม่ต้องเชื่อมต่ออีกครั้ง' : ''}` : r.error;
   if (r.ok) $('#tg-token').value = '';
 });
 $('#tg-disconnect').addEventListener('click', () => { dash.invoke('telegram-disconnect'); $('#tg-msg').textContent = ''; });
@@ -141,7 +141,7 @@ const gh = document.getElementById('open-gh'); if (gh) gh.addEventListener('clic
 // ---------- system test ----------
 { const sel = document.getElementById('st-acc'); const out = document.getElementById('st-out'); const run = document.getElementById('st-run');
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const icon = (s) => (s.skipped ? '⏭' : !s.ok ? '❌' : s.warn ? '⚠️' : '✅');
+  const icon = (s) => (s.skipped ? '' : !s.ok ? '' : s.warn ? '' : '');
   const line = (s) => `<div class="st-row"><span>${icon(s)}</span><b>${esc(s.step)}</b><em>${esc(s.detail)}</em><small>${(s.ms / 1000).toFixed(1)} วิ</small></div>`;
   const fill = () => dash.invoke('state').then((st) => {
     const on = (st.accounts || []).filter((a) => a.status === 'online' && !a.demo);
@@ -159,13 +159,13 @@ const gh = document.getElementById('open-gh'); if (gh) gh.addEventListener('clic
       run.disabled = true; run.dataset.busy = '1'; out.innerHTML = '<p>กำลังทดสอบ… (ประมาณ 20–40 วิ)</p>';
       try {
         const r = await dash.invoke('selftest', Number(sel.value), { allowSpend: spend });
-        if (!r || !r.ok) { out.innerHTML = `<p>❌ ${esc(r && r.error || 'ทดสอบไม่ได้')}</p>`; return; }
+        if (!r || !r.ok) { out.innerHTML = `<p>${esc(r && r.error || 'ทดสอบไม่ได้')}</p>`; return; }
         const n = (f) => r.steps.filter(f).length;
         out.innerHTML = `<p><b>ผ่าน ${n((s) => s.ok && !s.warn && !s.skipped)}</b> · เตือน ${n((s) => s.warn)} · ไม่ผ่าน ${n((s) => !s.ok)} · ข้าม ${n((s) => s.skipped)} · ${(r.ms / 1000).toFixed(0)} วิ</p>`
           + r.steps.map(line).join('')
           + (r.improve.length ? `<h3>ควรปรับปรุง</h3><ul>${r.improve.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p>ไม่พบเรื่องที่ต้องปรับปรุง</p>')
           + `<p class="mono small">บันทึกที่ ${esc(r.file)}</p>`;
-      } catch (err) { out.innerHTML = `<p>❌ ${esc(err.message)}</p>`; }
+      } catch (err) { out.innerHTML = `<p>${esc(err.message)}</p>`; }
       finally { delete run.dataset.busy; run.disabled = false; stats(); }
     });
     document.getElementById('st-open').addEventListener('click', () => dash.invoke('open-selftest'));
@@ -188,8 +188,8 @@ if (dash.platform === 'darwin') {
 { const b = document.getElementById('st-bundle'); const o = document.getElementById('st-bundle-out');
   if (b) b.addEventListener('click', async () => {
     b.disabled = true; o.textContent = 'กำลังรวม log…';
-    try { const r = await dash.invoke('log-bundle'); o.textContent = r && r.ok ? `✓ บันทึกแล้ว (${r.kb} KB): ${r.file}${r.gz ? ` · ไฟล์บีบอัดเล็กกว่า (${r.gzKb} KB) ส่งอันนี้ถ้าไฟล์ใหญ่เกินลิมิต: ${r.gz}` : ''}${r.trimmed && r.trimmed.length ? ' · ตัดข้อมูลเก่าสุดออกให้พอดีลิมิต' : ''}` : `❌ ${(r && r.error) || 'รวม log ไม่ได้'}`; }
-    catch (err) { o.textContent = '❌ ' + err.message; } finally { b.disabled = false; }
+    try { const r = await dash.invoke('log-bundle'); o.textContent = r && r.ok ? `✓ บันทึกแล้ว (${r.kb} KB): ${r.file}${r.gz ? ` · ไฟล์บีบอัดเล็กกว่า (${r.gzKb} KB) ส่งอันนี้ถ้าไฟล์ใหญ่เกินลิมิต: ${r.gz}` : ''}${r.trimmed && r.trimmed.length ? ' · ตัดข้อมูลเก่าสุดออกให้พอดีลิมิต' : ''}` : `${(r && r.error) || 'รวม log ไม่ได้'}`; }
+    catch (err) { o.textContent = '' + err.message; } finally { b.disabled = false; }
   }); }
 
 
