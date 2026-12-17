@@ -20,7 +20,6 @@ function render(state) {
   const s = state.settings;
   const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
   for (const box of $$('[data-set]')) box.checked = !!s[box.dataset.set];
-  if ($('#ai-key')) $('#ai-key').placeholder = s.aiKeySet ? '✅ ตั้ง key แล้ว (วาง key ใหม่เพื่อเปลี่ยน)' : 'API key (sk-ant-...)';
   for (const box of $$('[data-notify]')) box.checked = !!s.notify[box.dataset.notify];
   if (!typing) {
     $('#idleMinutes').value = s.idleMinutes;
@@ -192,12 +191,3 @@ if (dash.platform === 'darwin') {
   }); }
 
 
-// ---------- the AI assistant's key (never shown back: only "a key is set") ----------
-async function aiKeySave(key) {
-  const msg = $('#ai-msg');
-  await dash.invoke('settings', { aiKey: key });
-  $('#ai-key').value = '';
-  msg.textContent = key ? '✅ บันทึกแล้ว ไปที่ 🤖 ผู้ช่วย แล้วพิมพ์คุยได้เลย' : 'ลบ key แล้ว ผู้ช่วยกลับไปใช้คำสั่งแบบเดิม';
-}
-$('#ai-save').addEventListener('click', () => { const k = $('#ai-key').value.trim(); if (!/^sk-ant-/.test(k)) { $('#ai-msg').textContent = 'key ต้องขึ้นต้นด้วย sk-ant-'; return; } aiKeySave(k); });
-$('#ai-clear').addEventListener('click', () => aiKeySave(''));

@@ -228,32 +228,57 @@ function naturalToCommands(text) {
   if (acc) return acc === 'all' ? ['/status'] : [`/acc ${acc}`];
   return null;
 }
-async function naturalCommand(text) {
-  const t = text.trim();
-  // "ยืนยัน" after a question that asked for it (salvage, restart): within 2 minutes
-  if (/^(ยืนยัน|ตกลง|ok|yes|ใช่|เอา|จัดไป|ได้)\s*$/i.test(t)) {
-    const p = HUB.tgPending; HUB.tgPending = null;
-    if (p && Date.now() - p.at < 120000) return remoteCommand(`${p.cmd} yes`);
-    return 'ไม่มีอะไรรอยืนยัน';
-  }
-  if (/^(ยกเลิก|ไม่เอา|cancel|no)\s*$/i.test(t)) { HUB.tgPending = null; return 'ยกเลิกแล้ว'; }
-  // the AI (a key set in ⚙): plain words go to it, as in the 🤖 panel (not while it is itself running a command)
-  if (HUB.aiReady && HUB.aiReady() && !HUB.aiBusy()) { const a = await HUB.aiAsk(t); if (a != null) return a; }
-  const r = naturalToCommands(t);
-  if (!r) return { text: `ไม่แน่ใจว่าให้ทำอะไร 🤔\n\n${NATURAL_HELP}`, markup: KEYBOARD };
-  if (r.help) return { text: NATURAL_HELP, markup: KEYBOARD };
-  if (r.text) return r.text;
+// the orders a message became, run one after the other (a salvage / restart only asks; "ยืนยัน" runs it)
+async function runOrders(r, t) {
   HUB.log.info(`telegram: "${t.slice(0, 30)}" -> ${r.join(' + ')}`);
   const out = [];
   for (const c of r) {
     const res = await remoteCommand(c); // eslint-disable-line no-await-in-loop
     if (/^\/(salvage|scrap|restart|recall)\b/.test(c) && !/\byes$/.test(c) && /ยืนยัน/.test(res || '')) HUB.tgPending = { cmd: c, at: Date.now() };
-    if (res) out.push(res);
+    if (res) out.push(typeof res === 'string' ? res : res.text || res.caption || '');
   }
-  return out.join('\n\n');
+  return out.filter(Boolean).join('\n\n');
+}
+const helpText = () => (HUB.assistantHelp ? HUB.assistantHelp() : NATURAL_HELP);
+// plain words (Telegram and the 🤖 panel): the in-program assistant (assistant.js) - no AI service, no key, no cost
+async function naturalCommand(text) {
+  const t = text.trim();
+  const fresh = (p) => p && Date.now() - p.at < 120000;
+  // "ยืนยัน" after a question that asked for it (salvage, restart), or "ใช่" to the assistant's "did you mean ...?": within 2 minutes
+  if (/^(ยืนยัน|ตกลง|ok|yes|ใช่|เอา|จัดไป|ได้)\s*(ครับ|ค่ะ|คับ|จ้า)?\s*$/i.test(t)) {
+    const p = HUB.tgPending; HUB.tgPending = null;
+    if (fresh(p)) return remoteCommand(`${p.cmd} yes`);
+    const q = HUB.asstPending; HUB.asstPending = null;
+    if (fresh(q)) return naturalCommand(q.text);
+    return 'ไม่มีอะไรรอยืนยัน 👍';
+  }
+  if (/^(ยกเลิก|ไม่เอา|ไม่ใช่|cancel|no)\s*(ครับ|ค่ะ|คับ|จ้า)?\s*$/i.test(t)) { HUB.tgPending = null; HUB.asstPending = null; return 'ยกเลิกแล้ว'; }
+  const clean = (HUB.politeStrip && HUB.politeStrip(t)) || t; // "ช่วย...หน่อยครับ" = the order itself
+  if (/^(ทำอะไรได้|ช่วยอะไรได้|สั่งอะไรได้|ถามอะไรได้|ใช้ยังไง|ใช้งานยังไง|วิธีใช้|ช่วยเหลือ|help|เมนู|menu|คำสั่ง|start|เริ่มต้น)/i.test(clean)) return { text: helpText(), markup: KEYBOARD };
+  const said = HUB.assistantReply && HUB.assistantReply(clean); // small talk, questions about the characters
+  if (said) return said;
+  // "A แล้ว B" first: both, when each makes sense alone (else the whole message is one order)
+  if (HUB.assistantSplit) { // "A แล้ว B": both, when each makes sense alone
+    const parts = HUB.assistantSplit(clean);
+    const each = parts ? parts.map((x) => (HUB.assistantReply && HUB.assistantReply(x)) || naturalToCommands(x)) : null;
+    if (each && each.every((x) => x && !x.help)) {
+      const out = [];
+      for (let i = 0; i < each.length; i++) { const x = each[i]; out.push(typeof x === 'string' ? x : Array.isArray(x) ? await runOrders(x, parts[i]) : x.text); } // eslint-disable-line no-await-in-loop
+      return out.filter(Boolean).join('\n\n');
+    }
+  }
+  const r = naturalToCommands(clean);
+  if (!r) {
+    const guess = HUB.assistantGuess && HUB.assistantGuess(clean);
+    if (guess) { HUB.asstPending = { text: guess, at: Date.now() }; return `ไม่แน่ใจ 🤔 หมายถึง "${guess}" ใช่ไหม? พิมพ์ "ใช่" เพื่อทำ · หรือพิมพ์ "ทำอะไรได้" ดูทั้งหมด`; }
+    return { text: `ยังไม่เข้าใจ 🤔 ลองพิมพ์สั้นๆ อีกที\n\n${helpText()}`, markup: KEYBOARD };
+  }
+  if (r.help) return { text: helpText(), markup: KEYBOARD };
+  if (r.text) return r.text;
+  return runOrders(r, t);
 }
 HUB.remoteCommand = (text) => remoteCommand(text);
-HUB.remoteHelp = () => HELP;
+HUB.accountsIn = (t) => accountsIn(t);
 HUB.naturalToCommands = (text) => naturalToCommands(text);
 
 async function remoteCommand(text) {

@@ -99,7 +99,7 @@ require('./features/premium');
 function publicState() {
   const now = Date.now();
   return {
-    settings: { ...HUB.store.data.settings, aiKey: undefined, aiKeySet: !!HUB.store.data.settings.aiKey, telegram: { connected: !!(HUB.store.data.settings.telegram.token && HUB.store.data.settings.telegram.chatId) } },
+    settings: { ...HUB.store.data.settings, telegram: { connected: !!(HUB.store.data.settings.telegram.token && HUB.store.data.settings.telegram.chatId) } },
     maxAccounts: MAX_ACCOUNTS,
     appHealth: HUB.appHealth ? HUB.appHealth() : null,
     update: { ...updater.state(), current: app.getVersion() },
@@ -920,7 +920,7 @@ require('./features/listing-check');
 require('./features/watcher');
 require('./features/screens');
 require('./features/by-name');
-require('./features/ai-chat');
+require('./features/assistant');
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1282,9 +1282,8 @@ function registerIpc() {
   HUB.applySettings = (patch) => {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
-    if (patch.aiKey !== undefined) s.aiKey = String(patch.aiKey || '').trim().slice(0, 300);
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'autoReprice', 'aiChat', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'autoReprice', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;

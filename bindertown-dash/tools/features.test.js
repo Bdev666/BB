@@ -24,7 +24,7 @@ require(path.join(__dirname, '..', 'src', 'features', 'keeper'));
 require(path.join(__dirname, '..', 'src', 'features', 'listing-check'));
 require(path.join(__dirname, '..', 'src', 'features', 'watcher'));
 require(path.join(__dirname, '..', 'src', 'features', 'by-name'));
-require(path.join(__dirname, '..', 'src', 'features', 'ai-chat'));
+require(path.join(__dirname, '..', 'src', 'features', 'assistant'));
 require(path.join(__dirname, '..', 'src', 'features', 'bounty'));
 let n = 0;
 let chain = Promise.resolve(); const pending = []; const t = (name, fn) => { n++; chain = chain.then(() => fn()); pending.length = 0; pending.push(chain); }; // one after the other (some share HUB)
@@ -932,51 +932,39 @@ t('by name: salvage only what was named and is plain, never locked / marked / ke
     assert.ok(HUB.keepDel('slime')); assert.strictEqual(HUB.junkStacks(g).length, 1);
   } finally { Object.assign(HUB, keep); }
 });
-t('AI assistant: talks about anything, acts through the program\'s commands; the player confirms, never the AI', async () => {
-  const keep = { store: HUB.store, remoteCommand: HUB.remoteCommand, botSay: HUB.botSay, tgPending: HUB.tgPending, remoteHelp: HUB.remoteHelp };
-  const ran = []; const reqs = []; const said = [];
-  let script = [];
-  const fake = { beta: { messages: { create: async (req) => { reqs.push(JSON.parse(JSON.stringify(req))); const r = script.shift(); if (r instanceof Error) throw r; return r; } } } };
-  const text = (x) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: x }] });
-  const use = (id, command) => ({ stop_reason: 'tool_use', content: [{ type: 'text', text: 'ขอดูก่อนนะ' }, { type: 'tool_use', id, name: 'game_command', input: { command } }] });
-  Object.assign(HUB, { store: { data: { settings: { aiKey: 'sk-ant-test' } }, save() {} }, botSay: (who, x) => said.push([who, x]), remoteHelp: () => '/status',
-    remoteCommand: async (c) => { ran.push(c); return /^\/scrap/.test(c) ? 'จะย่อย 3 ชิ้น พิมพ์ "ยืนยัน"' : `ผล ${c}`; } });
-  HUB.aiAsk.__setClient(fake, 'sk-ant-test'); HUB.aiReset();
+t('assistant (in the program, no AI service): polite requests, questions from live data, small talk, "A แล้ว B", did-you-mean', async () => {
+  // polite words out, the order stays
+  const P = HUB.politeStrip;
+  assert.strictEqual(P('ช่วยเปิดออโต้ทุกจอหน่อยได้ไหมครับ'), 'เปิดออโต้ทุกจอ');
+  assert.strictEqual(P('รบกวนรับของให้หน่อยนะคะ'), 'รับของ');
+  assert.strictEqual(P('เงียบ 30 นาที'), 'เงียบ 30 นาที', 'words ending in ที stay');
+  assert.strictEqual(P('ช่วยเหลือ'), 'ช่วยเหลือ');
+  // questions from the live data
+  const keep = { store: HUB.store, rt: HUB.rt, mapName: HUB.mapName, mapOf: HUB.mapOf, accountsIn: HUB.accountsIn };
+  const mk = (name, hr, extra = {}) => ({ inGame: true, data: { stats: { name, level: 50, auto: true, silver: 1000, weightPct: 40, ...extra }, rates: () => ({ incomePerHour: hr, expPerHour: hr * 2 }) } });
+  const games = { 1: mk('Aa', 50000), 2: mk('Bb', 90000, { dead: true }), 3: mk('Cc', 10000, { auto: false, weightPct: 95 }) };
+  Object.assign(HUB, { store: { data: { accounts: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }, { id: 3, name: 'c' }], settings: {} } }, rt: (id) => games[id], mapName: () => 'ทุ่ง', mapOf: () => 'm', accountsIn: () => '' });
   try {
-    assert.ok(HUB.aiReady());
-    // any topic, no tools
-    script = [text('กรุงเทพฯ ครับ')];
-    assert.strictEqual(await HUB.aiAsk('เมืองหลวงไทยคืออะไร'), 'กรุงเทพฯ ครับ');
-    assert.strictEqual(reqs[0].model, 'claude-opus-5-5'); assert.strictEqual(reqs[0].fallbacks, 'default'); assert.ok(!reqs[0].thinking, 'thinking left adaptive');
-    // live state through a command, then the answer; the history is appended, never edited
-    script = [use('t1', '/status'), text('ทุกตัวปกติ')];
-    assert.strictEqual(await HUB.aiAsk('ตัวละครเป็นไงบ้าง'), 'ทุกตัวปกติ');
-    assert.deepStrictEqual(ran, ['/status']);
-    const last = reqs[reqs.length - 1].messages; const tr = last[last.length - 1].content[0];
-    assert.strictEqual(tr.type, 'tool_result'); assert.strictEqual(tr.tool_use_id, 't1'); assert.strictEqual(tr.content, 'ผล /status'); assert.ok(!tr.is_error);
-    assert.deepStrictEqual(reqs[reqs.length - 1].messages.slice(0, 2), reqs[0].messages.concat([{ role: 'assistant', content: [{ type: 'text', text: 'กรุงเทพฯ ครับ' }] }]).slice(0, 2), 'earlier turns unchanged');
-    // a salvage: only the preview, the AI's own "yes" is dropped and the player's "ยืนยัน" is what runs it
-    ran.length = 0; HUB.tgPending = null;
-    script = [use('t2', '/scrap 1 | แหวนเหล็ก yes'), text('พิมพ์ ยืนยัน ได้เลย')];
-    await HUB.aiAsk('ย่อยแหวนเหล็กตัว 1');
-    assert.deepStrictEqual(ran, ['/scrap 1 | แหวนเหล็ก']); assert.strictEqual(HUB.tgPending.cmd, '/scrap 1 | แหวนเหล็ก');
-    // the player's own commands: never sent by the AI
-    ran.length = 0;
-    const r1 = await HUB.aiAsk.__runTool('game_command', { command: '/say 1 สวัสดี' }); assert.ok(r1.error); 
-    const r2 = await HUB.aiAsk.__runTool('game_command', { command: 'ยืนยัน' }); assert.ok(r2.error);
-    assert.deepStrictEqual(ran, [], 'no chat as the player, no confirming for the player');
-    // an API failure: a short reason, the failed turn leaves nothing behind
-    const A = require('@anthropic-ai/sdk'); const Anthropic = A.default || A;
-    const before = HUB.aiAsk.__history().length;
-    script = [new Anthropic.APIConnectionError({ message: 'down' })];
-    assert.ok(/ต่อ AI ไม่ได้/.test(await HUB.aiAsk('สวัสดี')));
-    assert.strictEqual(HUB.aiAsk.__history().length, before);
-    // the panel: "/..." and the player's "ยืนยัน" go straight to the program, plain words to the AI
-    ran.length = 0; script = [text('สวัสดีครับ')];
-    assert.strictEqual(await HUB.botAsk('สวัสดี'), 'สวัสดีครับ'); assert.deepStrictEqual(ran, []);
-    await HUB.botAsk('/status'); await HUB.botAsk('ยืนยัน'); assert.deepStrictEqual(ran, ['/status', 'ยืนยัน']);
-    // no key: the old command words
-    HUB.store.data.settings.aiKey = ''; ran.length = 0; await HUB.botAsk('สถานะ'); assert.deepStrictEqual(ran, ['สถานะ']);
-  } finally { HUB.aiAsk.__setClient(null, ''); HUB.aiReset(); Object.assign(HUB, keep); }
+    const R = HUB.assistantReply;
+    assert.ok(/ได้เยอะสุด: Bb/.test(R('ตัวไหนได้เงินเยอะสุด')), R('ตัวไหนได้เงินเยอะสุด'));
+    assert.ok(/ได้น้อยสุด: Cc/.test(R('ตัวไหนได้เงินน้อยสุด')));
+    assert.ok(/ตายอยู่ 1 ตัว: Bb/.test(R('ตัวไหนตาย')));
+    assert.ok(/AUTO ปิดอยู่ 1 ตัว: Cc/.test(R('ตัวไหนปิดออโต้')));
+    assert.ok(/เกือบเต็ม 1/.test(R('กระเป๋าเต็มไหม')));
+    assert.ok(/รวม 3\.0k/.test(R('เงินเหลือเท่าไหร่')));
+    assert.ok(/ออน 3 ตัว/.test(R('ออนอยู่กี่ตัว')));
+    assert.ok(/ตอนนี้/.test(R('กี่โมงแล้ว')));
+    // small talk
+    assert.ok(/ออน 3 ตัว/.test(R('สวัสดีครับ')));
+    assert.ok(R('ขอบคุณ')); assert.ok(R('เล่ามุก')); assert.ok(/ฝันดี/.test(R('ไปนอนแล้ว')));
+    assert.ok(/ผู้ช่วยของ BinderDash/.test(R('นายเป็นใคร')));
+    // orders are not swallowed by the small talk / questions
+    assert.strictEqual(R('เปิดออโต้ทุกจอ'), null); assert.strictEqual(R('ย่อยแหวนเหล็กทุกตัว'), null);
+  } finally { Object.assign(HUB, keep); }
+  // "A แล้ว B" and did-you-mean
+  assert.deepStrictEqual(HUB.assistantSplit('เปิดออโต้ทุกจอ แล้วรับของ'), ['เปิดออโต้ทุกจอ', 'รับของ']);
+  assert.strictEqual(HUB.assistantSplit('จอ 1 และ 3'), null, 'และ between account numbers is not two orders');
+  assert.strictEqual(HUB.assistantGuess('เกิดใหมทุกจ'), 'เกิดใหม่ทุกจอ');
+  assert.strictEqual(HUB.assistantGuess('ฟหกดเ'), null);
 });
 Promise.all(pending).then(() => console.log(`feature tests passed (${n})`)).catch((e) => { console.error(e); process.exit(1); });
