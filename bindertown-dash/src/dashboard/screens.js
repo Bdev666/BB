@@ -1,63 +1,120 @@
-// 📺 the game screens inside the Dashboard: up to 3 characters at once, playable by mouse and keyboard (features/screens.js sends the
-// pictures and takes the input back into the game). Loaded before dashboard.js: declarations only, initScreens() runs from there.
+// 01 จอเฝ้าฟาร์ม: the game screens inside the Dashboard (features/screens.js streams the pictures). Loaded before dashboard.js:
+// declarations only, initScreens() runs from there.
+//   - one stream per shown screen, at most 3 at once (the same limit as before); the filmstrip below lists every account but streams
+//     nothing (status + how old its last picture is), so more accounts never cost more video
+//   - "จอเดียว" / "จอรวม" only change which ids are streamed: switching never opens a game or a session again
+//   - looking, picking an account, scrolling the strip: nothing goes into the game. Input goes only to the screen the player armed with
+//     "เล่นจอนี้" (outlined, labelled); Esc, another account or another page disarms it
+//   - a picture older than a few seconds is labelled as the last picture, not live
 
 const SCR_MAX = 3;
-let scrOn = false; let scrIds = []; let scrActive = null;
-
+let scrOn = false; let scrIds = []; let scrMode = 'single'; let scrControl = null;
+const scrLast = new Map(); // id -> when its last picture came
+const scrStatus = { online: ['ออนไลน์', 'ok'], reconnecting: ['กำลังเชื่อมต่อใหม่', 'warn'], disconnected: ['หลุด', 'warn'], offline: ['โหลดเกมไม่ได้', 'warn'], maintenance: ['เกมปิดปรับปรุง', 'warn'], crashed: ['หน้าเกมหยุดทำงาน', 'warn'], closed: ['ปิดอยู่', 'off'], loading: ['กำลังโหลด', 'off'], lobby: ['ยังไม่เข้าเกม', 'off'], demo: ['ตัวอย่าง', 'off'] };
+const scrStat = (a) => scrStatus[a && a.status] || ['ไม่ทราบสถานะ', 'off'];
 const scrOpen = () => ((state && state.accounts) || []).filter((a) => a.status !== 'closed' && a.status !== 'demo');
+const scrName = (a) => (a.summary && a.summary.name && a.summary.name !== a.name ? `${a.name} · ${a.summary.name}` : a.name);
+const scrNo = (id) => { const i = ((state && state.accounts) || []).findIndex((a) => a.id === id); return i < 0 ? '–' : String(i + 1).padStart(2, '0'); };
+function scrAge(id) {
+  const t = scrLast.get(id); if (!t) return null;
+  return Math.max(0, Math.round((Date.now() - t) / 1000));
+}
+function scrAgeText(id, a) {
+  const s = scrAge(id);
+  if (s == null) return a && a.status === 'closed' ? 'ไม่มีภาพ · เกมปิดอยู่' : 'ยังไม่มีภาพ';
+  if (s <= 3 && scrIds.includes(id) && a && a.status === 'online') return 'ภาพสด';
+  return `ภาพล่าสุด ${s < 60 ? `${s} วินาที` : s < 3600 ? `${Math.round(s / 60)} นาที` : `${Math.round(s / 3600)} ชม.`}ที่แล้ว`;
+}
 function scrSend() { dash.invoke('screens', scrOn && !document.hidden ? scrIds : []); }
-
-function openScreens(ids) {
-  scrOn = true;
+function scrWant() {
   const open = scrOpen().map((a) => a.id);
-  if (ids && ids.length) scrIds = ids.filter((x) => open.includes(x)).slice(0, SCR_MAX);
-  if (!scrIds.length) scrIds = open.slice(0, SCR_MAX);
-  $('#screens').hidden = false; document.body.classList.add('screens-view'); $('#screens-btn').classList.add('on');
-  renderScreens(); scrSend();
+  if (scrMode === 'single') return open.includes(selected) ? [selected] : [];
+  return [selected, ...open.filter((x) => x !== selected)].filter((x) => open.includes(x)).slice(0, SCR_MAX);
 }
-function closeScreens() {
-  scrOn = false; scrActive = null;
-  $('#screens').hidden = true; document.body.classList.remove('screens-view'); $('#screens-btn').classList.remove('on');
-  scrSend();
-  $('#scr-grid').dataset.key = '';
-  render(); refreshDetail(); // the character page catches up
+function scrSync() {
+  const want = scrWant();
+  if (want.join(',') !== scrIds.join(',')) { scrIds = want; scrSend(); }
+  if (scrControl != null && (!scrIds.includes(scrControl) || scrControl !== selected)) scrControl = null;
 }
-function scrToggle(id) {
-  if (scrIds.includes(id)) scrIds = scrIds.filter((x) => x !== id);
-  else { scrIds = [...scrIds, id]; if (scrIds.length > SCR_MAX) scrIds = scrIds.slice(-SCR_MAX); }
-  renderScreens(); scrSend();
+
+// the page shows / hides (studio.js): streams only while it is on screen
+function screensShown(on) {
+  scrOn = on; if (!on) scrControl = null;
+  scrSync(); scrSend(); renderScreens();
+}
+// "📺 ดูจอ" from anywhere: the monitor, that account, one screen
+function openScreens(ids) {
+  if (ids && ids.length) { selected = ids[0]; detail = null; if (typeof refreshDetail === 'function') refreshDetail(); }
+  scrMode = 'single';
+  if (typeof goPage === 'function') goPage('watch'); else screensShown(true);
+  renderScreens();
+}
+function closeScreens() { if (typeof goPage === 'function') goPage('tools'); }
+function setScrMode(m) { scrMode = m; scrControl = null; scrSync(); renderScreens(); }
+function scrPick(id, focus) {
+  if (id !== selected) { selectAccount(id); }
+  scrControl = null; scrSync(); renderScreens();
+  if (focus) { const b = document.querySelector(`#film [data-id="${id}"]`); if (b) b.focus(); }
 }
 
 function renderScreens() {
-  if (!scrOn) return;
-  const open = scrOpen(); const ids = open.map((a) => a.id);
-  const before = scrIds.join(','); scrIds = scrIds.filter((x) => ids.includes(x)); if (scrIds.join(',') !== before) scrSend();
-  const nameOf = (a) => (a.summary && a.summary.name) || a.name;
-  rebuild($('#scr-pick'), JSON.stringify([open.map((a) => [a.id, nameOf(a)]), scrIds]), () => (open.length
-    ? open.map((a) => el('button', { class: 'chip' + (scrIds.includes(a.id) ? ' on' : ''), title: scrIds.includes(a.id) ? 'เอาจอนี้ออก' : `เพิ่มจอนี้ (สูงสุด ${SCR_MAX} จอ)`, onclick: () => scrToggle(a.id) }, nameOf(a)))
-    : [el('span', { class: 'hint' }, 'ยังไม่มีบัญชีที่เปิดเกมอยู่ · เปิดเกมได้ที่การ์ดตัวละคร')]));
+  if (!state) return;
+  scrSync();
+  const accs = state.accounts || [];
+  const a = accs.find((x) => x.id === selected);
+  // the strip: every account (any number), none of them streams
+  const film = $('#film');
+  rebuild(film, JSON.stringify([selected, accs.map((x) => [x.id, scrName(x), x.status, (x.alerts || []).length])]), () => (accs.length ? accs.map((x) => {
+    const [st, cl] = scrStat(x);
+    return el('button', { 'data-id': String(x.id), 'aria-pressed': String(x.id === selected), class: `fs-${cl}`, title: `${scrName(x)} · ${st}` },
+      el('strong', { 'aria-hidden': 'true' }, scrNo(x.id)),
+      el('span', {}, el('b', {}, scrName(x)), el('small', {}, el('span', { class: 'sym', 'aria-hidden': 'true' }, cl === 'ok' ? '●' : cl === 'warn' ? '▲' : '○'), ` ${st}`, (x.alerts || []).length ? ` · ${(x.alerts || []).length} เรื่อง` : ''), el('small', { class: 'fs-age' }, '')));
+  }) : [el('p', { class: 'film-empty' }, 'ยังไม่มีบัญชี · เพิ่มได้ที่ ตั้งค่า → บัญชีและหน้าต่างเกม')]));
+  for (const b of film.querySelectorAll('button[data-id]')) { const id = Number(b.dataset.id); b.querySelector('.fs-age').textContent = scrAgeText(id, accs.find((x) => x.id === id)); }
+  // the viewer's head: the chosen account
+  const [st, cl] = scrStat(a);
+  $('#v-num').textContent = a ? `จอ ${scrNo(a.id)}` : 'จอ –';
+  $('#v-name').textContent = a ? scrName(a) : 'ยังไม่ได้เลือกบัญชี';
+  const vs = $('#v-status'); vs.textContent = a ? st : '–'; vs.className = `status ${cl}`;
+  $('#v-age').textContent = a ? scrAgeText(a.id, a) : '';
+  const canPlay = !!(a && scrIds.includes(a.id) && a.status === 'online');
+  const ctl = $('#v-control'); ctl.disabled = !canPlay; ctl.setAttribute('aria-pressed', String(scrControl === selected));
+  ctl.querySelector('span').textContent = scrControl === selected ? 'กำลังรับคีย์บอร์ด · Esc หยุด' : 'เล่นจอนี้';
+  $('#v-window').disabled = !(a && a.status !== 'closed' && a.status !== 'demo');
+  $('#v-single').setAttribute('aria-pressed', String(scrMode === 'single')); $('#v-grid').setAttribute('aria-pressed', String(scrMode === 'grid'));
+  // the screens
   const grid = $('#scr-grid');
   grid.className = 'scr-grid n' + Math.max(1, scrIds.length);
-  rebuild(grid, scrIds.join(','), () => (scrIds.length ? scrIds.map(scrTile) : [el('div', { class: 'empty scr-empty' }, 'เลือกตัวละครด้านบนเพื่อดูจอ (ได้พร้อมกัน 3 จอ)')]));
+  rebuild(grid, `${scrIds.join(',')}|${a ? a.status : ''}|${scrMode}`, () => (scrIds.length ? scrIds.map(scrTile) : [scrEmpty(a)]));
   for (const id of scrIds) {
-    const a = open.find((x) => x.id === id); const tile = grid.querySelector(`.scr-tile[data-id="${id}"]`); if (!a || !tile) continue;
-    const s = a.summary || {};
-    tile.querySelector('.scr-name').textContent = nameOf(a);
-    tile.querySelector('.scr-sub').textContent = [s.level != null ? `Lv.${s.level}` : '', s.map ? mapLabel(s.map) : '', s.auto ? 'AUTO' : '', s.maxHp ? `HP ${Math.round(pct(s.hp, s.maxHp))}%` : '', a.status !== 'online' ? (STATUS_TEXT[a.status] || a.status) : ''].filter(Boolean).join(' · ');
-    tile.classList.toggle('active', scrActive === id);
-    tile.querySelector('.scr-solo').textContent = scrIds.length > 1 ? '⤢ จอเดียว' : '⊞ หลายจอ';
+    const x = accs.find((y) => y.id === id); const tile = grid.querySelector(`.scr-tile[data-id="${id}"]`); if (!x || !tile) continue;
+    const s = x.summary || {}; const [st2, cl2] = scrStat(x);
+    tile.querySelector('.scr-name').textContent = scrName(x);
+    tile.querySelector('.scr-sub').textContent = [s.level != null ? `Lv.${s.level}` : '', s.map ? mapLabel(s.map) : '', s.auto ? 'AUTO' : '', st2].filter(Boolean).join(' · ');
+    tile.classList.toggle('picked', id === selected && scrIds.length > 1);
+    tile.classList.toggle('armed', scrControl === id);
+    const age = scrAge(id);
+    const stale = x.status !== 'online' ? (age == null ? '' : 'ภาพล่าสุดก่อนหลุด · ไม่ใช่ภาพสด') : age != null && age > 5 ? `ภาพค้าง ${age} วินาที · ไม่ใช่ภาพสด` : '';
+    const tag = tile.querySelector('.scr-stale'); tag.textContent = stale; tag.hidden = !stale; tile.classList.toggle('stale', !!stale);
+    tile.querySelector('.scr-dot').className = `scr-dot ${cl2}`;
+    tile.querySelector('.scr-armed').hidden = scrControl !== id;
   }
+}
+function scrEmpty(a) {
+  if (!a) return el('div', { class: 'scr-empty' }, el('b', {}, 'ยังไม่ได้เลือกบัญชี'), el('span', {}, 'เลือกจากแถบด้านล่าง'));
+  if (a.status === 'closed' || a.status === 'demo') {
+    return el('div', { class: 'scr-empty' }, el('b', {}, `${scrName(a)} ปิดอยู่`), el('span', {}, 'ยังไม่มีภาพจากบัญชีนี้'),
+      el('button', { class: 'btn', onclick: async () => { const r = await dash.invoke('open', a.id); if (r && r.warnFreeLimit) showBanner('เปิดเกิน 3 ตัวแล้ว: ตรวจกฎของเกมเรื่องจำนวนตัวละครต่อ IP ด้วย'); } }, 'เปิดเกมบัญชีนี้'));
+  }
+  return el('div', { class: 'scr-empty' }, el('b', {}, scrStat(a)[0]), el('span', {}, 'ยังไม่มีภาพ'));
 }
 
 function scrTile(id) {
-  const img = el('canvas', { class: 'scr-img' }); // frames are decoded off the page thread (createImageBitmap) and drawn here
-  const view = el('div', { class: 'scr-view' }, img, el('div', { class: 'scr-wait' }, 'กำลังโหลดภาพ…'));
+  const img = el('canvas', { class: 'scr-img', 'aria-hidden': 'true' }); // frames are decoded off the page thread (createImageBitmap) and drawn here
+  const view = el('div', { class: 'scr-view', role: 'img', 'aria-label': 'ภาพจากเกม' }, img, el('div', { class: 'scr-wait' }, 'กำลังโหลดภาพ…'),
+    el('div', { class: 'scr-stale', hidden: '' }), el('div', { class: 'scr-armed', hidden: '' }, 'จอนี้รับเมาส์และคีย์บอร์ด · Esc หยุด'));
   const tile = el('div', { class: 'scr-tile', 'data-id': String(id) },
-    el('div', { class: 'scr-bar' },
-      el('span', { class: 'dot online' }), el('b', { class: 'scr-name' }), el('small', { class: 'scr-sub' }),
-      el('button', { class: 'tiny scr-solo', onclick: () => { if (scrIds.length > 1) { scrIds = [id]; } else { scrIds = [id, ...scrOpen().map((a) => a.id).filter((x) => x !== id)].slice(0, SCR_MAX); } renderScreens(); scrSend(); } }),
-      el('button', { class: 'tiny', title: 'ดูการ์ดตัวละครนี้', onclick: () => { selectAccount(id); closeScreens(); } }, '👤'),
-      el('button', { class: 'tiny', title: 'เปิดเป็นหน้าต่างแยก (แบบเดิม)', onclick: () => dash.invoke('show', id) }, '⧉')),
+    el('div', { class: 'scr-bar' }, el('span', { class: 'scr-dot' }), el('b', { class: 'scr-name' }), el('small', { class: 'scr-sub' })),
     view);
   // where on the game a point of the picture is (the picture keeps its shape inside the box)
   const at = (e) => {
@@ -67,29 +124,33 @@ function scrTile(id) {
     const x = (e.clientX - r.left - (r.width - dw) / 2) / dw; const y = (e.clientY - r.top - (r.height - dh) / 2) / dh;
     return x < 0 || y < 0 || x > 1 || y > 1 ? null : { x, y };
   };
-  const send = (ev) => dash.invoke('screen-input', id, ev);
+  const armed = () => scrOn && scrControl === id;
+  const send = (ev) => { if (armed()) dash.invoke('screen-input', id, ev); };
   let lastMove = 0;
-  view.addEventListener('mousedown', (e) => { e.preventDefault(); scrActive = id; renderScreens(); const p = at(e); if (p) send({ type: 'mouseDown', ...p, button: e.button }); });
-  view.addEventListener('mouseup', (e) => { const p = at(e); if (p) send({ type: 'mouseUp', ...p, button: e.button }); });
-  view.addEventListener('mousemove', (e) => { const now = Date.now(); if (now - lastMove < (e.buttons ? 30 : 80)) return; lastMove = now; const p = at(e); if (p) send({ type: 'mouseMove', ...p }); });
-  view.addEventListener('wheel', (e) => { e.preventDefault(); const p = at(e); if (p) send({ type: 'mouseWheel', ...p, dx: e.deltaX, dy: e.deltaY }); }, { passive: false });
-  view.addEventListener('contextmenu', (e) => e.preventDefault());
+  // not armed: a click only picks this screen (nothing reaches the game)
+  view.addEventListener('mousedown', (e) => { if (!armed()) { if (id !== selected) scrPick(id); return; } e.preventDefault(); const p = at(e); if (p) send({ type: 'mouseDown', ...p, button: e.button }); });
+  view.addEventListener('mouseup', (e) => { if (!armed()) return; const p = at(e); if (p) send({ type: 'mouseUp', ...p, button: e.button }); });
+  view.addEventListener('mousemove', (e) => { if (!armed()) return; const now = Date.now(); if (now - lastMove < (e.buttons ? 30 : 80)) return; lastMove = now; const p = at(e); if (p) send({ type: 'mouseMove', ...p }); });
+  view.addEventListener('wheel', (e) => { if (!armed()) return; e.preventDefault(); const p = at(e); if (p) send({ type: 'mouseWheel', ...p, dx: e.deltaX, dy: e.deltaY }); }, { passive: false });
+  view.addEventListener('contextmenu', (e) => { if (armed()) e.preventDefault(); });
   return tile;
 }
 
-// keys typed while a screen is picked (its frame lit) go to that game
+// keys go to the armed screen only; Esc never goes to the game: it disarms
 const SCR_KEYS = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Control: 'Control', Meta: 'Meta' };
 function scrKey(e) {
-  if (!scrOn || scrActive == null || !scrIds.includes(scrActive)) return;
+  if (!scrOn || scrControl == null || !scrIds.includes(scrControl)) return;
+  if (e.key === 'Escape') { if (e.type === 'keydown') { scrControl = null; renderScreens(); e.preventDefault(); e.stopImmediatePropagation(); } return; }
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  if (!$('#modal').hidden) return;
+  if (!$('#modal').hidden || $('#review').open) return;
   const key = SCR_KEYS[e.key] || e.key; if (!key || key === 'Unidentified' || key === 'Dead') return;
   e.preventDefault(); e.stopImmediatePropagation();
-  dash.invoke('screen-input', scrActive, { type: e.type === 'keydown' ? 'keyDown' : 'keyUp', key, shift: e.shiftKey, control: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
+  dash.invoke('screen-input', scrControl, { type: e.type === 'keydown' ? 'keyDown' : 'keyUp', key, shift: e.shiftKey, control: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
 }
 
 function initScreens() {
   dash.onFrame((f) => {
+    scrLast.set(f.id, Date.now());
     if (!scrOn) return;
     const cv = document.querySelector(`.scr-tile[data-id="${f.id}"] .scr-img`); if (!cv || cv.dataset.busy === '1') return; // still drawing the last one: skip
     cv.dataset.busy = '1';
@@ -97,12 +158,21 @@ function initScreens() {
       if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; }
       cv.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
       cv.dataset.w = f.w; cv.dataset.h = f.h;
-      const wait = cv.nextElementSibling; if (wait) wait.hidden = true;
+      const wait = cv.parentNode.querySelector('.scr-wait'); if (wait) wait.hidden = true;
     }).catch(() => {}).finally(() => { cv.dataset.busy = ''; });
   });
-  $('#screens-btn').addEventListener('click', () => (scrOn ? closeScreens() : openScreens()));
-  $('#scr-close').addEventListener('click', closeScreens);
-  document.addEventListener('mousedown', (e) => { if (scrOn && scrActive != null && !e.target.closest('.scr-view')) { scrActive = null; renderScreens(); } });
+  $('#v-single').addEventListener('click', () => setScrMode('single'));
+  $('#v-grid').addEventListener('click', () => setScrMode('grid'));
+  $('#v-control').addEventListener('click', () => { scrControl = scrControl === selected ? null : selected; renderScreens(); });
+  $('#v-window').addEventListener('click', () => { if (selected != null) dash.invoke('show', selected); });
+  // the strip: a click picks (nothing goes to the game); arrows move along it
+  $('#film').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) scrPick(Number(b.dataset.id)); });
+  $('#film').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const bs = [...$('#film').querySelectorAll('button[data-id]')]; const i = bs.indexOf(document.activeElement); if (i < 0) return;
+    const n = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; e.preventDefault(); scrPick(Number(n.dataset.id), true);
+  });
   document.addEventListener('keydown', scrKey, true); document.addEventListener('keyup', scrKey, true);
   document.addEventListener('visibilitychange', scrSend);
+  setInterval(() => { if (scrOn) renderScreens(); }, 1000); // the pictures' age
 }

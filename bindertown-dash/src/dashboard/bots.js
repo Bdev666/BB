@@ -35,7 +35,7 @@ async function openBots() {
   const WHAT = { respawn: 'กดเกิด', autoKick: 'รีเซ็ต AUTO', tell: 'แจ้งเตือน', stuckFix: 'AUTO ค้าง', autoResume: 'เปิด AUTO คืน', reload: 'รีโหลดหน้าเกม' };
   const DONE = { salvage: 'ย่อย', sell: 'ขาย NPC', marketList: 'ลงตลาด', marketCancel: 'ถอนประกาศ', marketCollect: 'รับเงินขาย', lockItem: 'ล็อก', refine: 'ตีบวก', vendorBuy: 'ซื้อยา', mailClaim: 'รับจดหมาย' };
   async function draw() {
-    if ($('#modal').hidden || !document.body.contains(body)) return;
+    if (!panelOn('bots') || !document.body.contains(body)) return;
     const info = await dash.invoke('bots-info').catch(() => null);
     if (!info) { cards.replaceChildren(el('p', { class: 'hint' }, 'อ่านข้อมูลบอทไม่ได้')); return; }
     const m = info.market; const a = info.audit;
@@ -117,8 +117,7 @@ async function openBots() {
     feed.replaceChildren(...(info.timeline.length ? info.timeline.map((x) => el('div', { class: `bot-msg who-${x.who}` }, el('span', { class: 'bot-who' }, `${clock(x.at)} ${WHO[x.who] || x.who}`), el('div', { class: 'bot-txt' }, x.text))) : [el('p', { class: 'hint' }, 'ยังเงียบอยู่ บอทจะพูดเมื่อมีอะไรเกิดขึ้น หรือพิมพ์ถามด้านบนได้เลย')]));
     cards.replaceChildren(market, listing, keeper, audit, el('p', { class: 'hint' }, 'อัปเดตเองทุก 5 วินาที · ดูผ่าน Telegram ได้ด้วย: /keeper, /review, /listings'));
   }
-  $('#modal').classList.add('wide');
-  openModal('🤖 บอท AI ในโปรแกรม', [body]);
+  openPanel('bots', 'ผู้ช่วยและบอทในโปรแกรม', [body]);
   await draw();
-  const t = setInterval(() => { if ($('#modal').hidden || !document.body.contains(body)) clearInterval(t); else draw(); }, 5000);
+  const t = setInterval(() => { if (!document.body.contains(body)) clearInterval(t); else if (panelOn('bots')) draw(); }, 5000);
 }

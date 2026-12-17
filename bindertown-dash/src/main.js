@@ -1096,6 +1096,13 @@ function tick() {
 }
 
 // ---------- dashboard ----------
+// the app's theme (ตามระบบ / สว่าง / มืด): the windows' own background before the page paints (no flash), from the last choice
+const THEME_BG = { light: '#f8f4ec', dark: '#171d19' };
+function themeBg() {
+  const p = (HUB.store && HUB.store.data.settings.uiTheme) || 'system';
+  const { nativeTheme } = require('electron');
+  return THEME_BG[p === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : p] || THEME_BG.light;
+}
 function createDashboard() {
   if (HUB.dashboard && !HUB.dashboard.isDestroyed()) { HUB.dashboard.show(); HUB.dashboard.focus(); return; }
   HUB.dashboard = new BrowserWindow({
@@ -1106,7 +1113,7 @@ function createDashboard() {
     minHeight: 600,
     title: 'BinderDash',
     autoHideMenuBar: true,
-    backgroundColor: '#14121f',
+    backgroundColor: themeBg(),
     webPreferences: {
       preload: HUB.path.join(__dirname, 'preload-dashboard.js'),
       contextIsolation: true,
@@ -1143,7 +1150,7 @@ function openSettings(tab) {
     minHeight: 480,
     title: 'ตั้งค่า — BinderDash',
     autoHideMenuBar: true,
-    backgroundColor: '#0d0c16',
+    backgroundColor: themeBg(),
     webPreferences: { preload: HUB.path.join(__dirname, 'preload-dashboard.js'), contextIsolation: true, sandbox: true },
   });
   settingsWin.loadFile(HUB.path.join(__dirname, 'dashboard', 'settings.html'), { hash: tab || '' });
@@ -1223,6 +1230,8 @@ function registerIpc() {
   handle('screens', (ids) => HUB.screensWatch(ids));
   handle('screen-input', (id, ev) => HUB.screenInput(id, ev));
   handle('reload', (id) => { const g = HUB.rt(id); HUB.userTouched(g); if (g.win && !g.win.isDestroyed()) g.win.webContents.reload(); });
+  // the theme the player picked (theme.js): kept for the windows' background; nothing else reads it
+  handle('ui-theme', (v) => { if (!['system', 'light', 'dark'].includes(v)) return false; const s = HUB.store.data.settings; if (s.uiTheme !== v) { s.uiTheme = v; HUB.store.save(); } for (const w of [HUB.dashboard, settingsWin]) if (w && !w.isDestroyed()) w.setBackgroundColor(themeBg()); return true; });
   handle('overnight-summary', (opts) => HUB.overnightSummary(opts || {}));
   handle('toggle-all', () => toggleAllGames());
   // the Dashboard's sleep view: hide the game windows that are showing (they keep playing; a hidden window
@@ -1347,12 +1356,16 @@ function registerIpc() {
     HUB.telegram.send(s.telegram.token, s.telegram.chatId, 'BinderDash: ทดสอบการแจ้งเตือน').catch(() => {});
     return !!first;
   });
+  // the preview as the review dialog shows it: plain data only (names, pieces, quantities, prices, fee), nothing to act on
+  const viewOf = (p) => ({ title: p.title, verb: p.verb, kind: p.kind, fee: p.fee || 0, footer: p.footer || '', text: p.text || '',
+    accounts: (p.accounts || []).map((a) => ({ id: a.id, name: a.name, no: a.no, note: a.note || '', skip: [...new Set(a.skip || [])], skipN: (a.skip || []).length,
+      items: (a.items || []).map((i) => ({ label: i.label, qty: i.qty || 1, price: i.price || 0, act: i.act || '', loose: !!i.loose })) })) });
   // what cannot be undone never runs straight from a button: approval-ask (a preview + code) then approval-confirm (approvals.js)
   const RISKY = new Set(['salvage', 'sell', 'sellNpc', 'sellEtc', 'marketList', 'marketCancel', 'salvageAll']);
   handle('game-cmd', (id, cmd, arg) => (RISKY.has(cmd) ? { ok: false, error: 'ต้องดูรายการและยืนยันก่อน' } : HUB.gameCommand(id, cmd, arg || {})));
   handle('game-cmd-all', (cmd, arg) => (RISKY.has(cmd) ? [] : commandAll(cmd, arg || {})));
-  handle('approval-ask', (a) => HUB.approvalAsk('app', a && a.kind, (a && a.args) || {}).then((r) => ({ ok: r.ok, code: r.code, text: r.text, empty: r.empty })));
-  handle('approval-confirm', async (code) => { const r = await HUB.approvalConfirm('app', code); return { ok: r.ok, status: r.status || (r.ok ? 'ok' : 'failed'), text: r.text, error: r.ok ? '' : r.text, done: r.done || [], notDone: r.notDone || [], results: r.results || [], changed: r.changed, code: r.pending }; });
+  handle('approval-ask', (a) => HUB.approvalAsk('app', a && a.kind, (a && a.args) || {}).then((r) => ({ ok: r.ok, code: r.code, text: r.text, empty: r.empty, preview: r.preview ? viewOf(r.preview) : null, ttlMs: r.ttlMs })));
+  handle('approval-confirm', async (code) => { const r = await HUB.approvalConfirm('app', code); return { ok: r.ok, status: r.status || (r.ok ? 'ok' : 'failed'), text: r.text, error: r.ok ? '' : r.text, done: r.done || [], notDone: r.notDone || [], results: r.results || [], changed: r.changed, code: r.pending, preview: r.preview ? viewOf(r.preview) : null, ttlMs: r.ttlMs }; });
   handle('approval-cancel', () => HUB.approvalCancel('app'));
   handle('bounty', (id, on) => HUB.bountyStart(id, on !== false));
   handle('spam-set', (id, cfg) => HUB.spamSet(id, cfg || {}));

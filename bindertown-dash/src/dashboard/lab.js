@@ -10,8 +10,7 @@ const labPretty = (id) => String(id || '').replace(/_/g, ' ').replace(/\b\w/g, (
 // opt.id: which account to read (default: the selected one) · opt.auto: run at once (skills, then cards)
 async function openLab(opt = {}) {
   const out = el('div', { class: 'lab-out' }, el('p', { class: 'hint' }, 'กำลังโหลดตัวคำนวณของเกม…'));
-  openModal('🧪 Build Lab · หาชุดสกิลที่แรงที่สุด', [out]);
-  $('#modal').classList.add('wide');
+  openPanel('lab', 'Build Lab · หาชุดสกิลที่แรงที่สุด', [out]);
   try { labInfo = labInfo || await dash.invoke('lab-info'); } catch (e) { out.replaceChildren(el('p', {}, '✖ ' + e.message)); return; }
   const accId = opt.id || selected;
   const me = accId ? await dash.invoke('lab-me', accId) : null;
@@ -204,7 +203,7 @@ async function openLab(opt = {}) {
     const lBoss = el('select', {}, ...[...boss.options].map((o) => el('option', { value: o.value }, o.textContent)));
     const lOut = el('div', {}); let lPrev = null; let lTimer = null;
     const lTick = async () => {
-      if (livePane.hidden || $('#modal').hidden) return;
+      if (livePane.hidden || !panelOn('lab')) return;
       const m2 = await dash.invoke('lab-me', accId); if (!m2) { lOut.replaceChildren(el('p', {}, 'ตัวละครไม่ได้ออนไลน์')); return; }
       let pr; try { pr = await dash.invoke('lab-predict', { weights: true, job: m2.job, level: m2.level, jobLevel: m2.jobLevel, stats: m2.stats, basics: m2.skills, target: lBoss.value, guild: m2.guildLevel || 0, c2Job: (m2.c2info && m2.c2info.jobLevel) || 50, acc: accId, loadout: { ...(m2.loadout || {}), wRefine: m2.wRefine, sRefine: m2.sRefine }, current: { skills: m2.skills, evo: m2.evo, traits: m2.traits, c2: m2.c2, c2tr: m2.c2tr || {} } }); } catch (e) { lOut.replaceChildren(el('p', {}, '✖ ' + e.message)); return; }
       const d = lPrev ? pr.withCombos - lPrev : 0; lPrev = pr.withCombos;
@@ -232,7 +231,7 @@ async function openLab(opt = {}) {
     };
     lBoss.addEventListener('change', () => { lPrev = null; lTick(); });
     livePane.append(el('div', { class: 'lab-form' }, el('label', {}, 'เป้า ', lBoss)), lOut, abBox(accId));
-    livePane.start = () => { lTick(); clearInterval(lTimer); lTimer = setInterval(() => { if ($('#modal').hidden) { clearInterval(lTimer); return; } lTick(); }, 10000); };
+    livePane.start = () => { lTick(); clearInterval(lTimer); lTimer = setInterval(() => { if (!panelAlive('lab', livePane)) { clearInterval(lTimer); return; } if (panelOn('lab')) lTick(); }, 10000); };
   } else {
     cardPane.append(el('p', { class: 'hint' }, 'เลือกตัวละครที่ออนไลน์อยู่ เพื่อจัดการ์ดจากการ์ดที่มี'));
     livePane.append(el('p', { class: 'hint' }, 'เลือกตัวละครที่ออนไลน์อยู่เพื่อดูบิลด์ปัจจุบันแบบสด'));
@@ -271,7 +270,7 @@ function abBox(accId) {
   const start = async (phase) => {
     const r = await dash.invoke('ab-start', accId, phase, +mins.value, label.value);
     if (!r || !r.ok) { out.textContent = (r && r.error) || 'เริ่มไม่ได้'; return; }
-    clearInterval(timer); timer = setInterval(() => { if ($('#modal').hidden) { clearInterval(timer); return; } show(); }, 5000); show();
+    clearInterval(timer); timer = setInterval(() => { if (!document.body.contains(out)) { clearInterval(timer); return; } if (panelOn('lab')) show(); }, 5000); show();
   };
   return el('div', { class: 'lab-card' },
     el('div', { class: 'lab-top' }, el('b', {}, '🔬 ทดลองจริง (A/B): ให้เกมตัดสินว่าเปลี่ยนแล้วดีขึ้นจริงไหม')),

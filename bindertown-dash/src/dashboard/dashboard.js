@@ -129,12 +129,12 @@ function profileButtons(a) {
     b.push(el('button', { title: 'โหลดหน้าเกมใหม่ (เหมือน Ctrl+R) ตอนเกมค้าง', onclick: () => dash.invoke('reload', a.id) }, '⟳ รีเฟรช'));
     b.push(el('button', { class: 'primary', title: 'ดูและเล่นเกมของบัญชีนี้ในโปรแกรม ไม่ต้องเปิดหน้าต่างแยก', onclick: () => openScreens([a.id]) }, '📺 ดูจอ'));
     if (!a.hidden) b.push(el('button', { title: 'ซ่อนหน้าต่างแยก (เกมยังเล่นต่อ ดูได้ที่ 📺 จอเกม)', onclick: () => dash.invoke('hide', a.id) }, '◌ ซ่อนหน้าต่าง'));
-    b.push(el('button', { class: 'danger', title: 'ตัวละครออกจากเกม Auto Play หยุด (บัญชียังอยู่ในรายการ)', onclick: () => {
-      if (confirm(`ปิดเกมของ ${a.name}? ตัวละครจะออกจากเกม`)) dash.invoke('close', a.id);
+    b.push(el('button', { class: 'danger', title: 'ตัวละครออกจากเกม Auto Play หยุด (บัญชียังอยู่ในรายการ)', onclick: async () => {
+      if (await reviewConfirm(`ปิดเกมของ ${a.name}`, ['ตัวละครจะออกจากเกม Auto Play หยุด', 'บัญชียังอยู่ในรายการ เปิดใหม่ได้'], 'ปิดเกม')) dash.invoke('close', a.id);
     } }, '✕ ปิดเกม'));
   }
-  b.push(el('button', { class: 'danger', title: 'ลบบัญชีออกจากรายการ', onclick: () => {
-    if (confirm(`ลบ ${a.name} ออกจากรายการ? การล็อกอินของบัญชีนี้จะถูกลบด้วย`)) { dash.invoke('remove', a.id); selected = null; }
+  b.push(el('button', { class: 'danger', title: 'ลบบัญชีออกจากรายการ', onclick: async () => {
+    if (await reviewConfirm(`ลบบัญชี ${a.name}`, ['เอาออกจากรายการ และลบการล็อกอินของบัญชีนี้ในเครื่อง', 'ของในเกมไม่ถูกแตะ · เพิ่มกลับได้แต่ต้องล็อกอินใหม่'], 'ลบบัญชี')) { dash.invoke('remove', a.id); selected = null; }
   } }, 'ลบ'));
   return b;
 }
@@ -546,14 +546,17 @@ function renderBosses() {
 }
 
 // ---------- one confirm step for what cannot be undone (approvals.js): the whole list first, then the same code back ----------
+// one review step for everything that cannot be undone (studio.js reviewAsk: the same dialog everywhere in the app)
 async function approve(kind, args) {
   let p = await dash.invoke('approval-ask', { kind, args }).catch((e) => ({ ok: false, text: e.message }));
+  let changed = false;
   for (let round = 0; round < 3; round++) {
     if (!p || !p.ok) return { ok: false, error: (p && p.text) || 'ทำไม่ได้' };
-    if (!confirm(`${p.text.replace(/\n?พิมพ์ "ยืนยัน \d{4}"[^\n]*$/, '')}\n\nกด OK เพื่อทำตามรายการนี้ (ทำครั้งเดียว)`)) { dash.invoke('approval-cancel'); return { ok: false, cancelled: true, error: 'ยกเลิกแล้ว ไม่ได้ทำอะไร' }; }
+    const yes = await reviewAsk(p, changed); // eslint-disable-line no-await-in-loop
+    if (!yes) { dash.invoke('approval-cancel'); return { ok: false, cancelled: true, error: 'ยกเลิกแล้ว ไม่ได้ทำอะไร' }; }
     const r = await dash.invoke('approval-confirm', p.code); // eslint-disable-line no-await-in-loop
     if (!r || !r.changed) return r || { ok: false, error: 'ไม่สำเร็จ' };
-    p = { ok: !!r.code, code: r.code, text: r.text }; // the list moved since it was shown: nothing done, the new list
+    p = { ok: !!r.code, code: r.code, text: r.text, preview: r.preview, ttlMs: r.ttlMs }; changed = true; // the list moved since it was shown: nothing done, the new list
   }
   return { ok: false, error: 'รายการเปลี่ยนบ่อยเกินไป ลองใหม่' };
 }
@@ -686,7 +689,7 @@ async function openNpcSell() {
       const items = rows.filter((r) => r.box.checked).map((r) => ({ itemId: r.g.id, qty: r.g.qty || 1 }));
       if (!items.length) return;
       const rich = items.filter((x) => worth(ip[x.itemId]) >= min).length;
-      if (rich && !confirm(`⚠ มี ${rich} ชิ้นที่ราคาตลาด ≥ ${short(min)} G ขายให้ NPC จริงไหม?`)) return;
+      if (rich && !(await reviewConfirm('ขายของมีราคาให้ NPC', [`มี ${rich} ชิ้นที่ราคาตลาด ≥ ${short(min)} G`, 'ขายให้ NPC ได้น้อยกว่าตลาดมาก'], 'ขายต่อ'))) return;
       const r = await cmd('sellNpc', { items }); if (r && r.ok) closeModal();
     } }, 'ขายให้ NPC ', count, ' ชิ้น'), total),
   ]);
@@ -852,8 +855,10 @@ function renderNow() {
   const a = state.accounts.find((x) => x.id === selected);
   $('#detail').hidden = !a;
   renderEvents();
-  // the 📺 game screens or the all-accounts view cover the character page: nothing under them is built (it is when they close)
-  if ((typeof scrOn !== 'undefined' && scrOn) || (typeof sleepOn !== 'undefined' && sleepOn)) return;
+  if (typeof scrOn !== 'undefined' && scrOn) renderScreens();
+  if (typeof studioRender === 'function') studioRender();
+  // the character page is built only while it is on screen (the monitor, the logbook ... need none of it)
+  if (!charShown() || (typeof sleepOn !== 'undefined' && sleepOn)) return;
   if (a) {
     renderCompat(a);
     renderProfile(a);
@@ -953,53 +958,9 @@ $('#chat-toggle').addEventListener('click', (e) => { e.stopPropagation(); setCha
 $('#chat-panel').addEventListener('click', () => { if (document.querySelector('.logs').classList.contains('chat-min')) setChatMin(false); });
 try { setChatMin(localStorage.getItem('chatMin') === '1'); } catch { /* storage off */ }
 
-$('#lab-btn').addEventListener('click', () => openLab());
-$('#mkt-btn').addEventListener('click', () => openMarketWatch());
-$('#price-btn').addEventListener('click', () => openPriceCheck());
 
-// ---------- "สรุปเมื่อคืน" (read only): from the app's own minute-by-minute journal; time the app was closed = "ไม่มีข้อมูล", never 0 ----------
-const NO_DATA = 'ไม่มีข้อมูล';
-const hm = (min) => (min == null ? NO_DATA : min >= 60 ? `${Math.floor(min / 60)} ชม. ${min % 60} นาที` : `${min} นาที`);
-const clock = (t) => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const goldTxt = (n) => `${Math.round(n).toLocaleString('en-US')} G`;
-async function openOvernight(opts = {}) {
-  const r = await dash.invoke('overnight-summary', opts);
-  if (!r || !r.accounts) return;
-  const from = el('input', { type: 'time', value: r.night.from, 'aria-label': 'เริ่ม' });
-  const to = el('input', { type: 'time', value: r.night.to, 'aria-label': 'ถึง' });
-  const ago = r.nightsAgo || 0;
-  const go = (n, which = r.which) => openOvernight({ from: from.value, to: to.value, nightsAgo: n, which });
-  const back = { 'user': 'ผู้ใช้สั่งโหลดใหม่', self: 'กลับมาเอง', notYet: 'ยังไม่กลับ', unknown: NO_DATA };
-  const card = (a) => {
-    const rec = a.received;
-    const dropRows = a.drops == null ? [el('li', {}, NO_DATA)] : a.drops.length ? a.drops.map((d) => el('li', {},
-      `${clock(d.at)} · ${d.cause} · ${back[d.back] || d.back}${d.outMin != null ? ` (หลุด ${hm(d.outMin)})` : ''}`)) : [el('li', {}, 'ไม่หลุดเลย')];
-    return el('div', { class: 'night-card' },
-      el('h4', {}, a.name),
-      el('p', {}, 'ออนไลน์: ', el('b', {}, hm(a.onlineMin)), a.missingMin > 0 && a.onlineMin != null ? el('span', { class: 'hint' }, ` · ไม่มีข้อมูล ${hm(a.missingMin)} (แอปปิด)`) : null),
-      el('p', {}, `หลุด: ${a.drops == null ? NO_DATA : `${a.drops.length} ครั้ง`}`),
-      el('ul', { class: 'night-drops' }, ...dropRows),
-      el('p', {}, 'เงินที่ได้รับจริง: ', el('b', {}, rec ? goldTxt(rec.net) : NO_DATA), rec && a.missingMin > 0 ? el('span', { class: 'hint' }, ' (เฉพาะช่วงที่มีข้อมูล)') : null),
-      rec ? el('p', { class: 'hint' }, `มอน ${goldTxt(rec.kill)} · ขาย NPC ${goldTxt(rec.npc)} · ย่อย ${goldTxt(rec.salvage)} · ตลาด ${goldTxt(rec.market)}${rec.fee ? ` · ค่าลงตลาด −${goldTxt(rec.fee)}` : ''}`) : null,
-      a.unconfirmed > 0 ? el('p', {}, 'ยังยืนยันยอดไม่ได้ (ไม่นับเป็นรายได้): ', el('b', {}, goldTxt(a.unconfirmed))) : null,
-      el('p', {}, 'ของที่ยังไม่ขาย (ราคา NPC, ยังไม่ใช่เงิน): ', el('b', {}, a.unsold == null ? NO_DATA : goldTxt(a.unsold))));
-  };
-  const stateTxt = r.which === 'tonight' ? (r.state === 'notStarted' ? ' · ยังไม่เริ่ม' : ' · กำลังบันทึก (ถึงตอนนี้)') : '';
-  openModal(r.which === 'tonight' ? '🌙 คืนนี้' : '🌙 สรุปเมื่อคืน', [
-    el('div', { class: 'row' },
-      el('button', { class: 'tiny', 'aria-pressed': String(r.which !== 'tonight'), onclick: () => go(0, 'last') }, 'เมื่อคืน'),
-      el('button', { class: 'tiny', 'aria-pressed': String(r.which === 'tonight'), onclick: () => go(0, 'tonight') }, 'คืนนี้')),
-    el('p', { class: 'hint' }, `${clock(r.from)} – ${clock(r.to)}${stateTxt} (เวลาเครื่องนี้) · อ่านอย่างเดียว · ไม่นับยอด Gold ในกระเป๋าเป็นรายได้ · ช่วงที่แอปปิดแสดง "${NO_DATA}"`),
-    el('div', { class: 'row' }, 'ช่วงเวลา ', from, ' – ', to,
-      el('button', { class: 'tiny', onclick: () => go(ago) }, 'ดู'),
-      r.which === 'tonight' ? null : el('button', { class: 'tiny', onclick: () => go(ago + 1) }, '◀ คืนก่อน'),
-      ago > 0 && r.which !== 'tonight' ? el('button', { class: 'tiny', onclick: () => go(ago - 1) }, 'คืนถัดไป ▶') : null),
-    el('div', { class: 'night-grid' }, ...r.accounts.map(card)),
-  ]);
-  $('#modal').classList.add('wide');
-}
-$('#night-btn').addEventListener('click', () => openOvernight());
-$('#bots-btn').addEventListener('click', () => openBots());
+// "สรุปเมื่อคืน" is the สมุดบันทึก page now (studio.js)
+
 
 
 // ---------- real-time market watch ----------
@@ -1020,15 +981,13 @@ for (const sec of document.querySelectorAll('[data-fold]')) {
   h.classList.add('foldable'); h.title = 'คลิกเพื่อย่อ/ขยาย';
   h.addEventListener('click', (e) => { if (e.target.closest('button,input')) return; set(!sec.classList.contains('folded')); });
 }
-$('#toggle-all').addEventListener('click', () => dash.invoke('toggle-all'));
-$('#toggle-settings').addEventListener('click', () => dash.invoke('open-settings'));
 
-dash.onState((s) => { state = s; render(); if (sleepOn) renderSleep(); if (scrOn) renderScreens(); });
+dash.onState((s) => { state = s; render(); if (sleepOn) renderSleep(); });
 initScreens();
 dash.invoke('state').then((s) => { state = s; render(); refreshDetail(); });
 setInterval(() => {
   if (typeof sleepOn !== 'undefined' && sleepOn) return;
-  if (typeof scrOn !== 'undefined' && scrOn) return; // the game screens need no character detail
+  if (!charShown()) return; // only the character page needs the detail every second
   if (!document.hasFocus() && Date.now() - lastDetailAt < 3000) return;
   lastDetailAt = Date.now(); refreshDetail();
 }, 1000);
@@ -1049,6 +1008,5 @@ if (dash.platform === 'darwin') {
 }
 
 // ---------- sleep view: every account at a glance, like the game's own sleep screen, live ----------
-$('#sleep-btn').addEventListener('click', () => setSleep(true));
 $('#sl-exit').addEventListener('click', () => setSleep(false));
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && sleepOn) setSleep(false); });

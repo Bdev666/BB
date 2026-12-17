@@ -95,17 +95,16 @@ async function openMarketWatch() {
       })));
   };
   every.addEventListener('change', async () => { await dash.invoke('mw-every', +every.value || 2); load(); });
-  openModal('📈 ตลาดกลางเรียลไทม์', [
+  openPanel('market', 'ตลาดกลางเรียลไทม์', [
     el('div', { class: 'lab-row' }, q, el('small', { class: 'hint' }, ' เกรด '), grade),
     found, checkOut, fromBag,
     el('div', { class: 'lab-row' }, el('small', {}, 'อัปเดตทุก '), every, el('small', {}, ' นาที · '), status),
     table,
     el('p', { class: 'hint' }, 'ราคาตามชนิด + เกรด เหมือนตารางตลาดในเกม · ถูกสุดตอนนี้ = ประกาศที่ถูกที่สุด · ขายล่าสุด = ราคาที่ขายได้จริงครั้งล่าสุด · แจ้งเตือนผ่าน Windows และ Telegram (ถ้าเปิดไว้) เมื่อราคาข้ามเส้นที่ตั้ง'),
   ]);
-  $('#modal').classList.add('wide');
   load();
   clearInterval(mwTimer);
-  mwTimer = setInterval(() => { if ($('#modal').hidden || !document.querySelector('.mw-table, .mw-found')) { clearInterval(mwTimer); return; } load(); }, 3000);
+  mwTimer = setInterval(() => { if (!document.querySelector('.mw-table, .mw-found')) { clearInterval(mwTimer); return; } if (panelOn('market')) load(); }, 3000);
 }
 
 // the price checker: every account's gear (locked too: looking touches nothing), one piece read part by part and priced
@@ -141,12 +140,11 @@ async function openPriceCheck() {
     } }, `🔎 ค้นตลาด: ${m.kind === 'ins' ? 'Inscription' : 'Set'} ${m.name}`) : '');
   }, 250); };
   q.addEventListener('input', draw); onlyMarked.addEventListener('change', draw);
-  openModal('🔍 เช็คราคาละเอียด', [
+  openPanel('price', 'เช็คราคาละเอียด', [
     el('div', { class: 'lab-row' }, q, el('label', { class: 'hint' }, onlyMarked, ' เฉพาะชิ้นที่มี Inscription / Set / งานที่ลงไป')), markRow,
     list, out,
     el('p', { class: 'hint' }, 'ราคาขายจริงของเกมเก็บแยกแค่ "ชนิด + เกรด" · ราคาของ Inscription / Set มาจากราคาที่คนตั้งขายชิ้นที่มีแบบเดียวกัน (ยังไม่ใช่ราคาที่ขายออก) · เช็คราคาไม่แตะของในกระเป๋า'),
   ]);
-  $('#modal').classList.add('wide');
   try { bag = await dash.invoke('price-bag'); } catch { bag = []; }
   draw();
 }

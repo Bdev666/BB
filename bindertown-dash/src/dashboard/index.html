@@ -4,138 +4,224 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob: https://wiki.bindertowngame.com">
   <title>BinderDash</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="studio.css">
 </head>
 <body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true"><defs>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-6-9h3l2-3 2 5 2-2h3"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M6 20h14V4H7a3 3 0 0 0-3 3v11a2 2 0 0 1 2-2h14M8 8h8m-8 4h5"/></symbol>
+    <symbol id="i-tool" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 13h18m-11 0v3h4v-3"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M6 4v5m0 4v7m6-16v10m0 3v3m6-16v2m0 4v10M3 9h6m0 8h6m0-11h6"/></symbol>
+    <symbol id="i-tiles" viewBox="0 0 24 24"><rect x="4" y="5" width="7" height="14" rx="1"/><rect x="14" y="5" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="5" rx="1"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 6v4m0 3v.1"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="i-lab" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M7 15h10"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14v11H9l-4 4V5Zm3 4h8m-8 3h5"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l2 12H3L5 8Zm4 0V6a3 3 0 0 1 6 0v2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M8 16l3-4 3 2 5-7"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15A8 8 0 1 1 9 4a7 7 0 0 0 11 11Z"/></symbol>
+    <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+  </defs></svg>
   <div id="sleep" class="sleep" hidden>
     <div class="sl-head"><div class="sl-clock" id="sl-clock">--:--</div><div class="sl-sub" id="sl-sub"></div></div>
     <div class="sl-grid" id="sl-grid"></div>
-    <div class="sl-foot"><button id="sl-exit" class="primary">☀ กลับ Dashboard</button><small>หน้าต่างเกมที่ซ่อนไว้จะกลับมาเอง · กด Esc ก็ได้</small></div>
+    <div class="sl-foot"><button id="sl-exit" class="primary">กลับ Dashboard</button><small>หน้าต่างเกมที่ซ่อนไว้จะกลับมาเอง · กด Esc ก็ได้</small></div>
   </div>
-  <nav class="rail" aria-label="เมนู">
-    <img src="../assets/logo-64.png" alt="BinderDash" class="rail-logo" title="BinderDash">
-    <button id="screens-btn" class="ri" title="จอเกมในโปรแกรม: ดูและเล่นได้พร้อมกัน 3 จอ ไม่ต้องเปิดหน้าต่างแยก"><span>📺</span><small>จอเกม</small></button>
-    <button id="bots-btn" class="ri" title="ผู้ช่วย: ผู้เฝ้าจอ · คุยกับโปรแกรม · บอทตลาด · ผู้คุมตัวละคร · ผู้ตรวจโปรแกรม"><span>🤖</span><small>ผู้ช่วย</small></button>
-    <button id="mkt-btn" class="ri" title="ติดตามราคาตลาดกลางแบบเรียลไทม์ · เช็คราคาไอเทมใดก็ได้"><span>📈</span><small>ตลาด</small></button>
-    <button id="price-btn" class="ri" title="เช็คราคาละเอียดทีละชิ้น: Inscription / Set / Affix + ราคาขายจริง"><span>🔍</span><small>เช็คราคา</small></button>
-    <button id="lab-btn" class="ri" title="หาชุดสกิลที่แรงที่สุด (ฟาร์ม / ตีบอส) ด้วยตัวคำนวณดาเมจของเกมเอง"><span>🧪</span><small>บิลด์</small></button>
-    <button id="night-btn" class="ri" title="สรุปเมื่อคืน: ออนไลน์กี่ชั่วโมง หลุดกี่ครั้ง เงินที่ได้รับจริง (อ่านอย่างเดียว)"><span>🌙</span><small>เมื่อคืน</small></button>
-    <button id="sleep-btn" class="ri" title="ดูทุกบัญชีพร้อมกันบนจอเดียว (อัปเดตทุกวินาที)"><span>🖥</span><small>จอรวม</small></button>
-    <button id="toggle-all" class="ri" title="ซ่อน/แสดงหน้าต่างเกมทุกบัญชีพร้อมกัน"><span>👁</span><small>ซ่อนเกม</small></button>
-    <div class="rail-gap"></div>
-    <button id="update-btn" class="ri update" hidden title="มีเวอร์ชันใหม่ กดเพื่ออัปเดต"></button>
-    <button id="toggle-settings" class="ri" title="ตั้งค่า"><span>⚙</span><small>ตั้งค่า</small></button>
-    <small class="rail-ver" id="app-ver"></small>
-  </nav>
-
-  <div class="stage">
-  <header class="topbar">
-    <div class="acc-strip">
-      <div id="accounts" class="acc-tabs"></div>
-      <button id="add" class="add" title="เพิ่มบัญชี (สูงสุด 10)">＋</button>
-      <button id="all-btn" class="all" title="สั่งทุกบัญชีที่อยู่ในเกมพร้อมกัน">ทุกบัญชี ▾</button>
-    </div>
-    <div class="kpis">
-      <span>ออนไลน์ <b id="k-online">0 / 0</b></span>
-      <span>Silver รวม <b id="k-silver">-</b></span>
-      <span hidden>Silver จากมอน <b id="k-silver-run" class="pos">-</b></span>
-      <span hidden>รายได้/ชม. <b id="k-income" class="gold">-</b></span>
-      <span>คนในเซิร์ฟ <b id="k-server">-</b></span>
+  <header class="top">
+    <div class="brand"><img src="../assets/logo.svg" alt="" class="logo">BinderDash <span class="studio-word">STUDIO</span></div>
+    <nav id="nav" class="nav" aria-label="พื้นที่หลัก">
+      <button data-page="watch"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>จอเฝ้าฟาร์ม</button>
+      <button data-page="log"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>สมุดบันทึก</button>
+      <button data-page="tools"><svg class="ico" aria-hidden="true"><use href="#i-tool"/></svg>เครื่องมือ</button>
+      <button data-page="setup"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ตั้งค่า</button>
+    </nav>
+    <div class="topright">
+      <button id="update-btn" class="update" hidden title="มีเวอร์ชันใหม่ กดเพื่อดูและอัปเดต"></button>
+      <label class="themebox"><span>ธีม</span><select id="theme-top" aria-label="ธีมแอป"></select></label>
+      <small class="ver" id="app-ver"></small>
     </div>
   </header>
 
-  <div id="events" class="events" hidden></div>
-  <div id="banner" class="banner" hidden></div>
+  <div id="banner" class="banner" role="status" hidden></div>
 
-  <section id="screens" class="screens" hidden>
-    <div class="scr-head">
-      <b>📺 จอเกม</b>
-      <div class="chips scr-pick" id="scr-pick"></div>
-      <small class="hint">คลิกในจอเพื่อเล่น · จอที่มีกรอบฟ้ารับคีย์บอร์ด · ได้พร้อมกัน 3 จอ</small>
-      <button id="scr-close" class="tiny">✕ กลับ</button>
+  <main class="stage" id="stage">
+  <!-- 01 จอเฝ้าฟาร์ม -->
+  <section id="pg-watch" class="page" aria-labelledby="h-watch">
+    <div class="titlebar">
+      <div><p class="eyebrow">01 / จอสด</p><h1 id="h-watch">จอเฝ้าฟาร์ม</h1><p class="muted">เลือกบัญชีจากแถบด้านล่าง หรือกดสัญญาณด้านขวาเพื่อไปจอที่มีเรื่อง · ดูภาพอย่างเดียวไม่ส่งอะไรเข้าเกม</p></div>
+      <div class="switch" role="group" aria-label="รูปแบบจอ">
+        <button id="v-single" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>จอเดียว</button>
+        <button id="v-grid" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-tiles"/></svg>จอรวม</button>
+      </div>
     </div>
-    <div class="scr-grid" id="scr-grid"></div>
+    <div id="events" class="events" hidden></div>
+    <div class="workspace">
+      <section class="viewer" aria-label="พื้นที่แสดงเกม">
+        <header class="vhead">
+          <div><span class="mono" id="v-num">จอ –</span><b id="v-name">–</b><span class="status" id="v-status">–</span></div>
+          <div class="vtools"><span class="mono" id="v-age"></span>
+            <button id="v-control" class="ctl-btn" aria-pressed="false" title="ให้จอนี้รับเมาส์และคีย์บอร์ด (กด Esc เพื่อหยุด)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span>เล่นจอนี้</span></button>
+            <button id="v-window" class="ghost-btn" title="เปิดเป็นหน้าต่างแยก (ใช้ GPU ของเกมเอง เหมาะกับตีบอส/ลงดัน)"><svg class="ico" aria-hidden="true"><use href="#i-window"/></svg><span>หน้าต่างแยก</span></button>
+          </div>
+        </header>
+        <section id="screens" class="screens">
+          <div class="scr-grid n1" id="scr-grid"></div>
+        </section>
+        <div class="film" id="film" role="group" aria-label="บัญชี"></div>
+      </section>
+      <aside class="queue" aria-labelledby="h-signals">
+        <header><h2 id="h-signals">สัญญาณล่าสุด</h2><b class="status" id="sig-count"></b></header>
+        <div id="signals"></div>
+        <button class="link" data-goto="log">ไปที่สมุดบันทึก <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </aside>
+    </div>
+    <div class="metricline" id="watch-metrics">
+      <div><small>ออนไลน์ตอนนี้</small><strong id="m-online">–</strong></div>
+      <div><small>เงินที่ได้รับจริง · คืนนี้ถึงตอนนี้</small><strong id="m-received">–</strong></div>
+      <div><small>ของที่ยังไม่ขาย · ราคา NPC โดยประมาณ</small><strong id="m-unsold">–</strong></div>
+    </div>
   </section>
 
-
-  <div class="layout">
-    <main class="detail" id="detail">
-      <div id="compat" class="compat" hidden></div>
-      <section class="panel profile">
-        <div class="profile-head">
-          <div class="avatar" id="d-avatar">?</div>
-          <div class="who">
-            <div class="row1"><span id="d-name" class="dname">-</span> <span id="d-status" class="badge"></span></div>
-            <div id="d-sub" class="sub">-</div>
-          </div>
-          <div class="pbuttons" id="d-buttons"></div>
-        </div>
-        <div class="watchstrip" id="d-health"></div>
-        <div class="bars">
-          <div class="barbox"><div class="barlabel"><span class="l-hp">HP</span><span id="d-hp-t"></span></div><div class="bar hp"><i id="d-hp"></i></div></div>
-          <div class="barbox"><div class="barlabel"><span class="l-sp">SP</span><span id="d-sp-t"></span></div><div class="bar sp"><i id="d-sp"></i></div></div>
-          <div class="barbox wide"><div class="barlabel"><span class="l-exp">EXP <small id="d-exp-eta"></small></span><span id="d-exp-t"></span></div><div class="bar exp"><i id="d-exp"></i></div></div>
-        </div>
-        <div class="statsrow">
-          <div class="attrs" id="d-attrs"></div>
-          <div class="buffs" id="d-buffs"></div>
-        </div>
-        <div class="controls" id="d-controls"></div>
-        <div class="daily" id="d-daily"></div>
-        <div class="advice" id="d-advice"></div>
-      </section>
-
-      <div class="logs">
-        <section class="panel log">
-          <div class="log-head"><h3>เหตุการณ์</h3><div class="chips" id="ev-chips"></div><button id="ev-fold" class="mini-btn fold-btn" title="ย่อ/ขยายช่องเหตุการณ์ (ดาเมจ) ขึ้นลง">ย่อ ▴</button></div>
-          <div class="lines" id="ev-lines"></div>
-        </section>
-        <section class="panel log chat" id="chat-panel">
-          <div class="log-head"><h3>แชท</h3><div class="chips" id="chat-chips"></div>
-            <button id="chat-toggle" class="mini-btn" title="ย่อ/ขยายช่องแชท">ย่อ ▸</button></div>
-          <div class="lines" id="chat-lines"></div>
-          <form class="chat-send" id="chat-form" autocomplete="off">
-            <select id="chat-ch" title="ช่องแชท">
-              <option value="map">แมพ</option><option value="world">โลก</option><option value="party">ปาร์ตี้</option>
-              <option value="guild">กิลด์</option><option value="trade">เทรด</option><option value="whisper">กระซิบ</option>
-            </select>
-            <input id="chat-to" placeholder="ถึงใคร" maxlength="20">
-            <input id="chat-text" placeholder="พิมพ์ข้อความ แล้ว Enter" maxlength="200">
-            <button type="submit">ส่ง</button>
-          </form>
-        </section>
+  <!-- 02 สมุดบันทึก -->
+  <section id="pg-log" class="page" aria-labelledby="h-log" hidden>
+    <div class="titlebar">
+      <div><p class="eyebrow">02 / บันทึกการเล่น</p><h1 id="h-log">สมุดบันทึก</h1><p class="muted" id="log-sub"></p></div>
+      <div class="switch" role="group" aria-label="คืนไหน">
+        <button data-night="last" aria-pressed="true">เมื่อคืน</button>
+        <button data-night="tonight" aria-pressed="false">คืนนี้</button>
       </div>
-    </main>
+    </div>
+    <div class="logctl">
+      <label>ช่วงเวลา <input type="time" id="log-from" aria-label="เริ่ม"></label><span aria-hidden="true">–</span><label class="sr">ถึง</label><input type="time" id="log-to" aria-label="ถึง">
+      <button id="log-apply" class="btn soft">ใช้ช่วงนี้</button>
+      <span class="spacer"></span>
+      <button id="log-prev" class="btn soft">◀ คืนก่อน</button>
+      <button id="log-next" class="btn soft">คืนถัดไป ▶</button>
+    </div>
+    <div id="log-body"></div>
+  </section>
 
-    <aside class="rightcol">
-      <section class="panel mapbox">
-        <div class="maphead"><b id="d-map">แผนที่</b><small id="d-map-sub"></small></div>
-        <div class="mapwrap">
-          <img id="map-bg" alt="" hidden>
-          <canvas id="minimap" width="320" height="240"></canvas>
+  <!-- 03 เครื่องมือ -->
+  <section id="pg-tools" class="page" aria-labelledby="h-tools" hidden>
+    <div id="tools-home">
+      <div class="titlebar"><div><p class="eyebrow">03 / เครื่องมือ</p><h1 id="h-tools">เครื่องมือ</h1><p class="muted">เข้าเครื่องมือที่ต้องใช้ แต่ละอันมีปุ่มกลับ และจำหน้าที่ค้างไว้เมื่อกลับมา</p></div></div>
+      <div class="tools" id="tools-list"></div>
+    </div>
+    <div id="tool-host" hidden>
+      <div class="toolbar">
+        <button id="tool-back" class="btn soft"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>เครื่องมือ</button>
+        <h1 id="tool-title" tabindex="-1"></h1>
+      </div>
+      <div id="tool-panes"></div>
+      <div id="tool-character" class="tool-pane" hidden>
+        <div class="acc-strip">
+          <div id="accounts" class="acc-tabs"></div>
+          <button id="add" class="add" title="เพิ่มบัญชี (สูงสุด 10)">＋</button>
+          <button id="all-btn" class="all" title="สั่งทุกบัญชีที่อยู่ในเกมพร้อมกัน">ทุกบัญชี ▾</button>
         </div>
-      </section>
-      <section class="panel">
-        <div class="counts">
-          <div><b id="c-mon">0</b><span>มอน</span></div>
-          <div><b id="c-ply">0</b><span>ผู้เล่น</span></div>
-          <div><b id="c-drop">0</b><span>ของตก</span></div>
+        <div class="kpis">
+          <span>ออนไลน์ <b id="k-online">0 / 0</b></span>
+          <span>Silver คงเหลือรวม <b id="k-silver">-</b></span>
+          <span hidden>Silver จากมอน <b id="k-silver-run" class="pos">-</b></span>
+          <span hidden>รายได้/ชม. <b id="k-income" class="gold">-</b></span>
+          <span>คนในเซิร์ฟ <b id="k-server">-</b></span>
         </div>
-      </section>
-      <section class="panel bosses" data-fold="bosses">
-        <h3><span class="ttl">👑 บอส</span><span class="sum" id="boss-sum"></span><small class="hint" id="boss-note"></small></h3>
-        <div id="bosses"></div>
-      </section>
-      <section class="panel hivalue" data-fold="hivalue">
-        <h3><span class="ttl">💎 ของมีค่า</span><span class="sum" id="hv-sum"></span><small class="hint" id="hv-note"></small></h3>
-        <div id="hivalue"></div>
-      </section>
-      <section class="panel bag" data-fold="bag">
-        <h3><span class="ttl">🎒 กระเป๋า</span><span class="sum" id="bag-sum"></span><button class="ptool" id="bag-max" title="ขยายกระเป๋าเต็มคอลัมน์ / กลับปกติ">⤢</button></h3>
-        <div id="bag"></div>
-      </section>
-    </aside>
-  </div>
+  <div class="layout">
+        <div class="detail" id="detail">
+          <div id="compat" class="compat" hidden></div>
+          <section class="panel profile">
+            <div class="profile-head">
+              <div class="avatar" id="d-avatar">?</div>
+              <div class="who">
+                <div class="row1"><span id="d-name" class="dname">-</span> <span id="d-status" class="badge"></span></div>
+                <div id="d-sub" class="sub">-</div>
+              </div>
+              <div class="pbuttons" id="d-buttons"></div>
+            </div>
+            <div class="watchstrip" id="d-health"></div>
+            <div class="bars">
+              <div class="barbox"><div class="barlabel"><span class="l-hp">HP</span><span id="d-hp-t"></span></div><div class="bar hp"><i id="d-hp"></i></div></div>
+              <div class="barbox"><div class="barlabel"><span class="l-sp">SP</span><span id="d-sp-t"></span></div><div class="bar sp"><i id="d-sp"></i></div></div>
+              <div class="barbox wide"><div class="barlabel"><span class="l-exp">EXP <small id="d-exp-eta"></small></span><span id="d-exp-t"></span></div><div class="bar exp"><i id="d-exp"></i></div></div>
+            </div>
+            <div class="statsrow">
+              <div class="attrs" id="d-attrs"></div>
+              <div class="buffs" id="d-buffs"></div>
+            </div>
+            <div class="controls" id="d-controls"></div>
+            <div class="daily" id="d-daily"></div>
+            <div class="advice" id="d-advice"></div>
+          </section>
+    
+          <div class="logs">
+            <section class="panel log">
+              <div class="log-head"><h3>เหตุการณ์</h3><div class="chips" id="ev-chips"></div><button id="ev-fold" class="mini-btn fold-btn" title="ย่อ/ขยายช่องเหตุการณ์ (ดาเมจ) ขึ้นลง">ย่อ ▴</button></div>
+              <div class="lines" id="ev-lines"></div>
+            </section>
+            <section class="panel log chat" id="chat-panel">
+              <div class="log-head"><h3>แชท</h3><div class="chips" id="chat-chips"></div>
+                <button id="chat-toggle" class="mini-btn" title="ย่อ/ขยายช่องแชท">ย่อ ▸</button></div>
+              <div class="lines" id="chat-lines"></div>
+              <form class="chat-send" id="chat-form" autocomplete="off">
+                <select id="chat-ch" title="ช่องแชท">
+                  <option value="map">แมพ</option><option value="world">โลก</option><option value="party">ปาร์ตี้</option>
+                  <option value="guild">กิลด์</option><option value="trade">เทรด</option><option value="whisper">กระซิบ</option>
+                </select>
+                <input id="chat-to" placeholder="ถึงใคร" maxlength="20">
+                <input id="chat-text" placeholder="พิมพ์ข้อความ แล้ว Enter" maxlength="200">
+                <button type="submit">ส่ง</button>
+              </form>
+            </section>
+          </div>
+        </div>
+    
+        <aside class="rightcol">
+          <section class="panel mapbox">
+            <div class="maphead"><b id="d-map">แผนที่</b><small id="d-map-sub"></small></div>
+            <div class="mapwrap">
+              <img id="map-bg" alt="" hidden>
+              <canvas id="minimap" width="320" height="240"></canvas>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="counts">
+              <div><b id="c-mon">0</b><span>มอน</span></div>
+              <div><b id="c-ply">0</b><span>ผู้เล่น</span></div>
+              <div><b id="c-drop">0</b><span>ของตก</span></div>
+            </div>
+          </section>
+          <section class="panel bosses" data-fold="bosses">
+            <h3><span class="ttl">👑 บอส</span><span class="sum" id="boss-sum"></span><small class="hint" id="boss-note"></small></h3>
+            <div id="bosses"></div>
+          </section>
+          <section class="panel hivalue" data-fold="hivalue">
+            <h3><span class="ttl">💎 ของมีค่า</span><span class="sum" id="hv-sum"></span><small class="hint" id="hv-note"></small></h3>
+            <div id="hivalue"></div>
+          </section>
+          <section class="panel bag" data-fold="bag">
+            <h3><span class="ttl">🎒 กระเป๋า</span><span class="sum" id="bag-sum"></span><button class="ptool" id="bag-max" title="ขยายกระเป๋าเต็มคอลัมน์ / กลับปกติ">⤢</button></h3>
+            <div id="bag"></div>
+          </section>
+        </aside>
+      </div>
+    
+          </div>
+    </div>
+  </section>
+
+  <!-- 04 ตั้งค่า -->
+  <section id="pg-setup" class="page" aria-labelledby="h-setup" hidden>
+    <div class="titlebar"><div><p class="eyebrow">04 / ตั้งค่าโปรแกรม</p><h1 id="h-setup">ตั้งค่า</h1><p class="muted">แยกเรื่องบัญชี การแจ้งเตือน และตัวโปรแกรม · ส่วนที่มีผลจริงอยู่แยกด้านล่าง</p></div></div>
+    <div class="prefs" id="setup-body"></div>
+  </section>
+  </main>
 
   <!-- update card: a new version is out -->
   <div class="upd-veil" id="upd" hidden>
@@ -156,14 +242,26 @@
   </div>
 
   <div class="modal" id="modal" hidden>
-    <div class="modal-box">
-      <div class="modal-head"><h3 id="modal-title"></h3><button id="modal-x" class="tiny" title="ปิด">✕</button></div>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head"><h3 id="modal-title"></h3><button id="modal-x" class="tiny" title="ปิด" aria-label="ปิด">✕</button></div>
       <div id="modal-body"></div>
     </div>
   </div>
 
-  </div>
-  <footer hidden>Ctrl+Shift+D เปิด/ปิด Dashboard · F11 เต็มจอ · Ctrl+R โหลดหน้าเกมใหม่</footer>
+  <dialog id="review" class="review" aria-labelledby="rv-title">
+    <form method="dialog" id="rv-form">
+      <p class="eyebrow">ตรวจคำสั่งก่อนทำ</p>
+      <h2 id="rv-title"></h2>
+      <p class="rv-timer" id="rv-timer" role="timer"></p>
+      <div id="rv-body" class="rv-body"></div>
+      <p class="rv-note" id="rv-note"></p>
+      <div class="actions">
+        <button value="cancel" id="rv-cancel" class="btn soft">ยกเลิก ไม่ทำ</button>
+        <button value="ok" id="rv-ok" class="btn danger">ยืนยัน ทำตามรายการนี้</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="maps.js"></script>
   <script src="lab.js"></script>
   <script src="market.js"></script>
@@ -171,5 +269,6 @@
   <script src="bots.js"></script>
   <script src="screens.js"></script>
   <script src="dashboard.js"></script>
+  <script src="studio.js"></script>
 </body>
 </html>

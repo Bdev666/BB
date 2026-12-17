@@ -72,6 +72,8 @@ function summarize(beats, { from, to, accounts, now = Date.now() }) {
     let covered = 0; let online = 0; let fee = 0; let unconfirmed = 0; let anyIncome = false; let uv = null; let uvAt = 0;
     const got = Object.fromEntries(SOURCES.map((s) => [s, 0]));
     const drops = []; let cur = null; let prev = null; // prev: { t, on }
+    const segs = []; // the timeline: [from, to, 'on' | 'drop' | 'off'] in the window; what is not in it is not known (the app was closed)
+    const seg = (a, b, k) => { a = Math.max(a, from); b = Math.min(b, end); if (b <= a) return; const l = segs[segs.length - 1]; if (l && l[2] === k && l[1] === a) l[1] = b; else segs.push([a, b, k]); };
     for (const b of list) {
       const e = b.a[key];
       const joined = prev && b.t - prev.t <= GAP; // continuous with the last beat this account had
@@ -99,6 +101,7 @@ function summarize(beats, { from, to, accounts, now = Date.now() }) {
       } else if (cur && !cur.back && on && joined) {
         cur.back = cur.user || e.u ? 'user' : 'self'; cur.backAt = b.t; cur = null;
       }
+      seg(lo, b.t, on ? 'on' : cur && !cur.back ? 'drop' : 'off');
       prev = { t: b.t, on };
     }
     for (const d of drops) {
@@ -115,6 +118,7 @@ function summarize(beats, { from, to, accounts, now = Date.now() }) {
       missingMin: Math.round(Math.max(0, span - covered) / 60000),
       onlineMin: has ? Math.round(online / 60000) : null,
       drops: has ? drops : null,
+      segments: segs,
       // Gold that came in: null (= "ไม่มีข้อมูล") when nothing of the night is known, else what was seen (partial if missingMin > 0)
       received: has ? { total: sum, ...got, fee, net: sum - fee, any: anyIncome } : null,
       unconfirmed: has ? unconfirmed : null, // "ยังยืนยันยอดไม่ได้": not received, not unsold, not the balance

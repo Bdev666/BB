@@ -82,7 +82,7 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
   waiting.set(code, { code, channel, kind, args, fp: fingerprint(p), preview: p, at: now(), used: false, rest: opts.rest || null });
   byChannel.set(channel, code);
   HUB.log.info(`approval ${code} (${channel}): ${kind} asked`);
-  return { ok: true, pending: code, code, text: render(p, code, channel), preview: p };
+  return { ok: true, pending: code, code, text: render(p, code, channel), preview: p, ttlMs: TTL };
 };
 HUB.approvalRest = (code, rest) => { const a = waiting.get(String(code)); if (a && !a.used) a.rest = rest && rest.length ? rest : null; };
 HUB.approvalWaiting = (channel) => { const a = waiting.get(byChannel.get(channel)); return a && !a.used && now() - a.at <= TTL ? { code: a.code, title: a.preview.title } : null; };
@@ -103,7 +103,7 @@ HUB.approvalConfirm = async function approvalConfirm(channel, code) {
   if (fingerprint(p) !== a.fp) {
     HUB.log.info(`approval ${a.code}: the list changed since the preview -> not done, new preview`);
     const n = await HUB.approvalAsk(channel, a.kind, a.args, { rest: a.rest });
-    return { ok: false, changed: true, pending: n.pending, text: `⚠ รายการเปลี่ยนไปจากที่แสดง (ของถูกล็อก/ขาย/หายไป หรือราคาเปลี่ยน) · ยังไม่ได้ทำอะไร\n\n${n.text}` };
+    return { ok: false, changed: true, pending: n.pending, preview: n.preview, ttlMs: TTL, text: `⚠ รายการเปลี่ยนไปจากที่แสดง (ของถูกล็อก/ขาย/หายไป หรือราคาเปลี่ยน) · ยังไม่ได้ทำอะไร\n\n${n.text}` };
   }
   HUB.log.info(`approval ${a.code} (${channel}): ${a.kind} approved`);
   let out;
