@@ -4,6 +4,7 @@ require('../src/features/worldboss');
 require('../src/features/farm');
 require('../src/features/bag');
 require('../src/features/auditor');
+require('../src/features/bounty');
 H.WORLD_ARENAS = new Set();
 const field = 'southvale_field', town = 'valebrook';
 async function run(opts = {}) {
@@ -45,12 +46,18 @@ async function run(opts = {}) {
     calls.push(m.type);
     if (m.type === 'bankQuery') {
       queries++;
+      if (opts.noQuery && stats.map === field) return opts.noQuery === 'timeout';
+      if (opts.expire) a.remoteBankUntil = 0;
       a.bank = { vaults: opts.full ? [full] : [full, opts.empty || (opts.changed && queries > 1) ? [] : [{ id: 'iron_ore', qty: opts.zero ? 0 : 3 }]] };
       if (opts.player) g.embedHandsAt = Date.now();
       if (opts.interrupt) g.humanCheck = true;
       if (opts.lock) a.locks.add('iron_ore');
     } else if (m.type === 'moveTo') { x = m.x; y = m.y; }
     else if (m.type === 'bankItem') {
+      if (opts.deny && stats.map === field) {
+        if (opts.deny === 'notice') g.lastNotice = { at:Date.now(), text:'Bank ใช้ได้ที่ผู้ดูแลคลังในเมือง' };
+        return opts.deny === 'notice';
+      }
       deposit.push(m);
       if (!opts.timeout) {
         a.bank = structuredClone(a.bank);
@@ -82,6 +89,20 @@ async function run(opts = {}) {
   const expected = [{ type:'bankItem', action:'deposit', vault:1, itemId:'iron_ore', qty:60 }];
   const remote = await run({remote:true});
   assert.deepEqual(remote.deposit, expected); assert.deepEqual(remote.auto, []); assert.deepEqual(remote.route, []);
+  for (const opts of [{noQuery:'denied'}, {noQuery:'timeout'}, {remote:true,noQuery:'denied'},
+    {remote:true,expire:true}, {remote:true,deny:'notice'}, {remote:true,deny:'send'}]) {
+    const fallback = await run(opts);
+    assert.deepEqual(fallback.route, [town,field], JSON.stringify(opts));
+    assert.deepEqual(fallback.deposit, expected);
+    assert.deepEqual(fallback.auto, [false,true]);
+    assert.equal(fallback.account.materialHistory.length,1);
+  }
+  for (const opts of [{noQuery:'denied',settings:{materialWalk:false}}, {noQuery:'denied',stats:{weightPct:80}},
+    {noQuery:'denied',policy:{mode:'custom',items:{}}}, {remote:true,timeout:true}]) {
+    const skipped = await run(opts);
+    assert.deepEqual(skipped.route, []);
+    assert.equal(skipped.account.materialHistory,undefined);
+  }
   const trip = await run();
   assert.deepEqual(trip.deposit, expected);
   assert.deepEqual(trip.route, [town, field]); assert.deepEqual(trip.auto, [false,true]);
@@ -125,5 +146,13 @@ async function run(opts = {}) {
   H.store.save = () => false;
   assert.ok(H.materialSettings(2,all).error);
   assert.deepEqual(other.materialPolicy,selected);
+  const choices = [];
+  H.log = {info(){}};
+  H.pageRun = (_, code) => require('node:vm').runInNewContext(code, { document: {
+    getElementById: id => id === 'buyconfirm' ? {style:{},offsetParent:true,innerText:'วาร์ป ไม่ฟรี 500 Gold'} :
+      {click() { choices.push(id); }}
+  } });
+  await H.answerWarpBox(1, {materialTrip:true});
+  assert.deepEqual(choices,['bcno']);
   console.log('material bank: travel, audit, preview, policies, reserve, history and account isolation passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

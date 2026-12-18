@@ -12,19 +12,19 @@ function stacks(a) {
 const modes = ['existing', 'all', 'custom'];
 const policy = id => HUB.account?.(id)?.materialPolicy || { mode: 'existing', items: {} };
 const matching = (bank, key) => bank.vaults.findIndex(v => v.some(x => x.id === key && x.qty > 0));
-function plan(id, a) {
-  if (!a?.inv || !a.bank?.vaults?.length) return [];
+function plan(id, a, bankKnown = true) {
+  if (!a?.inv || (bankKnown && !a.bank?.vaults?.length)) return [];
   const { mode, items } = policy(id);
   if (!modes.includes(mode) || !items) return [];
-  const free = a.bank.vaults.findIndex(v => v.length < 100);
+  const free = bankKnown ? a.bank.vaults.findIndex(v => v.length < 100) : -1;
   const rows = [];
   for (const [key, held] of stacks(a)) {
-    const same = matching(a.bank, key);
-    if ((mode === 'existing' && same < 0) || (mode === 'custom' && items[key]?.selected !== true)) continue;
+    const same = bankKnown ? matching(a.bank, key) : -1;
+    if ((bankKnown && mode === 'existing' && same < 0) || (mode === 'custom' && items[key]?.selected !== true)) continue;
     const keep = items[key]?.keep ?? 0;
     if (!Number.isSafeInteger(keep) || keep < 0 || held <= keep) continue;
     const vault = same >= 0 ? same : free;
-    if (vault >= 0) rows.push({ key, qty: held - keep, keep, vault });
+    if (!bankKnown || vault >= 0) rows.push({ key, qty: held - keep, keep, vault });
   }
   return rows.sort((x, y) => y.qty - x.qty);
 }
@@ -70,7 +70,9 @@ HUB.materialBank = async function materialBank(id, g) {
   if (!enabled() || (preview && (!(g.data.stats.weightPct >= 80) || Date.now() < g.bankPreviewAt)) || g.bagBusy || !safe() || HUB.driverOf(g) || g.travelling ||
       Date.now() < g.bankRetryAt || !a?.inv || !stacks(a).length) return;
   const origin = HUB.mapOf(g);
-  const remote = () => a.remoteBankUntil > Date.now();
+  // Existing entitlement only. Never open a purchase dialog or buy a vault.
+  const unavailable = Error('อ่านคลังจากจุดนี้ไม่ได้');
+  const denied = Error('เกมไม่อนุญาตให้ฝากจากจุดนี้');
   if (!HUB.isFieldMap(origin) && !HUB.isTown(origin)) return;
   g.bagBusy = true;
   g.materialTrip = true;
@@ -78,6 +80,7 @@ HUB.materialBank = async function materialBank(id, g) {
   const receipts = [];
   const noMatch = 'ไม่มีรายการตามกฎฝาก หรือคลังไม่มีที่ว่าง';
   let moved = 0, kinds = 0, reason = '', home = null, resume = false;
+  const remote = () => !home && a.remoteBankUntil > Date.now();
   const check = () => { if (!safe()) throw Error('หยุดเพราะสถานะเกมเปลี่ยนหรือผู้เล่นกลับมา'); };
   const active = () => enabled() && settings().materialWalk === true;
   async function waitFor(test, rounds, ms, message) {
@@ -86,7 +89,7 @@ HUB.materialBank = async function materialBank(id, g) {
       if (await test()) return;
       await HUB.sleep(ms);
     }
-    throw Error(message);
+    throw typeof message === 'string' ? Error(message) : message;
   }
   async function travel(map, returning) {
     check();
@@ -112,8 +115,8 @@ HUB.materialBank = async function materialBank(id, g) {
   async function query() {
     const prev = a.bank;
     check();
-    if (!await HUB.sendInput(id, { type: 'bankQuery' })) throw Error('ขอข้อมูลคลังไม่ได้');
-    await waitFor(() => a.bank && a.bank !== prev && a.bank.vaults.length, 20, 250, 'ไม่มีข้อมูลคลังล่าสุด');
+    if (!await HUB.sendInput(id, { type: 'bankQuery' })) throw unavailable;
+    await waitFor(() => a.bank && a.bank !== prev && a.bank.vaults.length, 20, 250, unavailable);
     check();
     if (!enabled()) throw Error('ปิดฝากวัตถุดิบแล้ว');
     if (policy(id).mode === 'existing') {
@@ -126,42 +129,66 @@ HUB.materialBank = async function materialBank(id, g) {
     }
     if (!plan(id, a).length) throw Error(noMatch);
   }
-  try {
+  async function walkToBank() {
+    check();
+    if (home || !plan(id, a, false).length) throw Error(noMatch);
+    if (!active()) throw Error('ปิดการเดินไปคลังแล้ว');
+    const town = HUB.bankTown(origin);
+    if (!town) throw Error('ไม่พบเมืองในภูมิภาคนี้');
+    const ui = await HUB.liveUi(id);
+    const spot = await position(g);
+    check();
+    if (!active() || !heavy() || !plan(id, a, false).length || ui.sleeping || !valid(spot) || spot.map !== origin || HUB.mapOf(g) !== origin ||
+        (HUB.isFieldMap(origin) && ui.auto !== true)) throw Error('รอ AUTO ฟาร์มและพิกัดที่ยืนยันได้');
+    resume = ui.auto === true;
+    home = spot;
+    if (resume && !await HUB.setAuto(id, false)) throw Error('พัก AUTO ไม่สำเร็จ');
+    if (resume) await waitFor(async () => (await HUB.liveUi(id)).auto === false, 10, 250, 'ยืนยันการพัก AUTO ไม่ได้');
+    await travel(town, false);
+    const npc = await HUB.findNpc(g, { act: 'bank' });
+    if (!valid(npc) || npc.map !== town) throw Error('ไม่พบผู้ดูแลคลัง');
+    await approach(town, npc, false);
     await query();
-    if (preview || !heavy()) return;
-    if (!remote() && !nearby(await HUB.findNpc(g, { act: 'bank' }))) {
-      if (!active()) throw Error('ไม่มีสิทธิ์คลังระยะไกล เปิดเดินไปคลังหรือไปที่ผู้ดูแลคลัง');
-      const town = HUB.bankTown(origin);
-      if (!town) throw Error('ไม่พบเมืองในภูมิภาคนี้');
-      const ui = await HUB.liveUi(id);
-      const spot = await position(g);
-      check();
-      if (!active() || !heavy() || !plan(id, a).length || ui.sleeping || !valid(spot) || spot.map !== origin || HUB.mapOf(g) !== origin ||
-          (HUB.isFieldMap(origin) && ui.auto !== true)) throw Error('รอ AUTO ฟาร์มและพิกัดที่ยืนยันได้');
-      resume = ui.auto === true;
-      home = spot;
-      if (resume && !await HUB.setAuto(id, false)) throw Error('พัก AUTO ไม่สำเร็จ');
-      if (resume) await waitFor(async () => (await HUB.liveUi(id)).auto === false, 10, 250, 'ยืนยันการพัก AUTO ไม่ได้');
-      await travel(town, false);
-      const npc = await HUB.findNpc(g, { act: 'bank' });
-      if (!valid(npc) || npc.map !== town) throw Error('ไม่พบผู้ดูแลคลัง');
-      await approach(town, npc, false);
-      await query();
-    }
-    for (const { key } of plan(id, a).slice(0, 20)) {
+  }
+  async function depositHere() {
+    const done = new Set(receipts.map(r => r.key));
+    for (const { key } of plan(id, a).filter(r => !done.has(r.key)).slice(0, 20 - kinds)) {
       if (!enabled() || g.data.stats.weightPct < (settings().bagAt ?? 60)) break;
-      if (!remote() && !nearby(await HUB.findNpc(g, { act: 'bank' }))) throw Error('อยู่นอกระยะคลัง');
+      const viaRemote = remote();
+      if (!viaRemote && !nearby(await HUB.findNpc(g, { act: 'bank' }))) throw denied;
       check();
       if (!enabled() || (home && !active())) break;
       const row = plan(id, a).find(x => x.key === key);
       if (!row) continue;
       const { qty, vault, keep } = row;
       const before = a.bank;
-      if (!await HUB.sendInput(id, { type: 'bankItem', action: 'deposit', vault, itemId: key, qty })) throw Error('ส่งคำขอฝากไม่ได้');
-      await waitFor(() => a.bank && a.bank !== before && count(a.bank, vault, key) >= count(before, vault, key) + qty &&
-        a.inv && (a.inv.get(key) ?? 0) === keep, 24, 250, 'ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้');
+      const notice = g.lastNotice;
+      if (!await HUB.sendInput(id, { type: 'bankItem', action: 'deposit', vault, itemId: key, qty })) {
+        if (viaRemote) throw denied;
+        throw Error('ส่งคำขอฝากไม่ได้');
+      }
+      await waitFor(() => {
+        // A timeout alone is not proof of rejection. Do not replay an uncertain transfer.
+        if (viaRemote && g.lastNotice && g.lastNotice !== notice &&
+            /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(g.lastNotice.text) &&
+            a.bank === before && a.inv?.get(key) === keep + qty) throw denied;
+        return a.bank && a.bank !== before && count(a.bank, vault, key) >= count(before, vault, key) + qty &&
+          a.inv && (a.inv.get(key) ?? 0) === keep;
+      }, 24, 250, 'ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้');
       moved += qty; kinds++;
       receipts.push({ at: Date.now(), key, qty, vault: vault + 1 });
+    }
+  }
+  try {
+    try {
+      await query();
+      if (preview || !heavy()) return;
+      await depositHere();
+    } catch (e) {
+      if (preview || (e !== unavailable && e !== denied) || !heavy()) throw e;
+      if (!active()) throw Error('ฝากจากจุดนี้ไม่ได้ เปิดเดินไปคลังหรือไปที่ผู้ดูแลคลัง');
+      await walkToBank();
+      await depositHere();
     }
   } catch (e) { reason = e.message; }
   finally {

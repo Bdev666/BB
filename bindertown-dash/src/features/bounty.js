@@ -15,14 +15,14 @@ const BOUNTY_LIST_JS = `(() => { const win = document.getElementById('huntwin');
   if (!wasOpen) win.style.display = 'none';
   return out; })()`;
 // the game's "warp to X (then walk on)?" box: warp when it is free (Premium), else walk (never pays Gold)
-const WARP_CONFIRM_JS = `(() => { const box = document.getElementById('buyconfirm'); if (!box || box.style.display === 'none' || !box.offsetParent && getComputedStyle(box).display === 'none') return { box: false };
+const WARP_CONFIRM_JS = (walking) => `(() => { const box = document.getElementById('buyconfirm'); if (!box || box.style.display === 'none' || !box.offsetParent && getComputedStyle(box).display === 'none') return { box: false };
   const text = box.innerText || ''; if (!/วาร์ป/.test(text)) return { box: true, warp: false };
-  const free = /ฟรี/.test(text); const b = document.getElementById(free ? 'bcyes' : 'bcno'); if (!b || b.disabled) return { box: true, warp: true, free, pressed: false };
+  const free = ${walking ? 'false' : 'true'} && /ฟรี/.test(text); const b = document.getElementById(free ? 'bcyes' : 'bcno'); if (!b || b.disabled) return { box: true, warp: true, free, pressed: false };
   b.click(); return { box: true, warp: true, free, pressed: true }; })()`;
 HUB.answerWarpBox = async function answerWarpBox(id, g, stop = null) {
   for (let i = 0; i < 8; i++) { // the box comes after the server answers (a moment)
     if (stop?.()) return null;
-    let r = await HUB.pageRun(g, WARP_CONFIRM_JS, 'WARP_CONFIRM_JS'); // eslint-disable-line no-await-in-loop
+    let r = await HUB.pageRun(g, WARP_CONFIRM_JS(!!g.materialTrip), 'WARP_CONFIRM_JS'); // eslint-disable-line no-await-in-loop
     if (r && r.pressed) { HUB.log.info(`acc ${id}: travel -> ${r.free ? 'warp (free)' : 'walk (warp would cost Gold)'}`); return r; }
     await HUB.sleep(500); // eslint-disable-line no-await-in-loop
   }
