@@ -916,6 +916,7 @@ require('./features/watcher');
 require('./features/screens');
 require('./features/by-name');
 require('./features/assistant');
+require('./features/farm-lab'); // Farm Lab: farm A vs B on the measured minutes (read-only)
 require('./features/market-ledger'); // Market Ledger: net Gold after the market tax (maths only, nothing sent to a game)
 require('./features/approvals'); // one confirm step: salvage / sell / market take-down / restart (app + Telegram)
 require('./features/overnight'); // "สรุปเมื่อคืน": a line a minute per account in userData/journal, summarized read-only
@@ -1441,6 +1442,8 @@ function registerIpc() {
   handle('mw-list', () => ({ watch: HUB.mwList(), live: Object.fromEntries(HUB.marketLive), hist: HUB.mwHist(), every: HUB.store.data.settings.marketWatchMin || 2, online: !!HUB.openGames().find(([, g]) => g.inGame && g.status === 'online' && !g.demo) }));
   handle('mw-search', (q) => HUB.mwSearch(q));
   handle('ml-get', () => HUB.mlGet());
+  handle('farmlab-options', () => HUB.farmLabOptions());
+  handle('farmlab-run', (p) => HUB.farmLabRun(p));
   handle('ml-save', (id, sheet) => HUB.mlSave(id, sheet));
   handle('ml-calc', (sheet) => HUB.mlCalc(sheet));
   // which accounts hold each watched item (same kind + grade), not locked or bound: those can be listed for sale
