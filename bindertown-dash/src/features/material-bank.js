@@ -54,7 +54,10 @@ HUB.materialSettings = (id, patch) => {
     vault: a?.bank?.vaults ? matching(a.bank, key) + 1 : null
   })) };
 };
-const count = (bank, v, key) => bank.vaults[v]?.find(x => x.id === key)?.qty || 0;
+// every row of that id: a vault may hold the same item in more than one stack
+const count = (bank, v, key) => (bank.vaults[v] || []).reduce((n, x) => n + (x.id === key && x.qty > 0 ? x.qty : 0), 0);
+// a failure notice for the same cause is sent at most once in 6 hours per account; a failed return to the farm spot is always sent (AUTO may still be off)
+const NOTICE_EVERY = 6 * 3600000;
 const position = g => HUB.pageRun(g, '(() => { const g=window.__game, m=g.me(); return {map:g.mapId(),x:m.x,y:m.y}; })()', 'bank position');
 const valid = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
 
@@ -172,8 +175,9 @@ HUB.materialBank = async function materialBank(id, g) {
         if (viaRemote && g.lastNotice && g.lastNotice !== notice &&
             /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(g.lastNotice.text) &&
             a.bank === before && a.inv?.get(key) === keep + qty) throw denied;
+        // confirmed = the vault gained at least qty AND the bag went down (not exactly the reserve: AUTO may drop one more of the same ore meanwhile)
         return a.bank && a.bank !== before && count(a.bank, vault, key) >= count(before, vault, key) + qty &&
-          a.inv && (a.inv.get(key) ?? 0) === keep;
+          a.inv && (a.inv.get(key) ?? 0) < keep + qty;
       }, 24, 250, 'ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้');
       moved += qty; kinds++;
       receipts.push({ at: Date.now(), key, qty, vault: vault + 1 });
@@ -219,7 +223,12 @@ HUB.materialBank = async function materialBank(id, g) {
       const why = ['ฝากวัตถุดิบ ' + moved + ' ชิ้น (' + kinds + ' ชนิด)', reason].filter(Boolean).join(' · ');
       g.sysBag = { at: Date.now(), ok: !!moved && !reason, why };
       g.data.log('other', '🏦 ' + why);
-      if (reason && reason !== noMatch) HUB.notify(id, 'bag', '🏦 ' + why);
+      if (reason && reason !== noMatch) {
+        const sent = g.bankNoticeAt || (g.bankNoticeAt = new Map()); const k = reason.trim().replace(/\d+/g, '#');
+        if (reason.includes('กลับจุดฟาร์มไม่สำเร็จ') || Date.now() - (sent.get(k) || 0) >= NOTICE_EVERY) {
+          sent.set(k, Date.now()); HUB.notify(id, 'bag', '🏦 ' + why);
+        }
+      }
       HUB.pushState();
     }
   }
