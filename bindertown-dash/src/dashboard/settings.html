@@ -100,13 +100,33 @@
           <label class="switch"><input type="checkbox" data-set="bagAuto"><i></i></label>
         </div>
         <div class="row">
-          <div><b>ฝากวัตถุดิบอัตโนมัติ</b><p>ต้องเปิดจัดกระเป๋า เมื่อขายและย่อยแล้วยังหนักถึงระดับเตือนใกล้เต็ม จะฝากทางคลังระยะไกลที่มีอยู่หรือเมื่ออยู่ข้างผู้ดูแลคลัง ฝากแร่ทองแดง เหล็ก มิธริล Essence และวัตถุดิบจากมอนที่ระบบรู้จัก ทีละกองเต็ม สูงสุด 20 ชนิดต่อรอบ หยุดเมื่อต่ำกว่าเกณฑ์ ข้ามของล็อกและผูกตัว ไม่ซื้อช่องเพิ่ม</p></div>
+          <div><b>ฝากวัตถุดิบอัตโนมัติ</b><p>เปิดจัดกระเป๋าก่อน ระบบตรวจคลังที่ 80% เมื่อขายและย่อยแล้วยังถึงระดับใกล้เต็ม (ปกติ 90%) จะฝากผ่านคลังระยะไกลหรือที่ผู้ดูแลคลัง จนต่ำกว่าเกณฑ์เริ่มจัดกระเป๋า (ปกติ 60%) หรือครบ 20 ชนิด ข้ามของล็อกและผูกตัว ไม่ซื้อช่องคลัง สวิตช์ใช้ทุกบัญชี กฎด้านล่างแยกบัญชี</p></div>
           <label class="switch"><input type="checkbox" data-set="materialBank"><i></i></label>
         </div>
         <div class="row">
           <div><b>เดินไปคลังแล้วกลับจุดเดิม</b><p>ใช้เมื่อเปิดฝากวัตถุดิบและฝากจากจุดเดิมไม่ได้ ขณะฟาร์ม AUTO จะจำพิกัด พัก AUTO เดินหรือวาร์ปฟรีเข้าเมือง แล้วกลับมาเปิด AUTO อีกครั้ง หากกลับไม่ได้จะแจ้งเตือน เว้นอย่างน้อย 10 นาทีต่อเที่ยว</p></div>
           <label class="switch"><input type="checkbox" data-set="materialWalk"><i></i></label>
         </div>
+        <details id="deposit-panel">
+          <summary>กฎฝากวัตถุดิบและประวัติรายบัญชี</summary>
+          <p class="lead">โหมดเริ่มต้นจะฝากเข้าคลังเดิมเมื่อมีของชนิดนั้นเหลืออยู่ ฝากครั้งแรกเองเพื่อเพิ่มชนิดใหม่ จำนวนสำรองคือยอดที่เก็บติดตัวในทุกโหมด</p>
+          <div class="deposit-bar">
+            <label>บัญชี <select id="deposit-account"></select></label>
+            <button id="deposit-refresh">โหลดข้อมูลล่าสุด</button>
+          </div>
+          <form id="deposit-form">
+            <label>โหมด <select id="deposit-mode">
+              <option value="existing">เฉพาะของที่มีในคลัง</option>
+              <option value="all">วัตถุดิบทั้งหมดในรายการ</option>
+              <option value="custom">เฉพาะชนิดที่เลือก</option>
+            </select></label>
+            <p class="lead">ยอดในคลังอ้างอิงข้อมูลล่าสุดที่เกมส่งมา เครื่องหมาย ? หมายถึงยังไม่มีข้อมูล ระบบตรวจซ้ำก่อนฝากเสมอ</p>
+            <div class="deposit-list"><table><thead><tr><th>เลือก</th><th>วัตถุดิบ</th><th>ติดตัว</th><th>คลังที่</th><th>สำรอง</th></tr></thead><tbody id="deposit-rows"></tbody></table></div>
+            <button id="deposit-save">บันทึกกฎบัญชีนี้</button>
+          </form>
+          <p class="lead" role="status" id="deposit-status"></p>
+          <details><summary>ประวัติฝากสำเร็จ 50 รายการล่าสุด</summary><div class="deposit-list" id="deposit-history"></div></details>
+        </details>
         <div class="row">
           <div><b>ไม่เก็บอุปกรณ์ Normal / Magic</b> <small>(ปิดไว้ = เก็บทุกอย่าง แนะนำ)</small><p>เปิด: ตั้ง AUTO ของเกมไม่เก็บอุปกรณ์ Normal กับ Magic · ปิด: ตั้งให้เกมกลับมาเก็บสองอย่างนี้ (ได้ Gold + Essence จากการย่อย)</p></div>
           <label class="switch"><input type="checkbox" data-set="lootGearOff"><i></i></label>
@@ -372,6 +392,7 @@
       </div>
     </section>
   </main>
+  <script src="deposit-settings.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

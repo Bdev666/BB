@@ -91,3 +91,13 @@ button:active:not(:disabled) { transform: scale(.98); }
 .row:hover { background: var(--panel2); }
 .switch i { transition: background .2s var(--ease); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+#deposit-panel { padding: 12px 0; border-bottom: 1px solid var(--line); }
+#deposit-panel summary { cursor: pointer; font-weight: 600; color: var(--accent-ink); }
+.deposit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }
+.deposit-list { max-height: 265px; overflow: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
+.deposit-list table { width: 100%; border-spacing: 0; text-align: left; }
+.deposit-list th { position: sticky; top: 0; background: var(--panel2); }
+.deposit-list td, .deposit-list th, #deposit-history { padding: 6px 8px; }
+.deposit-list input[type=number] { width: 92px; }
+.deposit-list input[type=checkbox] { accent-color: var(--accent); }

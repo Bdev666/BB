@@ -7,6 +7,9 @@ require('../src/features/auditor');
 H.WORLD_ARENAS = new Set();
 const field = 'southvale_field', town = 'valebrook';
 async function run(opts = {}) {
+  const account = { id: 1, materialPolicy: opts.policy };
+  H.account = id => id === 1 ? account : undefined;
+  H.pretty = key => key;
   const settings = { materialBank: true, materialWalk: true, ...opts.settings };
   const stats = { map: field, weightPct: 96, auto: true, ...opts.stats };
   const a = { inv: new Map([['iron_ore', 60], ['stone', 9], ['mithril_ore', 12], ['potion', 50], ['drop_x', 12],
@@ -16,7 +19,10 @@ async function run(opts = {}) {
   const calls = [], deposit = [], route = [], auto = [];
   let x = 12, y = 22;
   H.games = new Map([[1, g]]); H.store = { data: { settings } };
-  H.notify = H.pushState = H.sleep = () => {};
+  const notices = [];
+  H.notify = (_, kind, message) => notices.push(message);
+  H.pushState = H.sleep = () => {};
+  H.store.save = () => true;
   H.pageRun = () => ({ map: stats.map, x, y });
   H.liveUi = () => ({ auto: stats.auto });
   H.setAuto = (_, on) => { auto.push(on); stats.auto = on; return true; };
@@ -28,23 +34,32 @@ async function run(opts = {}) {
   };
   H.findNpc = () => stats.map === town ? { map: town, x: 5, y: 5, me: [x,y] } : null;
   const full = Array.from({ length: 100 }, (_, i) => ({ id: 'item' + i, qty: 1 }));
+  let queries = 0;
+  if (opts.extra) a.inv.set('copper_ore', 800);
   H.sendInput = (_, m) => {
     assert.ok(H.auditCheck(1, m).ok, JSON.stringify(m));
     if (m.type === 'bankItem') {
-      for (const patch of [{action:'withdraw'}, {qty:61}, {itemId:'stone',qty:9}, {itemId:'potion',qty:50}, {vault:9}, {type:'bankBuyVault'}])
+      for (const patch of [{action:'withdraw'}, {qty:61}, {qty:m.qty+1}, {vault:0}, {itemId:'stone',qty:9}, {itemId:'potion',qty:50}, {vault:9}, {type:'bankBuyVault'}])
         assert.equal(H.auditCheck(1, {...m,...patch}).ok, false);
     }
     calls.push(m.type);
     if (m.type === 'bankQuery') {
-      a.bank = { vaults: opts.full ? [full] : [full, [{ id: 'iron_ore', qty: 3 }]] };
+      queries++;
+      a.bank = { vaults: opts.full ? [full] : [full, opts.empty || (opts.changed && queries > 1) ? [] : [{ id: 'iron_ore', qty: opts.zero ? 0 : 3 }]] };
       if (opts.player) g.embedHandsAt = Date.now();
       if (opts.interrupt) g.humanCheck = true;
       if (opts.lock) a.locks.add('iron_ore');
     } else if (m.type === 'moveTo') { x = m.x; y = m.y; }
     else if (m.type === 'bankItem') {
       deposit.push(m);
-      if (!opts.timeout) a.bank = { vaults: [full, [{ id: 'iron_ore', qty: 63 }]] };
-      a.inv.delete(m.itemId);
+      if (!opts.timeout) {
+        a.bank = structuredClone(a.bank);
+        const v = a.bank.vaults[m.vault], row = v.find(x => x.id === m.itemId);
+        if (row) row.qty += m.qty;
+        else v.push({id:m.itemId,qty:m.qty});
+      }
+      a.inv.set(m.itemId, a.inv.get(m.itemId) - m.qty);
+      if (opts.weightAfter) stats.weightPct = opts.weightAfter;
     } else assert.fail(m.type);
     return true;
   };
@@ -55,10 +70,10 @@ async function run(opts = {}) {
     await new Promise(resolve => setImmediate(resolve));
   } else await H.materialBank(1, g);
   assert.ok(!g.bagBusy && !g.materialTrip);
-  return { calls, deposit, route, auto, g, x, y };
+  return { calls, deposit, route, auto, g, x, y, account, notices };
 }
 (async () => {
-  for (const opts of [{settings:{materialBank:false}}, {settings:{bagAuto:false}}, {stats:{weightPct:89}}, {stats:{map:'raid_a'}}])
+  for (const opts of [{settings:{materialBank:false}}, {settings:{bagAuto:false}}, {stats:{weightPct:79}}, {stats:{map:'raid_a'}}])
     assert.deepEqual((await run(opts)).calls, []);
   for (const opts of [{full:true}, {player:true}, {interrupt:true}, {settings:{materialWalk:false}}, {stats:{auto:false}}, {lock:true}]) {
     const r = await run(opts);
@@ -78,5 +93,37 @@ async function run(opts = {}) {
   assert.match(stranded.g.sysBag.why,/กลับจุดฟาร์มไม่สำเร็จ/); assert.deepEqual(stranded.auto,[false]);
   assert.deepEqual((await run({tick:true,after:65})).calls, []);
   assert.deepEqual((await run({tick:true,after:96,remote:true})).deposit, expected);
-  console.log('material bank: 16 scenarios passed');
+  for (const opts of [{empty:true},{zero:true},{policy:{mode:'custom',items:{}}},{policy:{mode:'existing',items:{iron_ore:{keep:60}}}}]) {
+    const r = await run(opts);
+    assert.deepEqual(r.route, []); assert.deepEqual(r.deposit, []);
+  }
+  const pre = await run({stats:{weightPct:80},empty:true});
+  assert.deepEqual(pre.calls, ['bankQuery']); assert.equal(pre.notices.length, 1);
+  pre.g.data.stats.weightPct = 90;
+  await H.materialBank(1, pre.g);
+  assert.deepEqual(pre.calls, ['bankQuery','bankQuery']); assert.equal(pre.notices.length, 1);
+  const changed = await run({changed:true});
+  assert.deepEqual(changed.deposit, []); assert.deepEqual(changed.route, [town,field]);
+  const selected = {mode:'custom',items:{iron_ore:{keep:20,selected:true}}};
+  const custom = await run({empty:true,extra:true,policy:selected});
+  assert.deepEqual(custom.deposit, [{...expected[0],qty:40}]);
+  assert.equal(custom.g.adapter.inv.get('iron_ore'),20);
+  assert.equal(custom.account.materialHistory[0].qty,40);
+  assert.equal(custom.account.materialHistory[0].vault,2);
+  assert.equal(fail.account.materialHistory,undefined);
+  assert.deepEqual((await run({extra:true})).deposit,expected);
+  const all = {mode:'all',items:{}};
+  assert.equal((await run({extra:true,policy:all,weightAfter:70})).deposit.length,2);
+  assert.equal((await run({extra:true,policy:all,weightAfter:59})).deposit.length,1);
+  const other = {id:2};
+  H.account = id => id === 2 ? other : custom.account;
+  assert.equal(H.materialSettings(2).mode,'existing');
+  assert.deepEqual(H.materialSettings(2).history,[]);
+  assert.ok(H.materialSettings(2,{mode:'custom',items:{potion:{keep:0,selected:true}}}).error);
+  assert.ok(H.materialSettings(2,{mode:'all',items:{iron_ore:{keep:-1,selected:true}}}).error);
+  assert.ok(H.materialSettings(2,selected).ok);
+  H.store.save = () => false;
+  assert.ok(H.materialSettings(2,all).error);
+  assert.deepEqual(other.materialPolicy,selected);
+  console.log('material bank: travel, audit, preview, policies, reserve, history and account isolation passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

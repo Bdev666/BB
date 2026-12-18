@@ -50,7 +50,7 @@ HUB.auditCheck = function auditCheck(id, obj) {
       ? { ok: true } : { ok: false, why: 'พิกัดเดินไม่ถูกต้อง' };
     if (settings.materialBank !== true || settings.bagAuto === false) return { ok: false, why: 'ปิดฝากวัตถุดิบ' };
     if (type === 'bankItem' && (obj.action !== 'deposit' || !Number.isInteger(obj.vault) ||
-        !game.adapter?.bank?.vaults?.[obj.vault] || !HUB.canDepositMaterial?.(game.adapter, obj.itemId, obj.qty)))
+        !game.adapter?.bank?.vaults?.[obj.vault] || !HUB.canDepositMaterial?.(id, game.adapter, obj.itemId, obj.qty, obj.vault)))
       return { ok: false, why: 'อนุญาตเฉพาะฝากวัตถุดิบที่ไม่ล็อกตามยอดจริง' };
   }
   if (!ITEM_TYPES.has(type)) return { ok: true };

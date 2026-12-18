@@ -293,7 +293,10 @@ HUB.bagTick = async function bagTick() {
     if (!g.inGame || g.demo || g.status !== 'online' || g.bagBusy || g.data.stats.dead) continue;
     const w = Number(g.data.stats.weightPct); if (!Number.isFinite(w) || w < (s.bagAt ?? 60)) continue;
     const urgent = w >= (s.weightFullPct ?? 90);
-    if (now < (urgent ? g.bagUrgentAt : g.bagNextAt)) continue;
+    if (now < (urgent ? g.bagUrgentAt : g.bagNextAt)) {
+      if (!urgent && w >= 80 && s.materialBank) HUB.materialBank(id, g).catch(e => HUB.log.warn('material preview: ' + e.message));
+      continue;
+    }
     if (HUB.WORLD_ARENAS.has(HUB.mapOf(g)) || HUB.inRaid(g)) continue;
     if (HUB.atWindow(g)) continue; // the player is at the game: maybe sorting by hand
     g.bagNextAt = now + 10 * 60000;

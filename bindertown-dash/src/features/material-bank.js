@@ -9,10 +9,50 @@ function stacks(a) {
   return [...a.inv].filter(([key, n]) => materials.has(key) && Number.isSafeInteger(n) && n > 0 &&
     a.locks && !a.locks.has(key) && a.bound && !a.bound.has(key)).sort((a, b) => b[1] - a[1]);
 }
-HUB.canDepositMaterial = (a, item, qty) => !!a?.inv && stacks(a).some(([key, n]) => key === item && n === qty);
-const slot = (bank, key) => {
-  const same = bank.vaults.findIndex(v => v.some(x => x.id === key));
-  return same >= 0 ? same : bank.vaults.findIndex(v => v.length < 100);
+const modes = ['existing', 'all', 'custom'];
+const policy = id => HUB.account?.(id)?.materialPolicy || { mode: 'existing', items: {} };
+const matching = (bank, key) => bank.vaults.findIndex(v => v.some(x => x.id === key && x.qty > 0));
+function plan(id, a) {
+  if (!a?.inv || !a.bank?.vaults?.length) return [];
+  const { mode, items } = policy(id);
+  if (!modes.includes(mode) || !items) return [];
+  const free = a.bank.vaults.findIndex(v => v.length < 100);
+  const rows = [];
+  for (const [key, held] of stacks(a)) {
+    const same = matching(a.bank, key);
+    if ((mode === 'existing' && same < 0) || (mode === 'custom' && items[key]?.selected !== true)) continue;
+    const keep = items[key]?.keep ?? 0;
+    if (!Number.isSafeInteger(keep) || keep < 0 || held <= keep) continue;
+    const vault = same >= 0 ? same : free;
+    if (vault >= 0) rows.push({ key, qty: held - keep, keep, vault });
+  }
+  return rows.sort((x, y) => y.qty - x.qty);
+}
+HUB.canDepositMaterial = (id, a, item, qty, vault) => plan(id, a).some(row =>
+  row.key === item && row.qty === qty && row.vault === vault);
+
+HUB.materialSettings = (id, patch) => {
+  const account = HUB.account(id);
+  if (!account) return { error: 'ไม่พบบัญชี' };
+  if (patch !== undefined) {
+    if (!modes.includes(patch?.mode) || !patch.items || typeof patch.items !== 'object' || Array.isArray(patch.items))
+      return { error: 'โหมดฝากไม่ถูกต้อง' };
+    const items = {};
+    for (const [key, row] of Object.entries(patch.items)) {
+      if (!materials.has(key) || typeof row?.selected !== 'boolean' || !Number.isSafeInteger(row.keep) || row.keep < 0)
+        return { error: 'ตรวจชนิดวัตถุดิบและจำนวนสำรอง' };
+      if (row.selected || row.keep) items[key] = { selected: row.selected, keep: row.keep };
+    }
+    const old = account.materialPolicy;
+    account.materialPolicy = { mode: patch.mode, items };
+    if (!HUB.store.save()) { account.materialPolicy = old; return { error: 'บันทึกไม่ได้' }; }
+    return { ok: true };
+  }
+  const a = HUB.games.get(id)?.adapter;
+  return { ...policy(id), history: account.materialHistory || [], catalog: [...materials].sort().map(key => ({
+    key, name: HUB.pretty(key), held: a?.inv?.get(key) || 0,
+    vault: a?.bank?.vaults ? matching(a.bank, key) + 1 : null
+  })) };
 };
 const count = (bank, v, key) => bank.vaults[v]?.find(x => x.id === key)?.qty || 0;
 const position = g => HUB.pageRun(g, '(() => { const g=window.__game, m=g.me(); return {map:g.mapId(),x:m.x,y:m.y}; })()', 'bank position');
@@ -21,17 +61,22 @@ const valid = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
 HUB.materialBank = async function materialBank(id, g) {
   const settings = () => HUB.store.data.settings;
   const heavy = () => g.data.stats.weightPct >= (settings().weightFullPct ?? 90);
+  const preview = !heavy();
   const a = g.adapter;
-  const safe = () => HUB.games.get(id) === g && g.adapter === a && g.inGame && !g.demo && g.status === 'online' &&
+  const account = HUB.account(id);
+  const safe = () => account && HUB.account(id) === account && HUB.games.get(id) === g && g.adapter === a && g.inGame && !g.demo && g.status === 'online' &&
     !g.data.stats.dead && !g.humanCheck && !HUB.atWindow(g) && !HUB.inRaid(g) && !HUB.WORLD_ARENAS.has(HUB.mapOf(g));
   const enabled = () => settings().bagAuto !== false && settings().materialBank === true;
-  if (!enabled() || !heavy() || g.bagBusy || !safe() || HUB.driverOf(g) || g.travelling ||
+  if (!enabled() || (preview && (!(g.data.stats.weightPct >= 80) || Date.now() < g.bankPreviewAt)) || g.bagBusy || !safe() || HUB.driverOf(g) || g.travelling ||
       Date.now() < g.bankRetryAt || !a?.inv || !stacks(a).length) return;
   const origin = HUB.mapOf(g);
   const remote = () => a.remoteBankUntil > Date.now();
   if (!HUB.isFieldMap(origin) && !HUB.isTown(origin)) return;
   g.bagBusy = true;
   g.materialTrip = true;
+  if (preview) g.bankPreviewAt = Date.now() + 10 * 60000;
+  const receipts = [];
+  const noMatch = 'ไม่มีรายการตามกฎฝาก หรือคลังไม่มีที่ว่าง';
   let moved = 0, kinds = 0, reason = '', home = null, resume = false;
   const check = () => { if (!safe()) throw Error('หยุดเพราะสถานะเกมเปลี่ยนหรือผู้เล่นกลับมา'); };
   const active = () => enabled() && settings().materialWalk === true;
@@ -69,10 +114,21 @@ HUB.materialBank = async function materialBank(id, g) {
     check();
     if (!await HUB.sendInput(id, { type: 'bankQuery' })) throw Error('ขอข้อมูลคลังไม่ได้');
     await waitFor(() => a.bank && a.bank !== prev && a.bank.vaults.length, 20, 250, 'ไม่มีข้อมูลคลังล่าสุด');
-    if (!stacks(a).some(([key]) => slot(a.bank, key) >= 0)) throw Error('คลังเต็มหรือไม่มีวัตถุดิบที่ฝากได้');
+    check();
+    if (!enabled()) throw Error('ปิดฝากวัตถุดิบแล้ว');
+    if (policy(id).mode === 'existing') {
+      const seen = g.bankNotified || (g.bankNotified = new Map());
+      const unseen = stacks(a).filter(([key]) => matching(a.bank, key) < 0 && Date.now() - (seen.get(key) || 0) >= 86400000);
+      if (unseen.length) {
+        for (const [key] of unseen) seen.set(key, Date.now());
+        HUB.notify(id, 'bag', 'วัตถุดิบที่ยังไม่มีในคลัง เก็บไว้ในกระเป๋า · ' + unseen.map(([key]) => HUB.pretty(key)).join(', '));
+      }
+    }
+    if (!plan(id, a).length) throw Error(noMatch);
   }
   try {
     await query();
+    if (preview || !heavy()) return;
     if (!remote() && !nearby(await HUB.findNpc(g, { act: 'bank' }))) {
       if (!active()) throw Error('ไม่มีสิทธิ์คลังระยะไกล เปิดเดินไปคลังหรือไปที่ผู้ดูแลคลัง');
       const town = HUB.bankTown(origin);
@@ -80,7 +136,7 @@ HUB.materialBank = async function materialBank(id, g) {
       const ui = await HUB.liveUi(id);
       const spot = await position(g);
       check();
-      if (!active() || !heavy() || !stacks(a).length || ui.sleeping || !valid(spot) || spot.map !== origin || HUB.mapOf(g) !== origin ||
+      if (!active() || !heavy() || !plan(id, a).length || ui.sleeping || !valid(spot) || spot.map !== origin || HUB.mapOf(g) !== origin ||
           (HUB.isFieldMap(origin) && ui.auto !== true)) throw Error('รอ AUTO ฟาร์มและพิกัดที่ยืนยันได้');
       resume = ui.auto === true;
       home = spot;
@@ -92,19 +148,20 @@ HUB.materialBank = async function materialBank(id, g) {
       await approach(town, npc, false);
       await query();
     }
-    for (const [key] of stacks(a).slice(0, 20)) {
-      if (!enabled() || !heavy()) break;
+    for (const { key } of plan(id, a).slice(0, 20)) {
+      if (!enabled() || g.data.stats.weightPct < (settings().bagAt ?? 60)) break;
       if (!remote() && !nearby(await HUB.findNpc(g, { act: 'bank' }))) throw Error('อยู่นอกระยะคลัง');
       check();
       if (!enabled() || (home && !active())) break;
-      const qty = stacks(a).find(([k]) => k === key)?.[1];
-      if (!qty) continue;
-      const before = a.bank, vault = slot(before, key);
-      if (vault < 0) { reason = 'คลังเต็มบางรายการ'; continue; }
+      const row = plan(id, a).find(x => x.key === key);
+      if (!row) continue;
+      const { qty, vault, keep } = row;
+      const before = a.bank;
       if (!await HUB.sendInput(id, { type: 'bankItem', action: 'deposit', vault, itemId: key, qty })) throw Error('ส่งคำขอฝากไม่ได้');
       await waitFor(() => a.bank && a.bank !== before && count(a.bank, vault, key) >= count(before, vault, key) + qty &&
-        a.inv && !a.inv.get(key), 24, 250, 'ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้');
+        a.inv && (a.inv.get(key) ?? 0) === keep, 24, 250, 'ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้');
       moved += qty; kinds++;
+      receipts.push({ at: Date.now(), key, qty, vault: vault + 1 });
     }
   } catch (e) { reason = e.message; }
   finally {
@@ -122,12 +179,21 @@ HUB.materialBank = async function materialBank(id, g) {
     finally {
       if (home) g.travelling = null;
       g.materialTrip = false; g.bagBusy = false;
-      g.bankRetryAt = Date.now() + (home || reason ? 10 : 1) * 60000;
+      if (!preview) g.bankRetryAt = Date.now() + (home || reason ? 10 : 1) * 60000;
     }
-    const why = ['ฝากวัตถุดิบ ' + moved + ' ชิ้น (' + kinds + ' ชนิด)', reason].filter(Boolean).join(' · ');
-    g.sysBag = { at: Date.now(), ok: !!moved && !reason, why };
-    g.data.log('other', '🏦 ' + why);
-    if (reason) HUB.notify(id, 'bag', '🏦 ' + why);
-    HUB.pushState();
+    if (preview) {
+      g.sysBag = { at: Date.now(), ok: !reason, why: reason || 'ตรวจคลังแล้ว ฝากได้ ' + plan(id, a).length + ' ชนิด' };
+      HUB.pushState();
+    } else {
+      if (receipts.length && account === HUB.account(id)) {
+        account.materialHistory = [...receipts.reverse(), ...(account.materialHistory || [])].slice(0, 50);
+        if (!HUB.store.save()) reason += ' บันทึกประวัติลงไฟล์ไม่ได้';
+      }
+      const why = ['ฝากวัตถุดิบ ' + moved + ' ชิ้น (' + kinds + ' ชนิด)', reason].filter(Boolean).join(' · ');
+      g.sysBag = { at: Date.now(), ok: !!moved && !reason, why };
+      g.data.log('other', '🏦 ' + why);
+      if (reason && reason !== noMatch) HUB.notify(id, 'bag', '🏦 ' + why);
+      HUB.pushState();
+    }
   }
 };

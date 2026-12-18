@@ -1318,6 +1318,7 @@ function registerIpc() {
     HUB.syncRemote();
     HUB.pushState();
   };
+  handle('material-settings', (id, patch) => HUB.materialSettings(id, patch));
   handle('settings', (patch) => HUB.applySettings(patch));
   // step 1: which bot is this KEY (the settings page then says "send @name a message now")
   handle('telegram-bot', async (token) => {
