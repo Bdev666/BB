@@ -8,6 +8,7 @@ H.WORLD_ARENAS = new Set();
 const field = 'southvale_field', town = 'valebrook';
 async function run(opts = {}) {
   const account = { id: 1, materialPolicy: opts.policy };
+  if (opts.history) account.materialHistory = Array.from({ length: opts.history }, (_, i) => ({ at: 1, key: 'old' + i, qty: 1, vault: 1 }));
   H.account = id => id === 1 ? account : undefined;
   H.pretty = key => key;
   const settings = { materialBank: true, materialWalk: true, ...opts.settings };
@@ -22,7 +23,7 @@ async function run(opts = {}) {
   const notices = [];
   H.notify = (_, kind, message) => notices.push(message);
   H.pushState = H.sleep = () => {};
-  H.store.save = () => true;
+  H.store.save = () => !opts.saveFails;
   H.pageRun = () => ({ map: stats.map, x, y });
   H.liveUi = () => ({ auto: stats.auto });
   H.setAuto = (_, on) => { auto.push(on); stats.auto = on; return true; };
@@ -45,7 +46,7 @@ async function run(opts = {}) {
     calls.push(m.type);
     if (m.type === 'bankQuery') {
       queries++;
-      a.bank = { vaults: opts.full ? [full] : [full, opts.empty || (opts.changed && queries > 1) ? [] : [{ id: 'iron_ore', qty: opts.zero ? 0 : 3 }]] };
+      a.bank = { vaults: opts.full ? [full] : [full, opts.empty || (opts.changed && queries > 1) ? [] : [{ id: 'iron_ore', qty: opts.zero ? 0 : 3 }, ...(opts.split ? [{ id: 'iron_ore', qty: 2 }] : [])]] };
       if (opts.player) g.embedHandsAt = Date.now();
       if (opts.interrupt) g.humanCheck = true;
       if (opts.lock) a.locks.add('iron_ore');
@@ -54,11 +55,11 @@ async function run(opts = {}) {
       deposit.push(m);
       if (!opts.timeout) {
         a.bank = structuredClone(a.bank);
-        const v = a.bank.vaults[m.vault], row = v.find(x => x.id === m.itemId);
+        const v = a.bank.vaults[m.vault], row = opts.split ? v.findLast(x => x.id === m.itemId) : v.find(x => x.id === m.itemId);
         if (row) row.qty += m.qty;
         else v.push({id:m.itemId,qty:m.qty});
       }
-      a.inv.set(m.itemId, a.inv.get(m.itemId) - m.qty);
+      a.inv.set(m.itemId, a.inv.get(m.itemId) - m.qty + (opts.drop ? 1 : 0)); // opts.drop: AUTO drops one more of the same ore while we wait
       if (opts.weightAfter) stats.weightPct = opts.weightAfter;
     } else assert.fail(m.type);
     return true;
@@ -125,5 +126,30 @@ async function run(opts = {}) {
   H.store.save = () => false;
   assert.ok(H.materialSettings(2,all).error);
   assert.deepEqual(other.materialPolicy,selected);
+  // a drop of the same ore while waiting must not hide a deposit that really happened
+  const drop = await run({drop:true});
+  assert.equal(drop.g.adapter.inv.get('iron_ore'),1); assert.doesNotMatch(drop.g.sysBag.why,/ยืนยันยอด/);
+  assert.equal(drop.account.materialHistory.length,1); assert.equal(drop.account.materialHistory[0].qty,60); assert.ok(drop.g.sysBag.ok);
+  // the same item in two stacks of one vault: the deposit lands in the second stack and is still counted
+  const split = await run({split:true});
+  assert.equal(split.account.materialHistory[0].qty,60); assert.ok(split.g.sysBag.ok);
+  // a failure notice for the same cause is sent once in 6 hours, not every 10 minutes
+  const quiet = await run({settings:{materialWalk:false}});
+  assert.match(quiet.g.sysBag.why,/ไม่มีสิทธิ์คลังระยะไกล/); assert.equal(quiet.notices.length,1);
+  for (let i = 0; i < 3; i++) { quiet.g.bankRetryAt = 0; await H.materialBank(1, quiet.g); }
+  assert.equal(quiet.notices.length,1);
+  quiet.g.bankRetryAt = 0; quiet.g.bankNoticeAt.clear(); await H.materialBank(1, quiet.g);
+  assert.equal(quiet.notices.length,2);
+  assert.equal((await run({failReturn:true})).notices.length,1);
+  // a failed return to the farm spot is never held back
+  const stuck = await run({failReturn:true}); stuck.g.bankRetryAt = 0; stuck.g.adapter.inv.set('iron_ore',60); stuck.g.data.stats.weightPct = 96; stuck.g.data.stats.map = field;
+  await H.materialBank(1, stuck.g); assert.equal(stuck.notices.length,2);
+  // history: newest first, at most 50, and a failed file write is reported without touching another account
+  const capped = await run({history:50});
+  assert.equal(capped.account.materialHistory.length,50); assert.equal(capped.account.materialHistory[0].key,'iron_ore');
+  assert.equal(capped.account.materialHistory[49].key,'old48');
+  const unsaved = await run({saveFails:true}), bystander = {id:3};
+  assert.match(unsaved.g.sysBag.why,/บันทึกประวัติลงไฟล์ไม่ได้/); assert.equal(unsaved.g.sysBag.ok,false);
+  assert.equal(unsaved.account.materialHistory.length,1); assert.equal(bystander.materialHistory,undefined);
   console.log('material bank: travel, audit, preview, policies, reserve, history and account isolation passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });
