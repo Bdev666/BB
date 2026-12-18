@@ -277,6 +277,20 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   // under bagAt nothing runs; a second run waits 10 minutes
   inv.set('drop_x', 5); await HUB.bagTick(); assert.strictEqual(sold.length, 2, 'not again within 10 minutes');
   g.bagNextAt = 0; g.data.stats.weightPct = 30; await HUB.bagTick(); assert.strictEqual(sold.length, 2, 'under bagAt: nothing');
+  // Weight can jump during the normal cooldown. Exercise the timer without sleeping.
+  g.bagNextAt = Date.now() + 8 * 60000;
+  g.bagUrgentAt = Date.now() - 1;
+  g.data.stats.weightPct = 90;
+  HUB.inRaid = () => true; await HUB.bagTick(); assert.ok(inv.has('drop_x'));
+  HUB.inRaid = () => false;
+  await HUB.bagTick(); assert.ok(!inv.has('drop_x'), 'near full: clear before the normal cooldown ends');
+  inv.set('drop_x', 5); await HUB.bagTick(); assert.ok(inv.has('drop_x'), 'no immediate repeat');
+  g.bagUrgentAt = Date.now() - 1;
+  HUB.isPremium = () => false;
+  await HUB.bagTick();
+  assert.ok(inv.has('drop_x'));
+  assert.ok(g.bagUrgentAt > Date.now() + 2 * 60000, 'back off when nothing can be cleared');
+  assert.match(g.sysBag.why, /ร้านในเมือง/);
   // without Premium: no HUD sale and no listing, salvage still runs
   g.data.stats.weightPct = 90; HUB.isPremium = () => false; inv.set('dagger_t1#c', 1);
   const r = await HUB.bagRun(1, 'telegram');

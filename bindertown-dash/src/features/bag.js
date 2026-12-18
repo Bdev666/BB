@@ -273,16 +273,17 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
     const salv = (plan ? plan.salvage.size : s.autoSalvage !== false) ? await salvageGear(id, g, plan ? plan.salvage.size : Math.max(1, Math.min(100, s.bagSalvageCap ?? 40)), plan && plan.salvage) : [];
     const w1 = Number(g.data.stats.weightPct); const pct = (w) => (Number.isFinite(w) ? Math.round(w) : '?');
     const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`, listed.skipped && listed.skipped.length && `ไม่ได้ลง ${listed.skipped.length} ชิ้น: ${listed.skipped.slice(0, 3).join(', ')}`].filter(Boolean);
-    const note = !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: ขายขยะ/ลงตลาดจากที่ยืนไม่ได้' : junk.why || '';
+    const note = !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: นำขยะไปขายที่ร้านในเมืองเอง ลงตลาดจากที่ยืนไม่ได้' : junk.why || '';
     HUB.log.info(`acc ${id}: bag (${why}) junk ${junk.n} (${junk.gold} G) · salvaged ${salv.length}${salv.length ? ' [' + salv.slice(0, 5).join(', ') + ']' : ''} · listed ${listed.length}${listed.length ? ' [' + listed.slice(0, 3).join(', ') + ']' : ''} · weight ${pct(w0)}% -> ${pct(w1)}%${note ? ' · ' + note : ''}`);
-    g.sysBag = { ok: parts.length > 0, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีอะไรต้องทำ', at: Date.now() };
+    g.sysBag = { ok: parts.length > 0, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีของที่จัดได้ตามกฎและการตั้งค่า ลองฝากของเอง', at: Date.now() };
+    if (parts.length && note) g.sysBag.why += ' · ' + note;
     if (parts.length) g.data.log('other', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
     if (parts.length && why !== 'auto') HUB.notify(id, 'bag', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
     return parts.length ? { ok: true, junk: junk.n, junkKinds: junk.kinds || 0, gold: junk.gold, salvaged: salv.length, listed: listed.length, w0, w1 } : { ok: false, error: note || 'ไม่มีขยะมอน/อุปกรณ์ที่ควรแยกชิ้นหรือลงตลาด (ของที่เหลือเป็นวัตถุดิบ/ยา/ของที่ล็อก)' };
   } finally { g.bagBusy = false; HUB.pushState(); }
 };
 
-// every minute: an account at bagAt % or more clears its bag where it stands (at most every 10 minutes); never in a world-boss arena or
+// every minute: an account at bagAt % or more clears its bag where it stands (normally every 10 minutes, sooner near full); never in a world-boss arena or
 // a Raid room, never with the player at the game window
 HUB.bagTick = async function bagTick() {
   const s = HUB.store.data.settings; if (s.bagAuto === false) return;
@@ -290,11 +291,15 @@ HUB.bagTick = async function bagTick() {
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || g.bagBusy || g.data.stats.dead) continue;
     const w = Number(g.data.stats.weightPct); if (!Number.isFinite(w) || w < (s.bagAt ?? 60)) continue;
-    if (g.bagNextAt && now < g.bagNextAt) continue;
+    const urgent = w >= (s.weightFullPct ?? 90);
+    if (now < (urgent ? g.bagUrgentAt : g.bagNextAt)) continue;
     if (HUB.WORLD_ARENAS.has(HUB.mapOf(g)) || HUB.inRaid(g)) continue;
     if (HUB.atWindow(g)) continue; // the player is at the game: maybe sorting by hand
     g.bagNextAt = now + 10 * 60000;
-    await HUB.bagRun(id, 'auto').catch((e) => HUB.log.warn(`acc ${id}: bag: ${e.message}`)); // eslint-disable-line no-await-in-loop
+    g.bagUrgentAt = now + 3 * 60000;
+    const result = await HUB.bagRun(id, 'auto').catch((e) => HUB.log.warn(`acc ${id}: bag: ${e.message}`)); // eslint-disable-line no-await-in-loop
+    // A skipped listing alone does not free space. Back off if an urgent run made no progress.
+    if (!urgent || result?.junk || result?.listed || result?.salvaged) g.bagUrgentAt = now + 60000;
   }
 };
 

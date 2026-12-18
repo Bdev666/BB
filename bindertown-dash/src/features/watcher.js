@@ -84,7 +84,7 @@ HUB.watchScreen = function watchScreen(id, g, now = Date.now()) {
   if (g.potionStopped) add('potion', 'need', 'ยาหมด ซื้อเองไม่ได้: หยุด AUTO ไว้ ต้องให้คนเติมยา');
   else if (pot.length) add('potion', 'warn', pot.map((a) => (g.alertTexts && g.alertTexts.get(a)) || 'ยาใกล้หมด').join(' · '));
   const w = Number(st.weightPct);
-  if (alert('weightFull')) add('bag', 'warn', `กระเป๋าเต็ม ${Number.isFinite(w) ? Math.round(w) + '%' : ''} · ระบบจัดกระเป๋าดูแล`);
+  if (alert('weightFull')) add('bag', 'warn', `กระเป๋าเต็ม ${Number.isFinite(w) ? Math.round(w) + '%' : ''} · ${HUB.store.data.settings.bagAuto === false ? 'ปิดจัดกระเป๋าอัตโนมัติ' : g.sysBag?.why ? 'ผลครั้งล่าสุด ' + g.sysBag.why : 'ตรวจของที่ขาย ย่อย หรือฝากได้'}`);
   else if (Number.isFinite(w)) add('bag', w >= 90 ? 'warn' : 'ok', `กระเป๋า ${Math.round(w)}%`);
   if (alert('crash') || alert('uiMissing')) add('page', 'warn', 'หน้าเกมค้าง/หน้าจอผิดปกติ · ระบบโหลดใหม่ให้');
   if (alert('idle')) add('idle', 'warn', alertText('idle') || 'AUTO ไม่ทำงาน · ระบบแก้ค้างดูแล');
