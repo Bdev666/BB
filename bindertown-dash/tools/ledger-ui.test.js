@@ -22,7 +22,8 @@ const dash = { invoke(cmd, id, sheet, day) {
 const source = fs.readFileSync(require.resolve('../src/dashboard/market.js'), 'utf8');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
-  await vm.runInNewContext(source + '\nopenMarketLedger()', { el, dash, num: String, document: {}, openPanel() {} });
+  const doc = {};
+  await vm.runInNewContext(source + '\nopenMarketLedger()', { el, dash, num: String, document: doc, openPanel() {} });
   const select = nodes.find(n => n.tag === 'select');
   const price = nodes.find(n => n.placeholder === 'ราคา/ชิ้น');
   const add = nodes.find(n => n.tag === 'button' && n.children[0] === 'เพิ่ม').onclick;
@@ -38,6 +39,33 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   }
   assert.deepEqual(accounts.map(a => a.calc.gross), [100, 250]);
   assert.deepEqual(accounts.map(a => a.sheet.sales[0].unit), [100, 250]);
+
+  // start (opening balance) typed while a save is running: not overwritten, not reverted, saved right after
+  const start = nodes.find(n => n.placeholder === 'ไม่รู้ (เว้นว่าง)');
+  const before = writes.length;
+  price.value = '50'; add();
+  const busy = writes[before];
+  doc.activeElement = start; start.value = '3000000';
+  busy.resolve({ ok: true, sheet: busy.sheet, calc: dayLedger(busy.sheet.sales, '') });
+  await tick();
+  assert.equal(start.value, '3000000', 'typing in start survives a save finishing');
+  doc.activeElement = null;
+  price.value = '60'; add();
+  const busy2 = writes[before + 1];
+  start.change();
+  assert.equal(start.value, '3000000', 'start changed during a save is not reverted');
+  assert.equal(writes.length, before + 2, 'nothing written while the account is busy');
+  busy2.resolve({ ok: true, sheet: busy2.sheet, calc: dayLedger(busy2.sheet.sales, '') });
+  await tick();
+  assert.equal(writes.length, before + 3, 'queued start saved after the running save');
+  assert.equal(writes[before + 2].sheet.start, 3000000);
+  assert.equal(writes[before + 2].sheet.sales.length, 3);
+  const sw = writes[before + 2]; sw.resolve({ ok: true, sheet: sw.sheet, calc: dayLedger(sw.sheet.sales, sw.sheet.start) });
+  await tick();
+  assert.equal(accounts[1].sheet.start, 3000000);
+  // and back to the state the rest of the test expects
+  accounts[1].sheet = { sales: accounts[1].sheet.sales.slice(0, 1), start: '' }; accounts[1].calc = dayLedger(accounts[1].sheet.sales, '');
+  writes.splice(before); select.change();
   const removeLast = () => nodes.findLast(n => n.title === 'ลบรายการนี้').onclick();
   removeLast();
   assert.equal(writes[2].sheet.sales.length, 0);

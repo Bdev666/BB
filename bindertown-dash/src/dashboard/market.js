@@ -188,10 +188,14 @@ async function openMarketLedger() {
       } else account.error = r?.error || 'บันทึกไม่ได้';
       if (cur !== account) return;
       msg.textContent = account.error;
-      start.value = String(account.sheet.start);
+      const queued = account.startQueued; account.startQueued = false;
+      // never overwrite what the player is typing, or a start value typed while this save was running
+      if (!queued && document.activeElement !== start) start.value = String(account.sheet.start);
       if (r && r.ok && onSuccess) onSuccess();
       draw(account.calc);
       drawWhat();
+      if (queued && r && r.ok) saveStart();
+      else if (queued) msg.textContent = `${account.error} · ยอดเริ่มต้นยังไม่ได้บันทึก`;
     };
     return run();
   };
@@ -243,6 +247,7 @@ async function openMarketLedger() {
   };
   const pick = () => {
     const a = data.accounts.find((x) => String(x.id) === accSel.value) || data.accounts[0];
+    if (cur && cur !== a) cur.startQueued = false; // a start typed for the account being left is not carried to another
     cur = a;
     msg.textContent = a.pending ? 'กำลังบันทึก…' : a.error || '';
     unit.value = ''; qty.value = '1'; note.value = ''; fee.checked = false;
@@ -265,10 +270,15 @@ async function openMarketLedger() {
     });
   };
   accSel.addEventListener('change', pick);
-  start.addEventListener('change', () => {
-    if (ready()) save({ ...cur.sheet, start: start.value.trim() === '' ? '' : +start.value });
-    else if (cur) start.value = String(cur.sheet.start);
-  });
+  // A start value typed while a save is running is kept and saved right after it, not reverted.
+  function saveStart() {
+    if (cur && cur.pending) { cur.startQueued = true; msg.textContent = 'กำลังบันทึก… ยอดเริ่มต้นจะบันทึกต่อเมื่อเสร็จ'; return; }
+    const v = start.value.trim() === '' ? '' : +start.value;
+    if (cur && v === cur.sheet.start) return;
+    if (ready()) save({ ...cur.sheet, start: v });
+    else if (cur && !cur.pending && msg.textContent === '') msg.textContent = 'ยอดเริ่มต้นยังไม่ได้บันทึก';
+  }
+  start.addEventListener('change', saveStart);
   unit.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
   let tw = null; whatAmt.addEventListener('input', () => { clearTimeout(tw); tw = setTimeout(drawWhat, 200); });
   prem.addEventListener('change', drawWhat); fee.addEventListener('change', drawWhat);
