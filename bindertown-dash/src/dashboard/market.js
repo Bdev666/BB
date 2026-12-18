@@ -152,3 +152,100 @@ async function openPriceCheck() {
 // every second while you use the Dashboard; every 3 s while you play in a game window; not at all in the sleep view
 // (each refresh is work for the app while the games run)
 let lastDetailAt = 0;
+
+// ---------- Market Ledger: today's market sales after the market tax (maths only: nothing here is sent to a game) ----------
+// The numbers come from the main process (core/market-tax.js: the game's own tax steps) over IPC: the page CSP allows no eval.
+async function openMarketLedger() {
+  const G = (n) => num(n || 0);
+  const pct = (r) => `${Math.round(r * 100)}%`;
+  const accSel = el('select', {});
+  const start = el('input', { type: 'number', min: '0', placeholder: 'ไม่รู้ (เว้นว่าง)', style: 'width:150px', title: 'ยอดที่บัญชีนี้ขายได้ในตลาดวันนี้ก่อนรายการแรกด้านล่าง' });
+  const unit = el('input', { type: 'number', min: '1', placeholder: 'ราคา/ชิ้น', style: 'width:120px' });
+  const qty = el('input', { type: 'number', min: '1', value: '1', style: 'width:64px', title: 'จำนวน' });
+  const prem = el('input', { type: 'checkbox' });
+  const fee = el('input', { type: 'checkbox' });
+  const note = el('input', { type: 'text', placeholder: 'ชื่อของ (ไม่ใส่ก็ได้)', maxlength: '60', style: 'width:180px' });
+  const msg = el('small', { class: 'hint' });
+  const head = el('div', {}); const table = el('div', {}); const sum = el('div', {}); const what = el('div', {}); const src = el('div', {});
+  const whatAmt = el('input', { type: 'number', min: '1', placeholder: 'ยอดขาย (G)', style: 'width:140px' });
+  let data = null; let cur = null; // cur = { id, sheet }
+
+  const save = async () => {
+    const r = await dash.invoke('ml-save', cur.id, cur.sheet);
+    if (!r || !r.ok) { msg.textContent = ` ✖ ${(r && r.error) || 'บันทึกไม่ได้'}`; return; }
+    cur.sheet = r.sheet; const a = data.accounts.find((x) => x.id === cur.id); if (a) { a.sheet = r.sheet; a.calc = r.calc; }
+    draw(r.calc);
+  };
+  const nextBand = (after) => { const b = data.bands.find((x) => x != null && after < x); return b ? b - after : null; };
+  const draw = (calc) => {
+    const acc = data.accounts.find((x) => x.id === cur.id);
+    head.replaceChildren(el('p', { class: 'hint' }, `วันตลาด ${data.day} (เริ่มนับใหม่เที่ยงคืนเวลาไทย) · ${acc.name}: ตอนนี้${acc.premium ? 'เป็น' : 'ไม่ได้เป็น'} Premium · ภาษีใช้ Premium ตอนที่ลงประกาศ ติ๊กเองได้ทีละรายการ`));
+    if (!calc.rows.length) table.replaceChildren(el('p', { class: 'hint' }, 'ยังไม่มีรายการ · ใส่ยอดที่ขายได้ตามลำดับที่ขายออก แล้วกด "เพิ่ม"'));
+    else table.replaceChildren(el('table', { class: 'lab-maps' },
+      el('tr', {}, ...['#', 'ของ', 'ราคา × จำนวน', 'ยอดขาย', 'สะสมก่อนขาย', 'ภาษี (ตามช่วง)', 'ค่าลงขาย', 'เหลือจริง', ''].map((h) => el('th', {}, h))),
+      ...calc.rows.map((r, i) => {
+        const s = cur.sheet.sales[i];
+        return el('tr', {},
+          el('td', {}, String(i + 1)), el('td', {}, s.note || '-', s.premium ? el('span', { class: 'chip' }, 'Premium') : null),
+          el('td', {}, `${G(s.unit)} × ${G(s.qty)}`), el('td', { class: 'gold' }, G(r.gross)), el('td', { class: 'hint' }, G(r.before)),
+          el('td', {}, `${G(r.tax)} `, el('small', { class: 'hint' }, r.parts.map((p) => `${G(p.gross)} @ ${pct(p.rate)}`).join(' + '))),
+          el('td', {}, r.fee ? G(r.fee) : '-'), el('td', { class: 'pos' }, G(r.keep)),
+          el('td', {}, el('button', { class: 'tiny', title: 'ลบรายการนี้', onclick: () => { cur.sheet.sales.splice(i, 1); save(); } }, '✕')));
+      })));
+    const est = calc.estimate ? el('span', { class: 'chip', title: 'ไม่รู้ยอดที่ขายไปก่อนรายการแรก จึงคิดว่าเริ่มจาก 0 · ถ้าขายไปแล้ว ภาษีจริงอาจสูงกว่านี้' }, 'ประมาณการ') : null;
+    const left = nextBand(calc.soldAfter);
+    sum.replaceChildren(el('div', { class: 'lab-row' }, est,
+      el('span', { class: 'chip' }, `ยอดขาย ${G(calc.gross)} G`), el('span', { class: 'chip' }, `ภาษี ${G(calc.tax)} G`),
+      el('span', { class: 'chip' }, `ค่าลงขาย ${G(calc.fees)} G`), el('span', { class: 'chip' }, `เหลือจริง ${G(calc.keep)} G`),
+      el('span', { class: 'chip' }, `ยอดสะสมวันนี้ ${G(calc.soldAfter)} G${calc.known ? '' : ' (นับจาก 0)'}`)),
+    el('p', { class: 'hint' }, left == null ? 'เลย 50M แล้ว: ยอดต่อจากนี้ (ไม่ใช่ Premium) เสีย 12%' : `อีก ${G(left)} G จะขึ้นขั้นถัดไป (${calc.soldAfter < 5e6 ? '8%' : '12%'}) สำหรับรายการที่ไม่ใช่ Premium`));
+  };
+  const drawWhat = async () => {
+    const v = Math.floor(+whatAmt.value || 0);
+    if (v < 1) { what.replaceChildren(); return; }
+    const base = data.accounts.find((x) => x.id === cur.id).calc;
+    const unknown = !base.known; // the day's start not known: counted from 0, so a non-Premium answer is an estimate
+    const r = await dash.invoke('ml-calc', { start: unknown && !base.gross ? '' : base.soldAfter, sales: [{ unit: v, qty: 1, premium: prem.checked, fee: fee.checked }] });
+    const row = r.rows[0]; if (!row) return;
+    what.replaceChildren(el('div', { class: 'lab-row' }, el('small', {}, `ถ้าขายได้ ${G(v)} G ตอนนี้ (ต่อจากยอดสะสม ${G(row.before)}): `),
+      el('span', { class: 'chip' }, `ภาษี ${G(row.tax)}`), row.fee ? el('span', { class: 'chip' }, `ค่าลงขาย ${G(row.fee)}`) : null,
+      el('span', { class: 'chip' }, `ได้สุทธิ ${G(row.keep)} G`), unknown && !prem.checked ? el('span', { class: 'chip' }, 'ประมาณการ') : null));
+  };
+  const pick = () => {
+    const a = data.accounts.find((x) => String(x.id) === accSel.value) || data.accounts[0];
+    cur = { id: a.id, sheet: a.sheet };
+    if (document.activeElement !== start) start.value = a.sheet.start === '' ? '' : String(a.sheet.start);
+    prem.checked = a.premium; draw(a.calc); drawWhat();
+  };
+  const add = () => {
+    const u = Math.floor(+unit.value || 0); const n = Math.max(1, Math.floor(+qty.value || 1));
+    if (u < 1) { msg.textContent = ' ใส่ราคาก่อน'; return; }
+    msg.textContent = '';
+    cur.sheet.sales.push({ unit: u, qty: n, premium: prem.checked, fee: fee.checked, note: note.value.trim() });
+    unit.value = ''; qty.value = '1'; note.value = ''; save(); unit.focus();
+  };
+  accSel.addEventListener('change', pick);
+  start.addEventListener('change', () => { cur.sheet.start = start.value.trim() === '' ? '' : +start.value; save(); });
+  unit.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+  let tw = null; whatAmt.addEventListener('input', () => { clearTimeout(tw); tw = setTimeout(drawWhat, 200); });
+  prem.addEventListener('change', drawWhat); fee.addEventListener('change', drawWhat);
+
+  openPanel('ledger', 'Market Ledger · เงินสุทธิหลังหักภาษีตลาด', [
+    el('div', { class: 'lab-row' }, el('small', {}, 'บัญชี '), accSel, el('small', {}, ' · ขายไปแล้ววันนี้ก่อนรายการแรก '), start, el('small', { class: 'hint' }, ' G')),
+    head,
+    el('div', { class: 'lab-row' }, note, unit, el('small', {}, '×'), qty,
+      el('label', { class: 'hint', title: 'ภาษีใช้ Premium ตอนลงประกาศ (ไม่ใช่ตอนขายออก)' }, prem, ' ลงตอนเป็น Premium'),
+      el('label', { class: 'hint', title: 'นับค่าลงขาย 1% (ขั้นต่ำ 100 G) เข้ากับวันนี้ด้วย' }, fee, ' หักค่าลงขาย'),
+      el('button', { class: 'tiny', onclick: add }, 'เพิ่ม'), msg),
+    table, sum,
+    el('div', { class: 'lab-row' }, el('small', {}, 'ลองคิด: '), whatAmt), what,
+    src,
+  ]);
+  try { data = await dash.invoke('ml-get'); } catch { data = null; }
+  if (!data || !data.accounts.length) { table.replaceChildren(el('p', { class: 'hint' }, 'ยังไม่มีบัญชี · เพิ่มบัญชีในหน้าตั้งค่าก่อน')); return; }
+  accSel.replaceChildren(...data.accounts.map((a) => el('option', { value: String(a.id) }, a.name)));
+  src.replaceChildren(
+    el('p', { class: 'hint' }, `ภาษีตลาด (ไม่ใช่ Premium) คิดจากยอดขายสะสมของวัน: 5M แรก 5% · ส่วน 5M–50M 8% · ส่วนเกิน 50M 12% · Premium 1% ทุกยอด · แต่ละช่วงคิดอัตราของตัวเอง (ตามโค้ดเกม build ${data.meta.build}) · หน้านี้คำนวณอย่างเดียว ไม่ส่งอะไรเข้าเกม`),
+    ...data.unconfirmed.map((u) => el('p', { class: 'hint' }, `ยังไม่ยืนยัน: ${u.text}`)));
+  pick();
+}

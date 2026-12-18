@@ -39,6 +39,7 @@ const TOOLS = [
   { key: 'character', icon: 'bag', name: 'กระเป๋าและตัวละคร', hint: 'สถานะ ปุ่มควบคุม กระเป๋า ของมีค่า บอส แผนที่ เหตุการณ์ แชต และบัญชีทั้งหมด', open: () => {} },
   { key: 'bots', icon: 'chat', name: 'ผู้ช่วย', hint: 'คุยกับโปรแกรม ผู้เฝ้าจอ บอทตลาด ผู้คุม ผู้ตรวจ และรายงานผล', open: () => openBots() },
   { key: 'market', icon: 'chart', name: 'ตลาดกลาง', hint: 'ราคาตลาดแบบเรียลไทม์ เตือนเมื่อราคาข้ามเส้น และของที่ลงขาย', open: () => openMarketWatch() },
+  { key: 'ledger', icon: 'chart', name: 'Market Ledger', hint: 'เงินสุทธิหลังหักภาษีตลาด (5% / 8% / 12% ตามยอดขายของวัน · Premium 1%) และค่าลงขาย', open: () => openMarketLedger() },
   { key: 'price', icon: 'search', name: 'เช็คราคาละเอียด', hint: 'ทีละชิ้น: Inscription / Set / Affix และราคาที่ขายได้จริง', open: () => openPriceCheck() },
   { key: 'lab', icon: 'lab', name: 'Build Lab', hint: 'หาชุดสกิลและการ์ดที่แรงที่สุด ด้วยตัวคำนวณดาเมจของเกม', open: () => openLab() },
   { key: 'overview', icon: 'eye', name: 'ภาพรวมทุกบัญชี (พักจอ)', hint: 'ทุกบัญชีบนจอเดียว ซ่อนหน้าต่างเกมไว้ให้เครื่องเย็น · Esc กลับ', open: () => setSleep(true), external: true },
