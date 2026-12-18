@@ -30,9 +30,10 @@ HUB.sysHealth = function sysHealth(id, g) {
   // the bag, cleared where it stands: junk -> NPC (Premium), worthless gear -> salvage, dear gear -> market
   const bg = g.sysBag; const jk = g.sysJunk;
   if (s.bagAuto === false) add('จัดกระเป๋า', 'off', 'ปิดอยู่');
+  else if (g.materialTrip) add('จัดกระเป๋า', 'ok', 'กำลังจัดการฝากวัตถุดิบ');
   else if (g.bagBusy) add('จัดกระเป๋า', 'ok', 'กำลังขายขยะ/แยกชิ้น/ลงตลาด');
   else if (bg) add('จัดกระเป๋า', bg.ok ? 'ok' : 'warn', `${bg.why} (${ago(bg.at)})`);
-  else add('จัดกระเป๋า', 'idle', `รอกระเป๋าถึง ${s.bagAt ?? 60}% · ทำตรงที่ยืน ไม่เดินไปไหน`);
+  else add('จัดกระเป๋า', 'idle', `รอกระเป๋าถึง ${s.bagAt ?? 60}% · ${s.materialBank && s.materialWalk ? "เดินไปฝากวัตถุดิบได้" : "ทำตรงที่ยืน"}`);
   if (HUB.bagLedger) { const L = HUB.bagLedger(id); const v = HUB.ledgerValue(L); if (L.junkN || L.salvN || L.listedN || L.soldGold) add('ผลตอบแทนวันนี้', 'ok', `${Math.round(v.gold).toLocaleString('en-US')} G${v.ess ? ` + Essence ~${v.ess.toLocaleString('en-US')} G` : ''} · ขยะ ${L.junkN} · แยกชิ้น ${L.salvN} · ลงตลาด ${L.listedN} · รับเงินขาย ${L.soldGold.toLocaleString('en-US')} G`); }
   { const lt = g.myListings; if (lt && lt.list.length) add('ตลาด', lt.pending ? 'warn' : 'ok', `วางขาย ${lt.list.length} ชิ้น${lt.pending ? ` · เงินรอรับ ${lt.pending.toLocaleString('en-US')} G (รับให้ทุก 10 นาที, Premium)` : ''}${HUB.staleListings && HUB.staleListings(id, g).length ? ` · โดนตัดราคา ${HUB.staleListings(id, g).length}` : ''}`); }
   if (jk && !jk.ok) add('ขายขยะมอน', 'warn', `${jk.why} (${ago(jk.at)})`);

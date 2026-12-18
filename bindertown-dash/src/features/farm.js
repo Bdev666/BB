@@ -116,17 +116,16 @@ HUB.uiCheck = async function uiCheck(id, g) {
 };
 
 // ---------- who drives this character now ----------
-// Nothing here walks a character around any more (16 Dec: no bank trips, no way back, no map finder, no channel moves, no world-boss
-// trips): it farms where the player put it. What still takes it over: a Raid room (the game's own queue), a bounty (the player's
-// choice), a turbo refine, the AUTO-stuck fix and a RAM reload. A higher one pauses the lower ones; equal or lower ones wait.
-const DRIVE_PRIO = { raid: 6, bounty: 4, refine: 2, stuck: 1, ram: 0 };
-HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', bounty: 'ทำค่าหัว', refine: 'ตีบวก', stuck: 'แก้ AUTO ค้าง', ram: 'โหลดหน้าเกมใหม่' };
+// Material trips run only when idle. Raid takes priority, other drivers wait until the return.
+const DRIVE_PRIO = { raid: 6, material: 5, bounty: 4, refine: 2, stuck: 1, ram: 0 };
+HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', material: 'ฝากวัตถุดิบและกลับจุดเดิม', bounty: 'ทำค่าหัว', refine: 'ตีบวก', stuck: 'แก้ AUTO ค้าง', ram: 'โหลดหน้าเกมใหม่' };
 // A Raid room (the game's new auto queue takes the account there from wherever it farms): AUTO in it only keeps the buffs up, so
 // nothing is hit and nothing should be "fixed" until the account is out again
 HUB.inRaid = (g) => /^raid_/.test(HUB.mapOf(g));
 HUB.driverOf = function driverOf(g) {
   const list = [];
   if (HUB.inRaid(g)) list.push('raid');
+  if (g.materialTrip) list.push('material');
   if (g.turbo && g.turbo.running) list.push('refine');
   if (g.bounty && g.bounty.on) list.push('bounty');
   if (g.ramReloadAt && Date.now() - g.ramReloadAt < 90 * 1000) list.push('ram');
@@ -212,17 +211,18 @@ const TRAVEL_JS = (map) => `(async () => { const MAP = ${JSON.stringify(map)}; c
   let go = null; for (let i = 0; i < 10 && !go; i++) { await wait(300); go = document.querySelector('.wdgo'); }
   if (!go) return { ok: false, why: 'no travel button (' + how + ')' };
   go.click(); return { ok: true, how }; })()`;
-HUB.travelTo = travelTo; // the bounty's own trips (the only system that still sends a character somewhere: the player's choice)
-async function travelTo(id, g, map) {
+HUB.travelTo = travelTo;
+async function travelTo(id, g, map, stop = null) {
   if (HUB.mapOf(g) === map) return { ok: true, here: true };
   await HUB.setAuto(id, false); // the game's travel walks; AUTO would fight on the way
   await HUB.warpGap(g); // right after another warp (the arena exit) the game would refuse or walk instead
+  if (stop?.()) return { ok: false, error: 'หยุดการเดินทาง' };
   let r; try { r = await g.win.webContents.executeJavaScript(TRAVEL_JS(map), true); } catch (e) { r = { ok: false, why: e.message }; }
   if (!r || !r.ok) return { ok: false, error: `เดินทางไม่ได้ (${(r && r.why) || '?'})` };
   HUB.markWarp(g); // a travel may be a warp: the next warp keeps its distance either way
   g.travelling = { map, at: Date.now() }; HUB.farmDirty(g);
   HUB.log.info(`acc ${id}: travel ${HUB.mapOf(g)} -> ${map} (${r.how})`);
-  await HUB.answerWarpBox(id, g);
+  await HUB.answerWarpBox(id, g, stop);
   return { ok: true };
 }
 // dying a lot on a farm map costs real money (5,000 G a respawn): say so once in a while, with a better map

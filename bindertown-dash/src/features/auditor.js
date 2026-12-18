@@ -14,11 +14,11 @@ const HUB = require('../core/hub');
 //      to the page - live check 16 Dec - so diamonds are guarded by the gate alone), timers that keep failing, the character keeper fixing the same character again and again, own listings far under price.
 // Everything item-related BinderDash did is kept in logs/audit-YYYY-M-D.jsonl (Telegram /review shows today).
 
-const ALLOWED = new Set(['beaconQuery', 'bountyClaim', 'dailyClaim', 'weeklyClaim', 'fieldBossQuery', 'huntQuery', 'lockItem', 'mailClaim', 'mailQuery',
+const ALLOWED = new Set(['bankItem', 'bankQuery', 'moveTo', 'beaconQuery', 'bountyClaim', 'dailyClaim', 'weeklyClaim', 'fieldBossQuery', 'huntQuery', 'lockItem', 'mailClaim', 'mailQuery',
   'marketCancel', 'marketCollect', 'marketGuide', 'marketItem', 'marketList', 'marketQuery', 'passBonusOpen', 'passClaimAll', 'passQuery',
   'refine', 'respawn', 'salvage', 'sell', 'vendorBuy', 'chat', 'keyDown', 'keyUp']); // every type the program's own code sends (grep, 1.9.3)
-const ITEM_TYPES = new Set(['lockItem', 'marketCancel', 'marketCollect', 'marketList', 'refine', 'salvage', 'sell', 'vendorBuy', 'mailClaim']);
-const PER_HOUR = { salvage: 300, marketList: 40, sell: 800, lockItem: 400 };
+const ITEM_TYPES = new Set(['bankItem', 'lockItem', 'marketCancel', 'marketCollect', 'marketList', 'refine', 'salvage', 'sell', 'vendorBuy', 'mailClaim']);
+const PER_HOUR = { bankItem: 120, salvage: 300, marketList: 40, sell: 800, lockItem: 400 };
 
 const day = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 const today = { day: day(), done: {}, blocked: [], findings: [] };
@@ -40,6 +40,19 @@ HUB.priceRef = (p) => { if (!p) return 0; const q = p.q; if (q && q.src === 'sal
 HUB.auditCheck = function auditCheck(id, obj) {
   const type = obj && obj.type;
   if (!type || !ALLOWED.has(type)) return { ok: false, why: `ชนิดคำสั่งที่โปรแกรมไม่เคยใช้ (${type || '?'}) · กันการใช้เพชร/ซื้อของโดยไม่ตั้งใจ` };
+  if (['bankItem', 'bankQuery', 'moveTo'].includes(type)) {
+    const game = HUB.games.get(id);
+    const settings = HUB.store.data.settings;
+    if (!game?.materialTrip || !game.bagBusy || HUB.atWindow(game) || game.humanCheck || HUB.inEvent(game))
+      return { ok: false, why: 'ไม่มีรอบฝากวัตถุดิบที่กำลังทำงาน' };
+    // The return walk is allowed even when the player turned off future deposits mid-trip.
+    if (type === 'moveTo') return Number.isFinite(obj.x) && Number.isFinite(obj.y)
+      ? { ok: true } : { ok: false, why: 'พิกัดเดินไม่ถูกต้อง' };
+    if (settings.materialBank !== true || settings.bagAuto === false) return { ok: false, why: 'ปิดฝากวัตถุดิบ' };
+    if (type === 'bankItem' && (obj.action !== 'deposit' || !Number.isInteger(obj.vault) ||
+        !game.adapter?.bank?.vaults?.[obj.vault] || !HUB.canDepositMaterial?.(game.adapter, obj.itemId, obj.qty)))
+      return { ok: false, why: 'อนุญาตเฉพาะฝากวัตถุดิบที่ไม่ล็อกตามยอดจริง' };
+  }
   if (!ITEM_TYPES.has(type)) return { ok: true };
   const g = HUB.games.get(id); const locks = g && g.adapter && g.adapter.locks; const item = String(obj.itemId || '');
   const locked = !!(item && locks && locks.has(item));

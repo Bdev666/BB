@@ -19,8 +19,9 @@ const WARP_CONFIRM_JS = `(() => { const box = document.getElementById('buyconfir
   const text = box.innerText || ''; if (!/วาร์ป/.test(text)) return { box: true, warp: false };
   const free = /ฟรี/.test(text); const b = document.getElementById(free ? 'bcyes' : 'bcno'); if (!b || b.disabled) return { box: true, warp: true, free, pressed: false };
   b.click(); return { box: true, warp: true, free, pressed: true }; })()`;
-HUB.answerWarpBox = async function answerWarpBox(id, g) {
+HUB.answerWarpBox = async function answerWarpBox(id, g, stop = null) {
   for (let i = 0; i < 8; i++) { // the box comes after the server answers (a moment)
+    if (stop?.()) return null;
     let r = await HUB.pageRun(g, WARP_CONFIRM_JS, 'WARP_CONFIRM_JS'); // eslint-disable-line no-await-in-loop
     if (r && r.pressed) { HUB.log.info(`acc ${id}: travel -> ${r.free ? 'warp (free)' : 'walk (warp would cost Gold)'}`); return r; }
     await HUB.sleep(500); // eslint-disable-line no-await-in-loop

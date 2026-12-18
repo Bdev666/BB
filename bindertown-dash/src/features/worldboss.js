@@ -39,6 +39,11 @@ const MAPS = (() => {
   } catch { return []; }
 })();
 const MAP_NAMES = Object.fromEntries(MAPS.map((m) => [m.id, m.name]));
+HUB.bankTown = map => {
+  const here = HUB.mapInfo(map);
+  if (!here) return null;
+  return here.kind === 'town' ? map : MAPS.find(m => m.kind === 'town' && m.region === here.region)?.id;
+};
 HUB.isTown = (map) => !!MAPS.find((x) => x.id === map && x.kind === 'town');
 HUB.mapInfo = (map) => MAPS.find((x) => x.id === map) || null; // { id, name, region, kind, min, max } (wiki /maps)
 HUB.isFieldMap = (map) => !!MAPS.find((x) => x.id === map && x.kind === 'field'); // a farm map (not a town, boss room or special map)

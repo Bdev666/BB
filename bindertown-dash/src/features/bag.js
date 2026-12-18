@@ -1,6 +1,7 @@
 const HUB = require('../core/hub');
 
-// ---------- the bag, cleared where the character stands (nothing walks anywhere) ----------
+require('./material-bank');
+// Sales and salvage stay in place. A separate opt-in material trip may follow an automatic run.
 // 16 Dec, the player: the bank trips filled the vaults with worthless gear and pulled the characters off their farm spot; the bag should
 // keep its weight for the materials, which are worth something. So, from where it farms, with AUTO fighting on:
 //   1) monster junk (drop_*, the kills' Gold since 10 Dec) -> the NPC shop through the game's HUD sell (Premium)
@@ -298,6 +299,8 @@ HUB.bagTick = async function bagTick() {
     g.bagNextAt = now + 10 * 60000;
     g.bagUrgentAt = now + 3 * 60000;
     const result = await HUB.bagRun(id, 'auto').catch((e) => HUB.log.warn(`acc ${id}: bag: ${e.message}`)); // eslint-disable-line no-await-in-loop
+    // A round trip can take minutes. The per-account busy flag keeps other accounts independent.
+    if (result && s.materialBank) HUB.materialBank(id, g).catch(e => HUB.log.warn('material bank: ' + e.message));
     // A skipped listing alone does not free space. Back off if an urgent run made no progress.
     if (!urgent || result?.junk || result?.listed || result?.salvaged) g.bagUrgentAt = now + 60000;
   }
