@@ -5,6 +5,15 @@ let pass = 0; const test = (n, f) => { try { f(); pass++; } catch (e) { console.
 // n minutes from minute m0 at level lv, net Gold per minute from fn(i)
 const rows = (n, fn, m0 = 1000, lv = 100) => [...Array(n)].map((_, i) => [m0 + i, lv, fn(i), Math.round(fn(i) * 0.8), 5]);
 
+test('a sale in the final partial block affects uncertainty too', () => {
+  const a = F.farmSide(rows(30, () => 100));
+  for (let n = 31; n < 40; n++) {
+    const b = F.farmSide(rows(n, i => i === n - 1 ? 3200 : 100));
+    assert.ok(b.seHr > 0);
+    assert.strictEqual(F.farmCompare(a, b).verdict, 'tie');
+  }
+});
+
 test('one side: Gold per hour is the plain mean x 60, blocks of 10 minutes, kills and kill Gold per hour', () => {
   const s = F.farmSide(rows(35, () => 1000));
   assert.deepStrictEqual([s.minutes, s.blocks, s.netHr, s.seHr, s.killsHr, s.killGoldHr, s.from, s.to], [35, 3, 60000, 0, 300, 48000, 1000, 1034]);

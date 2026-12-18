@@ -170,11 +170,38 @@ async function openMarketLedger() {
   const whatAmt = el('input', { type: 'number', min: '1', placeholder: 'ยอดขาย (G)', style: 'width:140px' });
   let data = null; let cur = null; // cur = { id, sheet }
 
-  const save = async () => {
-    const r = await dash.invoke('ml-save', cur.id, cur.sheet);
-    if (!r || !r.ok) { msg.textContent = ` ✖ ${(r && r.error) || 'บันทึกไม่ได้'}`; return; }
-    cur.sheet = r.sheet; const a = data.accounts.find((x) => x.id === cur.id); if (a) { a.sheet = r.sheet; a.calc = r.calc; }
-    draw(r.calc);
+  let preview = 0;
+  // Serialize writes for each account. Only publish confirmed sheets to the table.
+  const save = (sheet, onSuccess) => {
+    const account = cur;
+    account.pending = true;
+    account.error = '';
+    msg.textContent = 'กำลังบันทึก…';
+    const run = async () => {
+      let r;
+      try { r = await dash.invoke('ml-save', account.id, sheet, data.day); }
+      catch { r = null; }
+      account.pending = false;
+      if (r && r.ok) {
+        account.sheet = r.sheet;
+        account.calc = r.calc;
+      } else account.error = r?.error || 'บันทึกไม่ได้';
+      if (cur !== account) return;
+      msg.textContent = account.error;
+      start.value = String(account.sheet.start);
+      if (r && r.ok && onSuccess) onSuccess();
+      draw(account.calc);
+      drawWhat();
+    };
+    return run();
+  };
+  const ready = () => {
+    if (!cur || cur.pending) return false;
+    if (data.day !== new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10)) {
+      msg.textContent = 'วันตลาดเปลี่ยนแล้ว กรุณาเปิด Market Ledger ใหม่';
+      return false;
+    }
+    return true;
   };
   const nextBand = (after) => { const b = data.bands.find((x) => x != null && after < x); return b ? b - after : null; };
   const draw = (calc) => {
@@ -190,7 +217,7 @@ async function openMarketLedger() {
           el('td', {}, `${G(s.unit)} × ${G(s.qty)}`), el('td', { class: 'gold' }, G(r.gross)), el('td', { class: 'hint' }, G(r.before)),
           el('td', {}, `${G(r.tax)} `, el('small', { class: 'hint' }, r.parts.map((p) => `${G(p.gross)} @ ${pct(p.rate)}`).join(' + '))),
           el('td', {}, r.fee ? G(r.fee) : '-'), el('td', { class: 'pos' }, G(r.keep)),
-          el('td', {}, el('button', { class: 'tiny', title: 'ลบรายการนี้', onclick: () => { cur.sheet.sales.splice(i, 1); save(); } }, '✕')));
+          el('td', {}, el('button', { class: 'tiny', title: 'ลบรายการนี้', onclick: () => { if (ready()) save({ ...cur.sheet, sales: cur.sheet.sales.filter((_, j) => j !== i) }); } }, '✕')));
       })));
     const est = calc.estimate ? el('span', { class: 'chip', title: 'ไม่รู้ยอดที่ขายไปก่อนรายการแรก จึงคิดว่าเริ่มจาก 0 · ถ้าขายไปแล้ว ภาษีจริงอาจสูงกว่านี้' }, 'ประมาณการ') : null;
     const left = nextBand(calc.soldAfter);
@@ -201,11 +228,14 @@ async function openMarketLedger() {
     el('p', { class: 'hint' }, left == null ? 'เลย 50M แล้ว: ยอดต่อจากนี้ (ไม่ใช่ Premium) เสีย 12%' : `อีก ${G(left)} G จะขึ้นขั้นถัดไป (${calc.soldAfter < 5e6 ? '8%' : '12%'}) สำหรับรายการที่ไม่ใช่ Premium`));
   };
   const drawWhat = async () => {
+    const seq = ++preview;
+    if (!cur) return;
     const v = Math.floor(+whatAmt.value || 0);
     if (v < 1) { what.replaceChildren(); return; }
     const base = data.accounts.find((x) => x.id === cur.id).calc;
     const unknown = !base.known; // the day's start not known: counted from 0, so a non-Premium answer is an estimate
     const r = await dash.invoke('ml-calc', { start: unknown && !base.gross ? '' : base.soldAfter, sales: [{ unit: v, qty: 1, premium: prem.checked, fee: fee.checked }] });
+    if (seq !== preview) return;
     const row = r.rows[0]; if (!row) return;
     what.replaceChildren(el('div', { class: 'lab-row' }, el('small', {}, `ถ้าขายได้ ${G(v)} G ตอนนี้ (ต่อจากยอดสะสม ${G(row.before)}): `),
       el('span', { class: 'chip' }, `ภาษี ${G(row.tax)}`), row.fee ? el('span', { class: 'chip' }, `ค่าลงขาย ${G(row.fee)}`) : null,
@@ -213,19 +243,32 @@ async function openMarketLedger() {
   };
   const pick = () => {
     const a = data.accounts.find((x) => String(x.id) === accSel.value) || data.accounts[0];
-    cur = { id: a.id, sheet: a.sheet };
+    cur = a;
+    msg.textContent = a.pending ? 'กำลังบันทึก…' : a.error || '';
+    unit.value = ''; qty.value = '1'; note.value = ''; fee.checked = false;
     if (document.activeElement !== start) start.value = a.sheet.start === '' ? '' : String(a.sheet.start);
     prem.checked = a.premium; draw(a.calc); drawWhat();
   };
   const add = () => {
     const u = Math.floor(+unit.value || 0); const n = Math.max(1, Math.floor(+qty.value || 1));
     if (u < 1) { msg.textContent = ' ใส่ราคาก่อน'; return; }
-    msg.textContent = '';
-    cur.sheet.sales.push({ unit: u, qty: n, premium: prem.checked, fee: fee.checked, note: note.value.trim() });
-    unit.value = ''; qty.value = '1'; note.value = ''; save(); unit.focus();
+    if (!ready()) return;
+    if (cur.sheet.sales.length >= data.maxRows) {
+      msg.textContent = `ครบ ${data.maxRows} รายการต่อวันของบัญชีนี้แล้ว ยังไม่ได้เพิ่มรายการ`;
+      return;
+    }
+    const sale = { unit: u, qty: n, premium: prem.checked, fee: fee.checked, note: note.value.trim() };
+    save({ ...cur.sheet, sales: [...cur.sheet.sales, sale] }, () => {
+      if (+unit.value === u && +qty.value === n && note.value.trim() === sale.note) {
+        unit.value = ''; qty.value = '1'; note.value = '';
+      }
+    });
   };
   accSel.addEventListener('change', pick);
-  start.addEventListener('change', () => { cur.sheet.start = start.value.trim() === '' ? '' : +start.value; save(); });
+  start.addEventListener('change', () => {
+    if (ready()) save({ ...cur.sheet, start: start.value.trim() === '' ? '' : +start.value });
+    else if (cur) start.value = String(cur.sheet.start);
+  });
   unit.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
   let tw = null; whatAmt.addEventListener('input', () => { clearTimeout(tw); tw = setTimeout(drawWhat, 200); });
   prem.addEventListener('change', drawWhat); fee.addEventListener('change', drawWhat);

@@ -3,7 +3,7 @@
 const assert = require('assert');
 const http = require('http');
 let webhook = 'https://other.example/hook'; let msgAt = 0; let deleted = false;
-const srv = http.createServer((req, res) => {
+function fakeApi(req, res) {
   let body = ''; req.on('data', (c) => { body += c; });
   req.on('end', () => {
     const m = req.url.split('/').pop(); const b = body ? JSON.parse(body) : {};
@@ -21,9 +21,26 @@ const srv = http.createServer((req, res) => {
     }
     return ok(true);
   });
-});
-srv.listen(0, async () => {
-  process.env.BINDERDASH_TG_API = `http://127.0.0.1:${srv.address().port}`;
+}
+
+// Keep the real HTTP test by default. Sandboxed runs can exercise the same handler without opening a port.
+if (process.env.BINDERDASH_TEST_IN_MEMORY === '1') {
+  console.log('Telegram test transport: in memory (HTTP socket not tested)');
+  global.fetch = (url, options) => new Promise((resolve) => {
+    const req = new (require('node:events').EventEmitter)();
+    req.url = new URL(url).pathname;
+    fakeApi(req, { statusCode: 200, end(body) { resolve(new Response(body, { status: this.statusCode })); } });
+    req.emit('data', options.body);
+    req.emit('end');
+  });
+  run('http://127.0.0.1');
+} else {
+  const srv = http.createServer(fakeApi);
+  srv.listen(0, '127.0.0.1', () => run(`http://127.0.0.1:${srv.address().port}`));
+}
+
+async function run(api) {
+  process.env.BINDERDASH_TG_API = api;
   const tg = require('../src/telegram');
   try {
     assert.deepStrictEqual(await tg.botInfo('1:AAA'), { username: 'my_farm_bot', name: 'Farm' });
@@ -35,4 +52,4 @@ srv.listen(0, async () => {
     console.log('telegram tests passed');
     process.exit(0);
   } catch (e) { console.error(e); process.exit(1); }
-});
+}

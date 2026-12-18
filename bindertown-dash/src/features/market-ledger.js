@@ -37,14 +37,21 @@ HUB.mlGet = function mlGet() {
     const sheet = clean(book.acc[a.id]);
     return { id: a.id, name: a.name || `บัญชี ${a.id}`, premium: premiumNow(a.id), sheet, calc: HUB.mlCalc(sheet) };
   });
-  return { day: book.day, prevDay: book.prev ? book.prev.day : null, accounts, meta: T.TAX_META, unconfirmed: T.UNCONFIRMED, bands: T.BANDS.map((b) => (Number.isFinite(b.upTo) ? b.upTo : null)) };
+  return { maxRows: MAX_ROWS, day: book.day, prevDay: book.prev ? book.prev.day : null, accounts, meta: T.TAX_META, unconfirmed: T.UNCONFIRMED, bands: T.BANDS.map((b) => (Number.isFinite(b.upTo) ? b.upTo : null)) };
 };
 
-HUB.mlSave = function mlSave(id, sheet) {
+HUB.mlSave = function mlSave(id, sheet, day) {
   if (!(HUB.store.data.accounts || []).some((a) => a.id === id)) return { ok: false, error: 'ไม่พบบัญชีนี้' };
-  const book = HUB.mlBook(); const s = clean(sheet);
+  const book = HUB.mlBook();
+  if (day !== book.day) return { ok: false, error: 'วันตลาดเปลี่ยนแล้ว กรุณาเปิด Market Ledger ใหม่แล้วกรอกอีกครั้ง' };
+  if (Array.isArray(sheet?.sales) && sheet.sales.length > MAX_ROWS) return { ok: false, error: `บันทึกได้สูงสุด ${MAX_ROWS} รายการต่อวันต่อบัญชี` };
+  const s = clean(sheet);
+  const previous = book.acc[id];
   if (!s.sales.length && s.start === '') delete book.acc[id]; else book.acc[id] = s;
-  HUB.store.save();
+  if (HUB.store.save() === false) {
+    if (previous === undefined) delete book.acc[id]; else book.acc[id] = previous;
+    return { ok: false, error: 'บันทึกไม่สำเร็จ ตรวจพื้นที่ว่างและสิทธิ์เขียนไฟล์แล้วลองอีกครั้ง' };
+  }
   return { ok: true, sheet: s, calc: HUB.mlCalc(s) };
 };
 

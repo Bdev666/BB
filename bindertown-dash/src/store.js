@@ -189,7 +189,8 @@ class Store {
       }
       const stText = JSON.stringify(st); // compact: it is the big one
       if (this.statsFile && stText !== this.lastStats) { write(this.statsFile, stText); this.lastStats = stText; }
-    } catch (err) { console.error('settings save failed:', err.message); } // disk full / no rights: keep running
+      return true;
+    } catch (err) { console.error('settings save failed:', err.message); return false; } // disk full / no rights: keep running
   }
 }
 

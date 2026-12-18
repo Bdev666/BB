@@ -3,7 +3,7 @@
 // A row is one clean farming minute: [minute, level, net Gold, kill Gold, kills]. Read-only maths: nothing here talks to a game.
 //
 // Why blocks: sales and auto-sell come in lumps and the minutes next to each other are alike, so the spread of single minutes
-// makes a difference look surer than it is. The minutes are put in 10-minute blocks (in time order) and the spread is taken
+// makes a difference look surer than it is. The minutes are put in roughly 10-minute blocks (in time order) and the spread is taken
 // across the blocks. A difference counts only when it is bigger than about 2 standard errors (95 %) AND both sides have enough.
 
 const BLOCK = 10;          // minutes per block
@@ -21,12 +21,20 @@ function farmSide(rows, opt) {
   if (!n) return { minutes: 0, blocks: 0, netHr: 0, seHr: null, killsHr: 0, killGoldHr: 0, from: null, to: null };
   const mean = (k) => r.reduce((t, x) => t + (Number(x[k]) || 0), 0) / n;
   const blocks = [];
-  for (let i = 0; i + BLOCK <= n; i += BLOCK) blocks.push(r.slice(i, i + BLOCK).reduce((t, x) => t + x[2], 0) / BLOCK);
+  // Balance the remainder across blocks so every minute contributes to both estimates.
+  const count = Math.floor(n / BLOCK);
+  for (let i = 0; i < count; i++) {
+    const part = r.slice(Math.floor(i * n / count), Math.floor((i + 1) * n / count));
+    blocks.push(part.reduce((t, x) => t + x[2], 0) / part.length);
+  }
   let seHr = null;
   if (blocks.length >= 2) {
-    const m = blocks.reduce((t, x) => t + x, 0) / blocks.length;
-    const sd = Math.sqrt(blocks.reduce((t, x) => t + (x - m) * (x - m), 0) / (blocks.length - 1));
-    seHr = Math.round(sd / Math.sqrt(blocks.length) * 60);
+    const m = mean(2);
+    const sd = Math.sqrt(blocks.reduce((t, x, i) => {
+      const size = Math.floor((i + 1) * n / count) - Math.floor(i * n / count);
+      return t + size * (x - m) ** 2;
+    }, 0) / (count - 1));
+    seHr = Math.round(sd / Math.sqrt(n) * 60);
   }
   const lvs = r.map((x) => x[1]).filter((v) => v > 0);
   return {

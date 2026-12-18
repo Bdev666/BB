@@ -1444,7 +1444,7 @@ function registerIpc() {
   handle('ml-get', () => HUB.mlGet());
   handle('farmlab-options', () => HUB.farmLabOptions());
   handle('farmlab-run', (p) => HUB.farmLabRun(p));
-  handle('ml-save', (id, sheet) => HUB.mlSave(id, sheet));
+  handle('ml-save', (id, sheet, day) => HUB.mlSave(id, sheet, day));
   handle('ml-calc', (sheet) => HUB.mlCalc(sheet));
   // which accounts hold each watched item (same kind + grade), not locked or bound: those can be listed for sale
   handle('mw-holders', () => {

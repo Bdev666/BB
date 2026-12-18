@@ -79,7 +79,7 @@ console.log(`market-tax: ${pass} tests passed`);
   HUB.account = (id) => HUB.store.data.accounts.find((a) => a.id === id); // as main.js:96
   require('../src/features/market-ledger');
   test('ledger: saved per account, bad input cleaned, Premium default from the account', () => {
-    const r = HUB.mlSave(1, { start: '', sales: [{ unit: '3000000', qty: 1 }, { unit: -5, qty: 2 }, { unit: 1000000.9, qty: 3, premium: 1, note: 'x'.repeat(99) }] });
+    const r = HUB.mlSave(1, { start: '', sales: [{ unit: '3000000', qty: 1 }, { unit: -5, qty: 2 }, { unit: 1000000.9, qty: 3, premium: 1, note: 'x'.repeat(99) }] }, thaiDay());
     assert.ok(r.ok); assert.strictEqual(saves, 1);
     assert.deepStrictEqual(r.sheet.sales.map((s) => [s.unit, s.qty, s.premium, s.note.length]), [[3000000, 1, false, 0], [1000000, 3, true, 60]]);
     assert.strictEqual(r.calc.estimate, true);
@@ -95,8 +95,26 @@ console.log(`market-tax: ${pass} tests passed`);
     assert.strictEqual(HUB.store.data.marketLedger.prev.acc[1].sales.length, 2);
   });
   test('ledger: an empty sheet is removed, not kept', () => {
-    HUB.mlSave(1, { start: 0, sales: [] }); assert.ok(HUB.store.data.marketLedger.acc[1]);
-    HUB.mlSave(1, { start: '', sales: [] }); assert.strictEqual(HUB.store.data.marketLedger.acc[1], undefined);
+    HUB.mlSave(1, { start: 0, sales: [] }, thaiDay()); assert.ok(HUB.store.data.marketLedger.acc[1]);
+    HUB.mlSave(1, { start: '', sales: [] }, thaiDay()); assert.strictEqual(HUB.store.data.marketLedger.acc[1], undefined);
+  });
+  test('reject stale, undated and oversized saves without overwriting current sales', () => {
+    const full = { sales: Array(200).fill({ unit: 10 }) };
+    assert.ok(HUB.mlSave(1, full, thaiDay()).ok);
+    const count = saves;
+    assert.strictEqual(HUB.mlSave(1, {}, '2000-01-01').ok, false);
+    assert.strictEqual(HUB.mlSave(1, {}).ok, false);
+    assert.strictEqual(HUB.mlSave(1, { sales: [...full.sales, { unit: 1 }] }, thaiDay()).ok, false);
+    assert.strictEqual(saves, count);
+    assert.strictEqual(HUB.mlGet().accounts[0].calc.gross, 2000);
+  });
+  test('failed writes restore the saved ledger', () => {
+    const save = HUB.store.save;
+    HUB.store.save = () => false;
+    try {
+      assert.strictEqual(HUB.mlSave(1, {}, thaiDay()).ok, false);
+      assert.strictEqual(HUB.mlGet().accounts[0].calc.gross, 2000);
+    } finally { HUB.store.save = save; }
   });
   console.log(`market-ledger: ${pass} tests passed in all`);
 }

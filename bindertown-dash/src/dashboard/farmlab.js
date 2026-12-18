@@ -43,7 +43,7 @@ async function openFarmLab() {
     const win = r.verdict === 'b' ? 'B' : 'A'; const lose = win === 'B' ? r.a : r.b;
     // the percent against the side that earns less, so it always reads "X% more" (B vs A would read -24% when A wins)
     const more = lose.netHr > 0 ? ` (มากกว่า ${win === 'B' ? 'A' : 'B'} ${Math.round(Math.abs(r.diffHr) / lose.netHr * 1000) / 10}%)` : '';
-    return `${win} ได้มากกว่า ${G(Math.abs(r.diffHr))} G/ชม.${more} · เกินช่วงแกว่ง ±${G(r.rangeHr)} (มั่นใจราว 95%)`;
+    return `${win} ได้มากกว่า ${G(Math.abs(r.diffHr))} G/ชม.${more} · เกินช่วงแกว่ง ±${G(r.rangeHr)} (ค่าประมาณจากข้อมูลที่วัดได้)`;
   };
   const run = async () => {
     msg.textContent = ' กำลังเทียบ…';
@@ -61,6 +61,6 @@ async function openFarmLab() {
     el('div', { class: 'lab-row' }, el('button', { class: 'tiny', onclick: run }, 'เทียบ'), msg),
     out,
     el('p', { class: 'hint' }, 'ใช้เฉพาะนาทีที่ AUTO ฟาร์มจริงและวัดได้สะอาด: Gold จากมอน + ของที่เกมขายเอง + ของ ETC ตามราคา NPC − ค่ายา/ค่าเกิด · ไม่นับราคาตลาด เมล Pass หรือรางวัล · นาทีที่เดินทาง อยู่บอสโลก หรือไม่ได้ฆ่าอะไรถูกตัดออก'),
-    el('p', { class: 'hint' }, 'ช่วงแกว่ง (±) คิดจากก้อนละ 10 นาที เพราะของที่ขายได้มาเป็นก้อน ๆ · ต้องมีอย่างน้อย 30 นาทีต่อฝั่ง · ใช้เทียบ ก่อน/หลังเปลี่ยนของได้: เลือกแมพเดียวกันแล้วตั้งช่วงเวลาให้ไม่ทับกัน · หน้านี้อ่านอย่างเดียว ไม่ส่งอะไรเข้าเกม'),
+    el('p', { class: 'hint' }, 'ช่วงแกว่ง (±) คิดจากก้อนละประมาณ 10 นาที รวมเศษนาทีท้ายช่วง เพราะของที่ขายได้มาเป็นก้อน ๆ · ต้องมีอย่างน้อย 30 นาทีต่อฝั่ง · ใช้เทียบ ก่อน/หลังเปลี่ยนของได้: เลือกแมพเดียวกันแล้วตั้งช่วงเวลาให้ไม่ทับกัน · หน้านี้อ่านอย่างเดียว ไม่ส่งอะไรเข้าเกม'),
   ]);
 }
