@@ -12,7 +12,7 @@ function el(tag, attrs, ...children) {
   return node;
 }
 const accounts = [1, 2].map(id => ({ id, name: String(id), sheet: { sales: [], start: '' }, calc: dayLedger([], '') }));
-const data = { accounts, day: thaiDay(), bands: [5e6, 5e7, null], maxRows: 1, meta: {}, unconfirmed: [] };
+const data = { accounts, day: thaiDay(), bands: [5e6, 5e7, null], maxRows: 200, meta: {}, unconfirmed: [] };
 const writes = [];
 const dash = { invoke(cmd, id, sheet, day) {
   if (cmd === 'ml-get') return data;
@@ -38,12 +38,38 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   }
   assert.deepEqual(accounts.map(a => a.calc.gross), [100, 250]);
   assert.deepEqual(accounts.map(a => a.sheet.sales[0].unit), [100, 250]);
+  const removeLast = () => nodes.findLast(n => n.title === 'ลบรายการนี้').onclick();
+  removeLast();
+  assert.equal(writes[2].sheet.sales.length, 0);
+  writes[2].resolve({ ok: false, error: 'เขียนไฟล์ไม่ได้' });
+  await tick();
+  assert.ok(nodes.some(n => n.textContent === 'เขียนไฟล์ไม่ได้'));
+  assert.equal(accounts[1].calc.gross, 250);
+  assert.equal(accounts[1].sheet.sales.length, 1);
+
+  const sales = Array.from({ length: 199 }, () => ({ unit: 10, qty: 1 }));
+  accounts[1].sheet.sales = sales;
+  accounts[1].calc = dayLedger(sales, '');
+  select.change();
   price.value = '350'; add();
-  assert.equal(writes.length, 2);
-  assert.equal(price.value, '350');
-  assert.ok(nodes.some(n => n.textContent?.includes('ครบ 1 รายการ')));
-  data.day = '2000-01-01'; add();
-  assert.ok(nodes.some(n => n.textContent?.includes('วันตลาดเปลี่ยน')));
-  assert.equal(writes.length, 2);
+  const last = writes[3];
+  assert.equal(last.sheet.sales.length, 200);
+  last.resolve({ ok: true, sheet: last.sheet, calc: dayLedger(last.sheet.sales, '') });
+  await tick();
+  price.value = '400'; add();
+  assert.equal(writes.length, 4);
+  assert.equal(price.value, '400');
+  assert.equal(accounts[1].calc.gross, 2340);
+  assert.equal(accounts[1].sheet.sales.length, 200);
+  const msg = nodes.find(n => n.textContent?.includes('ครบ 200 รายการ'));
+  assert.ok(msg);
+
+  data.day = '2000-01-01';
+  removeLast();
+  assert.match(msg.textContent, /วันตลาดเปลี่ยน/);
+  msg.textContent = '';
+  add();
+  assert.match(msg.textContent, /วันตลาดเปลี่ยน/);
+  assert.equal(writes.length, 4);
   console.log('Ledger renderer tests passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });
