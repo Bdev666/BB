@@ -19,6 +19,7 @@ function plan(id, a, bankKnown = true) {
   const free = bankKnown ? a.bank.vaults.findIndex(v => v.length < 100) : -1;
   const rows = [];
   for (const [key, held] of stacks(a)) {
+    if (HUB.bossHeld?.(HUB.games.get(id), key)) continue;
     const same = bankKnown ? matching(a.bank, key) : -1;
     if ((bankKnown && mode === 'existing' && same < 0) || (mode === 'custom' && items[key]?.selected !== true)) continue;
     const keep = items[key]?.keep ?? 0;

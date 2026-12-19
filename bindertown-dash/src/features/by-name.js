@@ -27,6 +27,7 @@ HUB.findByName = function findByName(g, q) {
     if (g.adapter.locks && g.adapter.locks.has(id)) no.push({ id, label, why: 'ล็อกอยู่' });
     else if (g.adapter.bound?.has(id) || HUB.listingPending?.(g, id)) no.push({ id, label, why: 'ผูกตัวหรือรอตลาดยืนยัน' });
     else if (!HUB.safeToSalvage(id)) no.push({ id, label, why: 'มีของดีติดอยู่ (Inscription/Set/ตีบวก ฯลฯ)' });
+    else if (HUB.bossHeld?.(g, id)) no.push({ id, label, why: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' });
     else if (HUB.isKept(id)) no.push({ id, label, why: 'อยู่ในรายการเก็บไว้' });
     else ok.push({ id, label });
   }
@@ -40,7 +41,7 @@ HUB.salvageByName = async function salvageByName(id, q) {
   if (HUB.driverOf && HUB.driverOf(g)) return { ok: false, error: `รอก่อน กำลัง${(HUB.DRIVE_TH && HUB.DRIVE_TH[HUB.driverOf(g)]) || HUB.driverOf(g)}` };
   const { ok } = HUB.findByName(g, q); let done = 0; const today = HUB.guardDoneToday ? HUB.guardDoneToday(id) : { salvaged: [] };
   for (let i = 0; i < ok.length; i += 10) {
-    const batch = ok.slice(i, i + 10).filter((x) => g.adapter.inv.has(x.id) && !g.adapter.locks.has(x.id) && HUB.safeToSalvage(x.id) && !HUB.isKept(x.id));
+    const batch = ok.slice(i, i + 10).filter((x) => g.adapter.inv.has(x.id) && !g.adapter.locks.has(x.id) && HUB.safeToSalvage(x.id) && !HUB.bossHeld?.(g, x.id) && !HUB.isKept(x.id));
     if (!batch.length) continue;
     const r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.id) }); // eslint-disable-line no-await-in-loop
     if (!r || !r.ok) break;

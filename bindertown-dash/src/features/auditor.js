@@ -56,6 +56,8 @@ HUB.auditCheck = function auditCheck(id, obj) {
   if (!ITEM_TYPES.has(type)) return { ok: true };
   const g = HUB.games.get(id); const locks = g && g.adapter && g.adapter.locks; const item = String(obj.itemId || '');
   const locked = !!(item && locks && locks.has(item));
+  if (['sell', 'salvage', 'marketList'].includes(type) && HUB.bossHeld?.(g, item))
+    return { ok: false, why: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' };
   if (['sell', 'salvage', 'marketList'].includes(type) &&
       ((type !== 'marketList' && g?.marketPosting === item) || g?.adapter?.bound?.has(item) || HUB.isKept?.(item) || HUB.listingPending?.(g, item)))
     return { ok: false, why: 'ของผูกตัว อยู่ในรายการเก็บ หรือรอตลาดยืนยัน' };

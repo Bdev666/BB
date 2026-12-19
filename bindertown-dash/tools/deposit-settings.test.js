@@ -53,5 +53,32 @@ const data = mode => ({ mode, items: {}, history: [], catalog: [{key:'iron_ore',
   assert.equal(calls[2].patch.items.iron_ore.selected,true);
   calls[2].resolve({ok:true}); await save;
   assert.equal(get('status').textContent,'บันทึกแล้ว');
+  const review = fs.readFileSync(require.resolve('../src/dashboard/boss-review.js'), 'utf8');
+  const reviews = [];
+  let confirmed = false;
+  const boss = vm.runInNewContext(review + '\nrenderBossAccounts', { document, Option, confirm: () => confirmed,
+    dash: { invoke(cmd, id, release) {
+      assert.equal(cmd, 'boss-review');
+      return new Promise(resolve => reviews.push({ id, release, resolve }));
+    } } });
+  boss(accounts);
+  const list = nodes['boss-list'];
+  nodes['boss-panel'].open = true;
+  nodes['boss-panel'].ontoggle();
+  nodes['boss-account'].value = '2';
+  const next = nodes['boss-account'].onchange();
+  const item = { item:'axe#u', label:'Axe', token:'seen', qty:1, mob:'abyss_angler' };
+  reviews[1].resolve({rows:[item]}); await next;
+  reviews[0].resolve({rows:[]}); await new Promise(resolve => setImmediate(resolve));
+  const release = list.children[0].children[1];
+  release.onclick();
+  assert.equal(reviews.length,2);
+  confirmed = true;
+  release.onclick();
+  assert.equal(reviews[2].id,2);
+  assert.equal(reviews[2].release.token,'seen');
+  reviews[2].resolve({rows:[]}); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(list.children.length,0);
+  console.log('Boss review account isolation and confirmation passed');
   console.log('deposit settings: switched account, delayed response and reserve save passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

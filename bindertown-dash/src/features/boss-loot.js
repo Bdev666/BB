@@ -1,0 +1,88 @@
+'use strict';
+const HUB = require('../core/hub');
+const { MOBS } = require('../mob-table');
+const { randomUUID } = require('node:crypto');
+const { isBossMob: special } = require('../game-adapter');
+const keyOf = id => id.includes('#') ? id.slice(id.lastIndexOf('#')) : 'stack:' + id;
+function source(id) {
+  const mob = /^(?:drop_|spirit_card(?:\+\d+)?\|)([a-z0-9_]+)/.exec(id)?.[1];
+  return special(mob) ? mob : '';
+}
+function held(g, id) {
+  const key = keyOf(id);
+  return HUB.account(g.accId)?.bossLoot?.[key] || (!g.bossReleased?.has(key) && source(id));
+}
+HUB.bossHeld = (g, id) => !!(g && id && (held(g, id) || g.recentLoot?.get(id) > Date.now()));
+
+// Inventory deltas have no drop owner. Process the entire frame before any bag
+// action, including deltas shortly before death. Never infer from price/rarity.
+HUB.trackBossLoot = (g, events, now = Date.now()) => {
+  if (g.demo || !events.length) return;
+  const recent = g.recentLoot ||= new Map();
+  for (const [id, until] of recent) if (until <= now) recent.delete(id);
+  let mob = '';
+  for (const e of events) {
+    if ((e.type === 'mobDeath' || e.type === 'kill') && special(e.mob)) mob = e.mob;
+    if (e.type !== 'loot' || !e.id || !(e.qty > 0)) continue;
+    const origin = source(e.id);
+    if (origin) mob = origin;
+    // An ordinary identified monster part cannot be from the nearby boss.
+    if (!origin && MOBS[/^drop_([a-z0-9_]+)/.exec(e.id)?.[1]]) continue;
+    recent.set(e.id, now + 3000);
+    g.bossReleased?.delete(keyOf(e.id));
+    if (!mob && HUB.WORLD_ARENAS?.has(HUB.mapOf(g))) mob = 'world boss';
+    if (!mob && HUB.inRaid?.(g)) mob = 'raid';
+  }
+  if (mob) g.bossWindow = { mob, until: now + 8000 };
+  if (!recent.size || !(g.bossWindow?.until > now)) return;
+  const account = HUB.account(g.accId);
+  if (!account) return;
+  const holds = account.bossLoot ||= {};
+  let changed = false;
+  for (const id of recent.keys()) {
+    const key = keyOf(id);
+    if (!holds[key]) {
+      holds[key] = source(id) || g.bossWindow.mob;
+      changed = true;
+    }
+    // A confirmation for the previous stack must not release fresh loot.
+    (g.bossTokens ||= new Map()).set(key, randomUUID());
+  }
+  recent.clear();
+  if (changed && HUB.store.save() === false) {
+    HUB.log.warn('Boss loot protection saved in memory only for account ' + g.accId);
+    g.data.log('other', 'บันทึกของบอสไม่ได้ ป้องกันได้เฉพาะรอบนี้ กรุณาล็อกในเกม');
+  }
+};
+
+HUB.bossReview = (id, release) => {
+  const g = HUB.games.get(id), a = HUB.account(id);
+  if (!g?.adapter?.inv || !a || g.demo) return { error: 'เปิดเกมเพื่ออ่านกระเป๋าก่อน' };
+  const tokens = g.bossTokens ||= new Map();
+  if (release !== undefined) {
+    const item = release?.item;
+    if (typeof item !== 'string' || !held(g, item) || !release.token ||
+        tokens.get(keyOf(item)) !== release.token || !release.qty || g.adapter.inv.get(item) !== release.qty ||
+        g.recentLoot?.get(item) > Date.now()) return { error: 'ของเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด' };
+    const key = keyOf(item), old = a.bossLoot?.[key];
+    if (old) {
+      delete a.bossLoot[key];
+      if (HUB.store.save() === false) {
+        a.bossLoot[key] = old;
+        return { error: 'บันทึกไม่ได้ ยังเก็บของไว้' };
+      }
+    }
+    tokens.delete(key);
+    // Recognisable boss parts default back to safe on reconnect or new loot.
+    if (source(item)) (g.bossReleased ||= new Set()).add(key);
+  }
+  const rows = [];
+  for (const [item, qty] of g.adapter.inv) {
+    const mob = held(g, item);
+    if (!mob || qty <= 0) continue;
+    const key = keyOf(item);
+    if (!tokens.has(key)) tokens.set(key, randomUUID());
+    rows.push({ item, qty, token: tokens.get(key), label: HUB.pretty(item), mob, role: MOBS[mob]?.[0] || '' });
+  }
+  return { rows };
+};

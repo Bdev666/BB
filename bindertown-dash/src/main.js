@@ -523,6 +523,7 @@ function updateSleepBlocker() {
 function handleEvents(id, events) {
   const g = HUB.rt(id);
   const s = HUB.store.data.settings;
+  HUB.trackBossLoot(g, events);
   for (const ev of events) {
     g.data.ingest(ev);
     HUB.farmEvent(id, g, ev);
@@ -904,6 +905,7 @@ require('./features/spam');
 require('./features/refine');
 require('./features/gamedata');
 require('./features/guard');
+require('./features/boss-loot');
 require('./features/bag');
 require('./features/health');
 require('./features/advisor');
@@ -1318,6 +1320,7 @@ function registerIpc() {
     HUB.syncRemote();
     HUB.pushState();
   };
+  handle('boss-review', (id, release) => HUB.bossReview(id, release));
   handle('material-settings', (id, patch) => HUB.materialSettings(id, patch));
   handle('settings', (patch) => HUB.applySettings(patch));
   // step 1: which bot is this KEY (the settings page then says "send @name a message now")

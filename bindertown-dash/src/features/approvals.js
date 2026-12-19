@@ -27,6 +27,7 @@ const blockedWhy = (g, k, { gear = true } = {}) => {
   if (!g.adapter.inv.has(k)) return 'ไม่อยู่ในกระเป๋าแล้ว';
   if (locked(g, k)) return 'ล็อกอยู่';
   if (g.adapter.bound?.has(k) || HUB.listingPending?.(g, k)) return 'ของผูกตัวหรือรอตลาดยืนยัน';
+  if (HUB.bossHeld?.(g, k)) return 'เก็บของบอสหรือรอตรวจที่มาของดรอป';
   if (kept(k)) return 'อยู่ในรายการเก็บไว้';
   if (gear && String(k).includes('#') && !HUB.safeToSalvage(k)) return 'มีของดีติดอยู่ (Inscription/Set/ตีบวก ฯลฯ)';
   return '';

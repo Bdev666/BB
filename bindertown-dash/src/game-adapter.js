@@ -28,6 +28,10 @@ const DROP_NAMES = require('./drop-names');
 const NAMES = require('./game-names');
 const { MOBS: MOB_TABLE, CATEGORY } = require('./mob-table');
 const DROP_PRICE = require('./drop-prices');
+const WORLD_TYPES = { vale: 'wraithroot_colossus', nacreon: 'pearlheart_titan' };
+const knownBosses = new Set(Object.values(WORLD_TYPES));
+const isBossMob = mob => !!mob && (knownBosses.has(mob) || /^true_/.test(mob) ||
+  ['boss', 'mini-boss', 'elite'].includes(MOB_TABLE[mob]?.[0]));
 
 // NPC sell price of a monster drop: the game's own list (src/drop-prices.js, from the wiki, refreshed daily by features/gamedata.js).
 // Since the 10 Dec patch a kill gives no Gold: its Gold is in this item (Sprout 4 -> 7 G, Storm Petrel 46 -> 499 G). The old formula
@@ -378,7 +382,7 @@ class BinderTownAdapter {
     this.uid = '';
     this.name = '';
     this.mobs = new Map();       // id -> { type, level, owner }
-    this.myHits = new Map();     // mob id -> last time I hit it
+    this.myHits = new Map();     // mob id -> type at hit, even if removed before death
     this.lastKill = '';
     this.inv = null;             // Map itemId -> qty
     this.pings = new Map();      // t -> sentAt
@@ -462,7 +466,7 @@ class BinderTownAdapter {
         const amount = Number(e.amount) || 0;
         if (this.isMine(e.actorId) && e.targetId !== this.sessionId) {
           if (e.kind === 'heal') break;
-          this.myHits.set(e.targetId, at);
+          this.myHits.set(e.targetId, this.mobs.get(e.targetId)?.type || this.myHits.get(e.targetId));
           const target = this.mobName(e.targetId) || 'เป้าหมาย';
           if (e.kind === 'miss' || amount === 0) out.push({ type: 'miss', target, t: at });
           else { const tm = this.mobs.get(e.targetId); out.push({ type: 'hit', target, dmg: amount, crit: e.kind === 'crit', skill: e.skillId ? pretty(e.skillId) : '', sid: e.skillId || '', mob: tm ? tm.type : '', pet: e.actorId !== this.sessionId, t: at }); }
@@ -473,7 +477,12 @@ class BinderTownAdapter {
       }
       case 'died':
         if (e.id === this.sessionId) out.push({ type: 'death', t: at });
-        else if (this.myHits.has(e.id)) { this.lastKill = this.mobName(e.id) || ''; this.myHits.delete(e.id); }
+        else if (this.myHits.has(e.id)) {
+          const mob = this.mobs.get(e.id)?.type || this.myHits.get(e.id);
+          if (isBossMob(mob)) out.push({ type: 'mobDeath', mob, t: at });
+          this.lastKill = mob ? pretty(mob) : '';
+          this.myHits.delete(e.id);
+        }
         break;
       case 'youDied': {
         const c = e.cause || {};
@@ -489,7 +498,7 @@ class BinderTownAdapter {
         // Checked live 10 Dec: 20 kills, the EXP bar moved 73,010 against a total of 73,220 (the bonus part alone was 65,700).
         // junk: since the 10 Dec patch a kill gives no Gold, the number is the value of its junk drop (the loot event counts that one)
         const tot = (p) => (Array.isArray(p) ? Number(p[1]) || 0 : 0);
-        out.push({ type: 'kill', target: this.lastKill || 'มอน', exp: tot(e.xp), job: tot(e.job), silver: e.junk ? 0 : tot(e.gold), ...(e.junk ? { junk: tot(e.gold) } : {}), t: at });
+        out.push({ type: 'kill', ...(e.mobType ? { mob: e.mobType } : {}), target: this.lastKill || 'มอน', exp: tot(e.xp), job: tot(e.job), silver: e.junk ? 0 : tot(e.gold), ...(e.junk ? { junk: tot(e.gold) } : {}), t: at });
         this.lastKill = '';
         break;
       }
@@ -649,6 +658,7 @@ class BinderTownAdapter {
         if (e.state && e.state.index > 0) this.econIndex = e.state.index;
         break;
       case 'fieldBosses': {
+        for (const b of e.list || []) if (b.type) knownBosses.add(b.type);
         const skew = typeof e.now === 'number' ? at - e.now : 0; // server clock -> ours
         out.push({
           type: 'fieldBosses', t: at,
@@ -813,4 +823,4 @@ class BinderTownAdapter {
   }
 }
 
-module.exports = { ItemKeySet, passBonusBoxes, pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, marketQuote, tierOf, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };
+module.exports = { WORLD_TYPES, isBossMob, ItemKeySet, passBonusBoxes, pretty, MARKET_FILTER, rarityOf, baseOf, isSupply, KNOWN_TYPES, KNOWN_BUILDS, POTIONS, encodeInput, marketPrice, marketQuote, tierOf, decodeFrame, serverEvents, unpackEvent, BinderTownAdapter, SNAPSHOT_JS, pretty, dropPrice };

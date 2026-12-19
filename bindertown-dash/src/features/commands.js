@@ -149,6 +149,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       if (!Number.isSafeInteger(qty) || qty < 1 || qty > have) return { ok: false, error: 'จำนวนในกระเป๋าเปลี่ยนไป ตรวจรายการใหม่' };
       if (!have) return { ok: false, error: 'ไม่มีของชิ้นนี้ในกระเป๋าแล้ว' };
       if (g.adapter.locks.has(itemId)) return { ok: false, error: 'ของชิ้นนี้ล็อกไว้ในเกม' };
+      if (HUB.bossHeld?.(g, itemId)) return { ok: false, error: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' };
       if (g.adapter.bound.has(itemId)) return { ok: false, error: 'ของผูกตัว ลงขายไม่ได้' };
       if (HUB.listingPending?.(g, itemId)) return { ok: false, error: 'รอตลาดยืนยันรายการก่อนหน้า' };
       if (!Number.isSafeInteger(qty * unit) || unit < 1) return { ok: false, error: 'ใส่ราคาก่อน' };
@@ -230,7 +231,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       for (const itemId of new Set(ids)) {
         if (!g.inGame || g.adapter !== adapter || HUB.rt(id) !== g) break;
         if (g.marketPosting === itemId || !g.adapter.inv?.get(itemId) || g.adapter.locks.has(itemId) || g.adapter.bound?.has(itemId) ||
-            !HUB.safeToSalvage(itemId) || HUB.isKept?.(itemId) || HUB.listingPending?.(g, itemId)) continue;
+            HUB.bossHeld?.(g, itemId) || !HUB.safeToSalvage(itemId) || HUB.isKept?.(itemId) || HUB.listingPending?.(g, itemId)) continue;
         if (arg.automatic && HUB.guardRules(g, itemId).action !== 'salvage') continue;
         if (await HUB.sendInput(id, { type: 'salvage', itemId })) sent.push(itemId);
         await HUB.sleep(250);

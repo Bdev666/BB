@@ -11,7 +11,7 @@ require('./material-bank');
 // Game code / live checks: { type: 'sell', itemId, qty } answered by 'sold' (from anywhere: Premium only, "ซื้อ/ขายผ่าน HUD ได้เฉพาะ
 // Premium"); { type: 'salvage', itemId } from the bag's own menu, anywhere; marketList through commands.js.
 
-const free = (g, id) => g.adapter && g.adapter.inv && g.adapter.inv.has(id) && !g.adapter.locks.has(id) && !(g.adapter.bound && g.adapter.bound.has && g.adapter.bound.has(id));
+const free = (g, id) => g.adapter && g.adapter.inv && g.adapter.inv.has(id) && !HUB.bossHeld?.(g, id) && !g.adapter.locks.has(id) && !(g.adapter.bound && g.adapter.bound.has && g.adapter.bound.has(id));
 const byVerdict = (g, act) => {
   const out = [];
   for (const [id, qty] of g.adapter && g.adapter.inv ? g.adapter.inv : []) {
@@ -23,7 +23,7 @@ const byVerdict = (g, act) => {
 };
 // monster junk (drop_*) in the bag: since the 10 Dec patch the whole Gold of the kills, 1 weight each
 const earn = (...a) => HUB.earn && HUB.earn(...a); // overnight.js: Gold that really came in ("สรุปเมื่อคืน")
-HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !g.adapter.bound?.has(k) && !(g.adapter.locks && g.adapter.locks.has(k)) && !(HUB.isKept && HUB.isKept(k))).map(([id, qty]) => ({ id, qty }));
+HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !HUB.bossHeld?.(g, k) && !g.adapter.bound?.has(k) && !(g.adapter.locks && g.adapter.locks.has(k)) && !(HUB.isKept && HUB.isKept(k))).map(([id, qty]) => ({ id, qty }));
 // what may ever be salvaged / listed by the program, whatever the verdict or the setting: a plain piece with nothing on it (any grade).
 // Never Tidebound, an Inscription (^), a Region Set (!), Fine / Pristine (~), a sign (@), a refine, a seal, a Star, Masterwork or a Pact
 // (16 Dec: Tidebound and Inscription pieces the player had locked were unlocked by 1.8.3 and salvaged) - and never anything locked.
@@ -189,7 +189,7 @@ HUB.STALE_LISTING_MS = 24 * 3600000;
 // one chance (16 Dec, the player): a piece BinderDash listed that did not sell in 24 h comes back and is salvaged, never relisted
 HUB.staleListings = function staleListings(id, g, now = Date.now()) {
   const mine = (g.myListings && g.myListings.list) || [];
-  return mine.filter((m) => !HUB.isKept?.(m.itemId) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
+  return mine.filter((m) => !HUB.bossHeld?.(g, m.itemId) && !HUB.isKept?.(m.itemId) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
 };
 HUB.marketUpkeep = async function marketUpkeep(id, g) {
   if (!HUB.isPremium(id, g) || g.bagBusy) return { collected: 0, cancelled: 0 };
@@ -211,7 +211,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
   const gone = new Set();
   for (const x of HUB.store.data.settings.autoList === false ? [] : HUB.staleListings(id, g).slice(0, 5)) {
     if (g.bagBusy || HUB.store.data.settings.autoList === false) break;
-    if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.isKept?.(x.itemId)) continue;
+    if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.bossHeld?.(g, x.itemId) || HUB.isKept?.(x.itemId)) continue;
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break;
     for (let i = 0; i < 25 && !g.adapter?.inv?.get(x.itemId); i++) await HUB.sleep(200);
     if (!g.adapter?.inv?.get(x.itemId)) break;

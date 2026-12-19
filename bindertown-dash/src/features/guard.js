@@ -55,6 +55,7 @@ HUB.guardRules = function guardRules(g, id) {
   if (/%/.test(core)) lockWhy.push('มี Pact');
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
   // the player said to keep this one by name ("เก็บ ..."): never sold, salvaged or listed
+  if (HUB.bossHeld?.(g, id)) return { action: 'wait', why: ['เก็บของบอสหรือรอตรวจที่มาของดรอป'], tier, price: null };
   if (HUB.isKept && HUB.isKept(id)) return { action: 'wait', why: ['คุณสั่งเก็บไว้ (รายการเก็บ)'], tier, price: v.last || v.low || null };
   if (g.adapter?.bound?.has(id) || g.adapter?.locks?.has(id) || HUB.listingPending?.(g, id))
     return { action: 'wait', why: ['ล็อก ผูกตัว หรือรอตลาดยืนยัน'], tier, price: null };

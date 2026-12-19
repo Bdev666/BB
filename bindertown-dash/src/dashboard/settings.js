@@ -17,6 +17,7 @@ showTab(location.hash.slice(1));
 
 // ---------- state -> controls ----------
 function render(state) {
+  renderBossAccounts(state.accounts);
   renderDepositAccounts(state.accounts);
   const s = state.settings;
   const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
