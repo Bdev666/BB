@@ -107,6 +107,18 @@
           <div><b>เดินไปคลังแล้วกลับจุดเดิม</b><p>เมื่อเปิดฝากวัตถุดิบ จะใช้สิทธิ์ระยะไกลที่มีอยู่เท่านั้น ไม่ซื้อเพิ่ม หากไม่มีสิทธิ์ อ่านคลังไม่ได้ หรือเกมปฏิเสธการฝากระยะไกล จะไปตรวจและฝากที่ผู้ดูแลคลังในเมือง ขณะฟาร์ม AUTO จะจำพิกัด พัก AUTO และเลือกเดินเมื่อเกมถามว่าจะจ่ายค่าวาร์ปหรือไม่ แล้วกลับมาเปิด AUTO อีกครั้ง หากกลับไม่ได้จะแจ้งเตือน เว้นอย่างน้อย 10 นาทีต่อเที่ยว</p></div>
           <label class="switch"><input type="checkbox" data-set="materialWalk"><i></i></label>
         </div>
+        <details id="wish-panel" open>
+          <summary>พิมพ์ชื่ออุปกรณ์ที่ต้องการเก็บ · ทุกบัญชี</summary>
+          <p class="lead">พิมพ์ชื่อหรือรหัสแล้วกด Enter เช่น ขวานมือเดียว Tidebound ระดับ Rare ขึ้นไป ถ้าไม่ใส่ระดับจะเก็บทุกระดับ</p>
+          <form class="deposit-bar" id="wish-form">
+            <input id="wish-search" type="text" maxlength="160" required autocomplete="off" aria-label="ชื่ออุปกรณ์ที่ต้องการเก็บ" placeholder="เช่น ขวานมือเดียว tidebound rare+">
+            <button id="wish-save" type="submit">เก็บไว้</button>
+          </form>
+          <div id="wish-choices"></div>
+          <p class="lead">กันขาย ย่อย ลงตลาด และฝากคลังใน BinderDash โหมดล็อกจะล็อกของตามรอบตรวจ การลบกฎจะไม่ปลดล็อกของเดิม</p>
+          <div id="wish-list"></div>
+          <div class="deposit-bar"><button id="wish-refresh">ตรวจในกระเป๋า</button><span id="wish-status" role="status"></span></div>
+        </details>
         <details id="boss-panel">
           <summary>ของบอสที่เก็บไว้ · ตรวจและปลดทีละรายการ</summary>
           <p class="lead">BinderDash งดขาย ย่อย และฝากของที่คาดว่ามาจากบอส มินิบอส หรือ Elite รวมถึงของที่เข้ากระเป๋าช่วงใกล้กันและในแผนที่ World Boss หรือ Raid ถ้าของรวมกองจะเก็บทั้งกอง</p>
@@ -403,6 +415,7 @@
       </div>
     </section>
   </main>
+  <script src="gear-wishlist.js"></script>
   <script src="boss-review.js"></script>
   <script src="deposit-settings.js"></script>
   <script src="settings.js"></script>

@@ -40,6 +40,7 @@ HUB.guardRules = function guardRules(g, id) {
   const rar = HUB.rarityOf(id); const v = HUB.gearValue(g, id);
   const G = (n) => Math.round(n).toLocaleString('en-US');
   const lockWhy = [];
+  if (HUB.wantedGear?.(id)) lockWhy.push('ตรงกฎเก็บอุปกรณ์');
   // the marks in the id (game code, build 20261212): ^ins_* Inscription, !set_* Region Set, ~1/~2 Fine/Pristine, @ a crafter's sign
   // come with drops; &N Soul Seal, $ Binder Star row, * Masterwork, % Pact and +N refine are what the PLAYER put into a piece.
   // Locked = the game and this app never sell / list it, so only the player's own work is locked: a drop is worth what the market pays
@@ -127,6 +128,7 @@ async function guardAct(id, g, scan) {
   const toLock = scan.items.filter((x) => x.action === 'lock').slice(0, Math.max(0, Math.min(s.guardLockCap ?? 30, 300 - today.locked.length)));
   for (const it of toLock) {
     if (!(g.adapter.inv && g.adapter.inv.has(it.id)) || g.adapter.locks.has(it.id)) continue;
+    if (HUB.guardRules(g, it.id).action !== 'lock') continue;
     if (await HUB.sendInput(id, { type: 'lockItem', itemId: it.id, locked: true })) { run.locked.push(it.label); today.locked.push(`${it.label} (${it.why[0]})`); rememberLock(id, it.id, true); } // eslint-disable-line no-await-in-loop
     await HUB.sleep(300); // eslint-disable-line no-await-in-loop
   }

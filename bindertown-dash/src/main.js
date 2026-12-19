@@ -916,6 +916,7 @@ require('./features/keeper');
 require('./features/listing-check');
 require('./features/watcher');
 require('./features/screens');
+require('./features/gear-wishlist');
 require('./features/by-name');
 require('./features/assistant');
 require('./features/farm-lab'); // Farm Lab: farm A vs B on the measured minutes (read-only)
@@ -1320,6 +1321,7 @@ function registerIpc() {
     HUB.syncRemote();
     HUB.pushState();
   };
+  handle('gear-wishlist', change => HUB.gearWishlist(change));
   handle('boss-review', (id, release) => HUB.bossReview(id, release));
   handle('material-settings', (id, patch) => HUB.materialSettings(id, patch));
   handle('settings', (patch) => HUB.applySettings(patch));

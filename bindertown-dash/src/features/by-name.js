@@ -13,7 +13,7 @@ HUB.nameMatches = (itemId, q) => {
 
 // the keep list: a name here is never sold, salvaged or listed by the program (kept with the settings)
 HUB.keepNames = () => (HUB.store.data.settings.keepNames || []).map(norm).filter((x) => x.length >= 2);
-HUB.isKept = (itemId) => HUB.keepNames().some((q) => HUB.nameMatches(itemId, q));
+HUB.isKept = (itemId) => HUB.wantedGear?.(itemId) || HUB.keepNames().some((q) => HUB.nameMatches(itemId, q));
 HUB.keepAdd = (q) => { const k = norm(q); if (k.length < 2) return false; const s = HUB.store.data.settings; s.keepNames = [...new Set([...(s.keepNames || []), k])].slice(0, 100); HUB.store.save(); return true; };
 HUB.keepDel = (q) => { const k = norm(q); const s = HUB.store.data.settings; const before = (s.keepNames || []).length; s.keepNames = (s.keepNames || []).filter((x) => norm(x) !== k); HUB.store.save(); return s.keepNames.length < before; };
 

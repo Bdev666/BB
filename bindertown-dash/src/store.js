@@ -7,6 +7,7 @@ const DEFAULTS = {
   accounts: [{ id: 1, name: 'บัญชี 1' }],
   nextId: 2,
   settings: {
+    gearWishlist: [],
     // general
     openDashboardOnStart: true,
     openAllOnStart: false,
