@@ -189,6 +189,7 @@ function salesFromSeries(series) {
 function marketQuote(q, now = Date.now()) {
   const src = Array.isArray(q.sales) ? 'sales' : 'series';
   const all = (src === 'sales' ? q.sales : salesFromSeries(q.series)).filter((x) => x && x.unit > 0 && now - x.t <= 14 * DAY);
+  const soldAny = src === 'sales' ? q.sales.filter((x) => x && x.unit > 0).length : null; // any age: the guide may reach back 30 days
   const listed = (q.listed || []).map(Number).filter((n) => n > 0);
   const weigh = (a) => median(a.flatMap((x) => (now - x.t < 3 * DAY ? [x.unit, x.unit] : [x.unit])));
   const m0 = weigh(all);
@@ -228,7 +229,7 @@ function marketQuote(q, now = Date.now()) {
   else if (!sureWhy && now - lastSale > 2 * DAY) sureWhy = `ไม่มีคนซื้อมา ${Math.floor((now - lastSale) / 36e5)} ชม.`;
   else if (!sureWhy && ask < fair * 0.7) sureWhy = `มีคนตั้งถูกกว่าราคาที่ขายได้จริงมาก (${G(lowest)} vs ${G(fair)} G) ราคากำลังลง`;
   else if (!sureWhy && days > 1) sureWhy = `คาดว่าใช้ ~${days.toFixed(1)} วันกว่าจะขายออก (ประกาศราคาเท่า/ต่ำกว่าเรา ${ahead} ชิ้น · ขาย ~${perDay.toFixed(1)} ชิ้น/วัน)`;
-  return { fair, ask, thin, capped, saleSaid, cap: Number(q.cap) || 0, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
+  return { fair, ask, thin, capped, saleSaid, cap: Number(q.cap) || 0, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, soldAny, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
 }
 
 // Season Pass bonus boxes (build 20261212, game code): past the last tier every xpPerTier XP gives one box, free, until the season ends;

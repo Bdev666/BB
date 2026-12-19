@@ -122,6 +122,7 @@ HUB.materialBank = async function materialBank(id, g) {
     if (!await HUB.sendInput(id, { type: 'bankQuery' })) throw unavailable;
     await waitFor(() => a.bank && a.bank !== prev && a.bank.vaults.length, 20, 250, unavailable);
     check();
+    if (account.bankVaults !== a.bank.vaults.length) { account.bankVaults = a.bank.vaults.length; HUB.store.save(); }
     if (!enabled()) throw Error('ปิดฝากวัตถุดิบแล้ว');
     if (policy(id).mode === 'existing') {
       const seen = g.bankNotified || (g.bankNotified = new Map());
@@ -137,6 +138,8 @@ HUB.materialBank = async function materialBank(id, g) {
     check();
     if (home || !plan(id, a, false).length) throw Error(noMatch);
     if (!active()) throw Error('ปิดการเดินไปคลังแล้ว');
+    // entitlement first: no vault ever read for this account -> no AUTO pause and no walk (a read from the game opens it once)
+    if (!(a.bank?.vaults?.length > 0 || account.bankVaults > 0)) throw Error('ยังไม่พบว่าบัญชีนี้มีคลัง ไม่เดินไปคลัง · เปิดคลังในเกมหนึ่งครั้งก่อน');
     const town = HUB.bankTown(origin);
     if (!town) throw Error('ไม่พบเมืองในภูมิภาคนี้');
     const ui = await HUB.liveUi(id);

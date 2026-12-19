@@ -8,7 +8,7 @@ require('../src/features/bounty');
 H.WORLD_ARENAS = new Set();
 const field = 'southvale_field', town = 'valebrook';
 async function run(opts = {}) {
-  const account = { id: 1, materialPolicy: opts.policy };
+  const account = { id: 1, materialPolicy: opts.policy, bankVaults: opts.noVault ? 0 : 2 }; // 2 = a vault list was read for this account before
   if (opts.history) account.materialHistory = Array.from({ length: opts.history }, (_, i) => ({ at: 1, key: 'old' + i, qty: 1, vault: 1 }));
   H.account = id => id === 1 ? account : undefined;
   H.pretty = key => key;
@@ -95,6 +95,14 @@ async function run(opts = {}) {
     assert.deepEqual(interrupted.auto, []);
     assert.deepEqual(interrupted.deposit, []);
   } finally { H.mayAct = mayAct; }
+  // no vault was ever read for this account: no AUTO pause, no walk, no deposit (not just "denied after arriving")
+  for (const opts of [{noVault:true,noQuery:'denied'}, {noVault:true,noQuery:'timeout'}]) {
+    const r = await run(opts);
+    assert.deepEqual(r.route, [], JSON.stringify(opts)); assert.deepEqual(r.auto, []); assert.deepEqual(r.deposit, []);
+  }
+  // a successful read remembers it: the next walk is allowed
+  const learnt = await run({noVault:true});
+  assert.equal(learnt.account.bankVaults, 2);
   const expected = [{ type:'bankItem', action:'deposit', vault:1, itemId:'iron_ore', qty:60 }];
   const remote = await run({remote:true});
   assert.deepEqual(remote.deposit, expected); assert.deepEqual(remote.auto, []); assert.deepEqual(remote.route, []);

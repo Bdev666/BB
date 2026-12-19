@@ -219,6 +219,24 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   assert(!HUB.noMarketValue(g,'belt_t10|rare#askonly'));
   const expired = { data:{itemPrices:new Map([['x',{...prices.get('robe_t12|epic#asked'),qAt:Date.now()-31*60000}]])} };
   assert(!HUB.noMarketValue(expired,'x'));
+  { // a sale 20 days ago is still a price: a 14-day quote of zero is not "no market"
+    const day = 864e5, t0 = Date.now();
+    const old20 = { price: 0, basis: '', last: 0, low: 0, q: HUB_Q({ sales: [{ t: t0 - 20 * day, unit: 30000000 }], listed: [] }), at: t0 };
+    const gOld = { accId: 1, data: { itemPrices: new Map([['robe_t12|epic#old20', old20]]) } };
+    assert.strictEqual(old20.q.sold14, 0); assert.strictEqual(old20.q.soldAny, 1);
+    assert(!HUB.noMarketValue(gOld, 'robe_t12|epic#old20'), 'an older sale means there is a market: ask, do not destroy');
+    // a quote cached before soldAny existed proves nothing either
+    const legacy = { ...prices.get('robe_t12|epic#asked') }; delete legacy.q.soldAny;
+    assert(!HUB.noMarketValue({ data: { itemPrices: new Map([['x', legacy]]) } }, 'x'));
+    // 1,000,000 G listing rule: the same demand rule as every listing (sure), not just "sellable"
+    const slow = HUB_Q({ sales: [{ t: t0 - 6 * day, unit: 2500000 }, { t: t0 - 10 * day, unit: 2500000 }], listed: [] });
+    assert(slow.sellable && !slow.sure, 'two sales in 14 days, the last 6 days ago: sellable but not sure');
+    const gSlow = { accId: 1, data: { itemPrices: new Map([['ring_t12|epic#slow', { price: 2500000, basis: 'last', last: 2500000, q: slow, at: t0 }]]) } };
+    assert.notStrictEqual(HUB.guardRules(gSlow, 'ring_t12|epic#slow').action, 'list', 'a slow 2.5M piece is not listed by the new 1M rule');
+    const busy = HUB_Q({ sales: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ t: t0 - i * day / 2, unit: 2500000 })), listed: [] });
+    const gBusy = { accId: 1, data: { itemPrices: new Map([['ring_t12|epic#busy', { price: 2500000, basis: 'last', last: 2500000, q: busy, at: t0 }]]) } };
+    assert.strictEqual(HUB.guardRules(gBusy, 'ring_t12|epic#busy').action, 'list', 'a busy 2.5M piece is');
+  }
   assert.strictEqual(A('robe_t12|epic#asked'), 'salvage', 'asked, nothing on the market');
   assert.strictEqual(A('robe_t12|epic#new'), 'wait', 'Epic never asked: the market first'); assert.strictEqual(A('robe_t10|a:1:1#x'), 'wait', 'Magic Tier 10, never asked');
   assert.strictEqual(A('sword_t10_tide|rare#a'), 'wait'); assert.strictEqual(A('boots_t12!set_tinker~1|rare#rs'), 'wait', 'a Region Set / Fine drop is not locked');

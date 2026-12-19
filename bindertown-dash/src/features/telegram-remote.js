@@ -37,6 +37,7 @@ function riskyAccounts(arg) {
 // one confirm step for all of them (approvals.js): a preview + a code, done on "ยืนยัน <code>" from the same channel
 async function ask(ctx, kind, args) {
   const r = await HUB.approvalAsk(ctx && ctx.channel, kind, args);
+  if (r.completed) return { text: r.text, halt: !r.ok }; // done at once (no code): a partial / failed step must stop the chain
   return r.ok ? { text: r.text, pending: r.code } : r.text;
 }
 
@@ -343,6 +344,11 @@ async function runQueue(items, ctx) {
     const res = x.cmd ? await remoteCommand(x.cmd, ctx) : await naturalCommand(x.text, ctx); // eslint-disable-line no-await-in-loop
     const text = typeof res === 'string' ? res : (res && (res.text || res.caption)) || '';
     if (text) out.push(text);
+    if (res && res.halt) {
+      const rest = items.slice(i + 1).map((y) => y.cmd || y.text).filter(Boolean);
+      if (rest.length) out.push(`⏸ ขั้นนี้ไม่สำเร็จครบ จึงยังไม่ทำต่อ: ${rest.join(' → ')} · สั่งใหม่เมื่อพร้อม`);
+      return { text: out.filter(Boolean).join('\n\n') };
+    }
     if (res && res.pending) {
       const rest = items.slice(i + 1).map((y) => (y.reply ? { text: y.text } : y)).filter((y) => y.cmd || y.text);
       HUB.approvalRest(res.pending, rest);

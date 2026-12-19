@@ -22,11 +22,22 @@ const blockedWhy = require('./item-protection');
 const labelOf = (k) => { try { return HUB.itemLabel ? HUB.itemLabel(k) : HUB.itemName ? HUB.itemName(k) : HUB.pretty(HUB.baseOf(k)); } catch { return String(k).split(/[#|]/)[0]; } };
 const npcUnit = (k) => { try { return require('../item-sell')[HUB.baseOf ? HUB.baseOf(k) : String(k).split(/[#|]/)[0]] || 0; } catch { return 0; } };
 const stillOk = (g, k, o) => ready(g) && !blockedWhy(g, k, o);
+// what the market says about a gear piece right now: shown in the preview and part of the fingerprint, so a price that moves while
+// the player waits (or data that arrives) makes the confirm show a new preview instead of dumping a valuable piece on the NPC
+function marketNote(g, key) {
+  if (!String(key).includes('#') || !HUB.guardRules) return '';
+  try {
+    const v = HUB.guardRules(g, key);
+    if (v.action === 'list') return `⚠ ตลาดลงขายได้ ~${G(v.price)} G`;
+    if (v.unknown) return 'ยังไม่มีราคาตลาดล่าสุด';
+  } catch { /* no verdict -> no note */ }
+  return '';
+}
 
 // a preview: { ok, error?, title, verb, accounts: [{ id, name, no, items: [{ key, label, qty, price?, act?, loose? }], skip: [why], note? }],
 //   fee?, footer?, empty?, noItems? }. "loose" items (monster junk) count by kind only: the stack grows while farming.
 function fingerprint(p) {
-  return JSON.stringify((p.accounts || []).map((a) => [a.id, a.items.map((i) => (i.loose ? [i.act || '', i.key] : [i.act || '', i.key, i.qty || 1, Math.round(i.price || 0)])).map(String).sort()]));
+  return JSON.stringify((p.accounts || []).map((a) => [a.id, a.items.map((i) => (i.loose ? [i.act || '', i.key] : [i.act || '', i.key, i.qty || 1, Math.round(i.price || 0), i.mkt || ''])).map(String).sort()]));
 }
 function render(p, code, channel) {
   const lines = [`${p.title} · รหัส ${code}`];
@@ -39,7 +50,7 @@ function render(p, code, channel) {
     for (const i of a.items.slice(0, 12)) {
       const q = i.qty && i.qty > 1 ? ` x${G(i.qty)}` : '';
       const pr = i.price ? ` · ${i.act === 'list' || p.kind === 'recall' ? 'ราคา' : '~'}${G(i.price)} G${i.qty > 1 ? '/ชิ้น' : ''}` : '';
-      lines.push(`   ${i.act ? `${ACT_TH[i.act]} ` : ''}${i.label}${q}${pr}`);
+      lines.push(`   ${i.act ? `${ACT_TH[i.act]} ` : ''}${i.label}${q}${pr}${i.mkt ? ` · ${i.mkt}` : ''}`);
       n += i.loose ? 1 : 1; gold += (i.price || 0) * (i.qty || 1);
     }
     if (a.items.length > 12) lines.push(`   … อีก ${a.items.length - 12} รายการ`);
@@ -62,7 +73,7 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
   let p;
   try { p = await K.preview(args); } catch (e) { return { ok: false, text: `ดูรายการไม่ได้: ${e.message}` }; }
   if (!p.ok) return { ok: false, text: p.error };
-  p.kind = kind;
+  p.kind = kind; let lead = '';
   if (!p.noItems && !(p.accounts || []).some((a) => a.items.length)) {
     const why = (p.accounts || []).map((a) => (a.note ? `• ${a.name}: ${a.note}` : a.skip && a.skip.length ? `• ${a.name}: ไม่แตะ ${a.skip.length} ชิ้น (${[...new Set(a.skip)].join(' · ')})` : '')).filter(Boolean);
     return { ok: false, empty: true, text: [p.emptyText || 'ไม่มีอะไรต้องทำ', ...why].join('\n') };
@@ -77,6 +88,12 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
     for (const account of p.accounts) {
       const g = HUB.games.get(account.id);
       if (!ready(g) || !account.items.length) continue;
+      const busy = g.immediateBusy ? 'มีคำสั่งขาย/ย่อยอีกชุดกำลังทำอยู่'
+        : g.bagBusy ? 'กำลังจัดกระเป๋าอยู่'
+        : HUB.driverOf?.(g) ? 'กำลัง' + ((HUB.DRIVE_TH && HUB.DRIVE_TH[HUB.driverOf(g)]) || HUB.driverOf(g)) : '';
+      if (busy) { held += account.items.length; complete = false; reports.push(account.name + ' · รอก่อน ' + busy + ' (ยังไม่ได้ทำ ' + account.items.length + ' รายการ)'); continue; }
+      g.immediateBusy = true;
+      try {
       const list = new Map(), cheap = [];
       for (const item of account.items) {
         if (blockedWhy(g, item.key)) continue;
@@ -88,7 +105,7 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
       if (list.size) {
         const r = await HUB.listNow(account.id, list, 1000000);
         if (r.listed?.length !== list.size) complete = false;
-        reports.push(account.name + ' · ลงตลาด ' + (r.listed?.length || 0) + '/' + list.size + (r.error ? ' · ' + r.error : ''));
+        reports.push(account.name + ' · ลงตลาด ' + (r.listed?.length || 0) + '/' + list.size + (r.skipped?.length ? ' · รอตลาดตอบหรือข้าม ' + r.skipped.length + ' (ยังไม่นับว่าลงสำเร็จ)' : '') + (r.error ? ' · ' + r.error : ''));
       }
       if (cheap.length) {
         const r = await HUB.gameCommand(account.id, action, { onlyWorthless:true, automatic:action === 'salvage',
@@ -97,11 +114,18 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
         if (n !== cheap.length) complete = false;
         reports.push(account.name + (action === 'salvage' ? ' · ย่อย ' : ' · ขาย NPC ') + (n || 0) + '/' + cheap.length + (r.error ? ' · ' + r.error : ''));
       }
+      } finally { g.immediateBusy = false; }
     }
     if (reports.length) {
-      HUB.approvalCancel(channel);
-      if (held) reports.push('เก็บรายการที่เหลือไว้ ' + held + ' รายการ');
-      return { ok:complete && held === 0, completed:true, text:reports.join('\n') };
+      // the rest (market data missing / expired / priced) still gets the normal preview + code, with what was done already on top
+      let rest = null;
+      if (held) { try { const p2 = await K.preview(args); if (p2.ok && (p2.noItems || (p2.accounts || []).some((a) => a.items.length))) { p2.kind = kind; rest = p2; } } catch { /* nothing more to show */ } }
+      if (!rest) {
+        HUB.approvalCancel(channel);
+        if (held) reports.push('เก็บรายการที่เหลือไว้ ' + held + ' รายการ (ไม่ทำโดยไม่ถามรหัส)');
+        return { ok:complete && held === 0, completed:true, text:reports.join('\n') };
+      }
+      p = rest; lead = '✅ ทำแล้วโดยไม่ต้องยืนยัน (ไม่มีราคาตลาด / ตั้งขายได้ตั้งแต่ 1,000,000 G):\n' + reports.join('\n') + '\n\nที่เหลือ ' + held + ' รายการต้องยืนยัน:\n\n';
     }
   }
   sweep();
@@ -110,7 +134,7 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
   waiting.set(code, { code, channel, kind, args, fp: fingerprint(p), preview: p, at: now(), used: false, rest: opts.rest || null });
   byChannel.set(channel, code);
   HUB.log.info(`approval ${code} (${channel}): ${kind} asked`);
-  return { ok: true, pending: code, code, text: render(p, code, channel), preview: p, ttlMs: TTL };
+  return { ok: true, pending: code, code, text: lead + render(p, code, channel), preview: p, ttlMs: TTL };
 };
 HUB.approvalRest = (code, rest) => { const a = waiting.get(String(code)); if (a && !a.used) a.rest = rest && rest.length ? rest : null; };
 HUB.approvalWaiting = (channel) => { const a = waiting.get(byChannel.get(channel)); return a && !a.used && now() - a.at <= TTL ? { code: a.code, title: a.preview.title } : null; };
@@ -222,7 +246,7 @@ KINDS.scrap = {
       const g = HUB.games.get(id); const r = accRow(id, g);
       if (!ready(g)) { r.note = 'ไม่ได้อยู่ในเกม'; return r; }
       const { ok, no } = HUB.findByName(g, q);
-      for (const x of ok) { const why = blockedWhy(g, x.id); if (why) r.skip.push(why); else r.items.push({ key: x.id, label: x.label, qty: 1 }); }
+      for (const x of ok) { const why = blockedWhy(g, x.id); if (why) r.skip.push(why); else r.items.push({ key: x.id, label: x.label, qty: 1, mkt: marketNote(g, x.id) }); }
       for (const x of no) r.skip.push(x.why);
       return r;
     });
@@ -240,7 +264,7 @@ KINDS.sellname = {
         if (!HUB.nameMatches(key, q)) continue;
         const why = blockedWhy(g, key);
         if (why) row.skip.push(why);
-        else row.items.push({ key, qty, label: labelOf(key), price: npcUnit(key) || undefined });
+        else row.items.push({ key, qty, label: labelOf(key), price: npcUnit(key) || undefined, mkt: marketNote(g, key) });
       }
       return row;
     });

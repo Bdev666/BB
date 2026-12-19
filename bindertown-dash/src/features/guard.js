@@ -34,7 +34,8 @@ HUB.priceFresh = p => {
 HUB.freshSales = p => p?.q?.src === 'sales' && HUB.priceFresh(p);
 HUB.noMarketValue = (g, id) => {
   const p = g.data?.itemPrices?.get(id);
-  return HUB.freshSales(p) && p.q.fair === 0 && p.q.ask === 0 && p.q.sold14 === 0 &&
+  // soldAny === 0: the guide itself holds no sale at all (an older sale, 15-30 days back, is still a price - never "no market")
+  return HUB.freshSales(p) && p.q.fair === 0 && p.q.ask === 0 && p.q.sold14 === 0 && p.q.soldAny === 0 &&
     !p.q.lowest && !p.low && !p.last && !p.price;
 };
 HUB.guardRules = function guardRules(g, id) {
@@ -68,7 +69,7 @@ HUB.guardRules = function guardRules(g, id) {
   const listMin = s.listMin ?? 100000;
   // Keep a returned high-value piece for review before spending another listing fee.
   const quote = v.q;
-  if (HUB.freshSales(g.data?.itemPrices?.get(id)) && quote.sellable && !quote.capped &&
+  if (HUB.freshSales(g.data?.itemPrices?.get(id)) && quote.sellable && quote.sure && !quote.capped &&
       quote.ask >= Math.max(1000000, listMin) && quote.fair >= 1000000) {
     if (HUB.missedKind?.(id) || HUB.unsoldReturn?.(g.accId, id)) return { action:'wait', why:['ของหลักล้านเคยขายไม่ออก เก็บไว้ตรวจราคา'], tier, price:quote.ask };
     return { action: 'list', why: ['มีประวัติขายจริง ตั้งขาย ' + G(quote.ask) + ' G'], tier, price: quote.ask };
