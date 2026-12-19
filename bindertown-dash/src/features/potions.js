@@ -34,12 +34,15 @@ HUB.autoBuyPotion = async function autoBuyPotion(id, g, p) {
   // A full bag stopped the buying for 5 hours in a log (a Mage with no potions died every 15 s the whole time): monster parts (ETC)
   // weigh 1 each and pile up by the thousand, so sell them to the NPC (they are worth little) and buy again
   const heavy = (x) => /กระเป๋าหนัก/.test(String((x && (x.error || x.note)) || ''));
-  if (heavy(r) && (!r.ok || r.bought < qty)) {
-    const drops = g.adapter.inv ? [...g.adapter.inv].filter(([k, q]) => /^drop_/.test(k) && q > 0) : [];
+  if (!g.bagBusy && HUB.store.data.settings.autoJunk !== false && HUB.store.data.settings.bagAuto !== false && heavy(r) && (!r.ok || r.bought < qty)) {
+    const drops = HUB.junkStacks(g);
     if (drops.length && (!g.etcReliefAt || Date.now() - g.etcReliefAt > 5 * 60000)) {
       g.etcReliefAt = Date.now();
-      const sold = await HUB.runCommand(id, 'sellEtc', {});
-      HUB.log.info(`acc ${id}: auto-buy blocked by the bag weight -> sold ${drops.length} monster-part stack(s) to the NPC (${sold.ok ? 'ok' : sold.error})`);
+      let sold;
+      g.bagBusy = true;
+      try { sold = await HUB.runCommand(id, 'sellEtc', {}); }
+      finally { g.bagBusy = false; }
+      HUB.log.info(`acc ${id}: auto-buy blocked by the bag weight -> sold ${sold.n || 0} monster-part stack(s) to the NPC (${sold.ok ? 'ok' : sold.error})`);
       if (sold.ok) { await HUB.sleep(4000); const r2 = await HUB.runCommand(id, 'buy', { itemId: pid, qty, keepSilver: Math.max(0, Number(ab.keepSilver ?? 5000)) }); r = { ok: r2.ok || r.ok, bought: (r.bought || 0) + (r2.bought || 0), note: r2.note, error: r2.ok ? undefined : r2.error || r.error }; }
     }
   }

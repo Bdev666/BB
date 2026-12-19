@@ -56,6 +56,9 @@ HUB.auditCheck = function auditCheck(id, obj) {
   if (!ITEM_TYPES.has(type)) return { ok: true };
   const g = HUB.games.get(id); const locks = g && g.adapter && g.adapter.locks; const item = String(obj.itemId || '');
   const locked = !!(item && locks && locks.has(item));
+  if (['sell', 'salvage', 'marketList'].includes(type) &&
+      ((type !== 'marketList' && g?.marketPosting === item) || g?.adapter?.bound?.has(item) || HUB.isKept?.(item) || HUB.listingPending?.(g, item)))
+    return { ok: false, why: 'ของผูกตัว อยู่ในรายการเก็บ หรือรอตลาดยืนยัน' };
   if (type === 'lockItem' && obj.locked !== true) return { ok: false, why: 'ห้ามปลดล็อกของเด็ดขาด' };
   if ((type === 'salvage' || type === 'sell' || type === 'marketList') && locked) return { ok: false, why: `${label(item)} ล็อกอยู่ ห้ามย่อย/ขาย/ลงตลาด` };
   if ((type === 'salvage' || type === 'marketList') && item.includes('#') && !plain(item)) return { ok: false, why: `${label(item)} มีของติด/ลงทุนแล้ว (Inscription, Set, ตีบวก, ผนึก, Star, Tidebound ฯลฯ) ห้ามย่อย/ลงตลาด` };

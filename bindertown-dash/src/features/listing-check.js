@@ -93,6 +93,10 @@ async function fixListings(id, g, rows, s, now, done, moved) {
     const inv = () => (g.adapter && g.adapter.inv ? g.adapter.inv.get(r.itemId) || 0 : 0);
     for (let i = 0; i < 25 && !inv(); i++) await HUB.sleep(200); // eslint-disable-line no-await-in-loop
     const res = inv() ? await HUB.gameCommand(id, 'marketList', { itemId: r.itemId, qty: r.qty || 1, unitPrice: r.relist }) : { ok: false, error: 'ของยังไม่กลับเข้ากระเป๋า' }; // eslint-disable-line no-await-in-loop
+    if (res?.unsure) {
+      g.data.log('other', '🏷 รอตลาดยืนยันการตั้งราคาใหม่ ' + r.label);
+      break;
+    }
     if (!res || !res.ok) {
       r.taken = true; done.push(r);
       HUB.log.info(`acc ${id}: reprice ${r.itemId}: taken down, relist refused (${(res && res.error) || '?'}) -> left in the bag`);

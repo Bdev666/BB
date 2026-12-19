@@ -26,6 +26,7 @@ const npcUnit = (k) => { try { return require('../item-sell')[HUB.baseOf ? HUB.b
 const blockedWhy = (g, k, { gear = true } = {}) => {
   if (!g.adapter.inv.has(k)) return 'ไม่อยู่ในกระเป๋าแล้ว';
   if (locked(g, k)) return 'ล็อกอยู่';
+  if (g.adapter.bound?.has(k) || HUB.listingPending?.(g, k)) return 'ของผูกตัวหรือรอตลาดยืนยัน';
   if (kept(k)) return 'อยู่ในรายการเก็บไว้';
   if (gear && String(k).includes('#') && !HUB.safeToSalvage(k)) return 'มีของดีติดอยู่ (Inscription/Set/ตีบวก ฯลฯ)';
   return '';
@@ -142,16 +143,17 @@ const strip = (p) => { for (const a of p.accounts || []) delete a.g; return p; }
 const needAccounts = (ids) => (accountList(ids).length === ids.length && ids.length ? null : { ok: false, error: 'บัญชีที่เลือกไม่มีแล้ว หรือไม่ได้ระบุบัญชี' });
 
 // salvage, pieces as given: the last gate (still there, not locked, nothing on it, not kept) right before each batch of 10
-async function salvageItems(id, items, why) {
+async function salvageItems(id, items, why, automatic = false) {
   const g = HUB.games.get(id); if (!ready(g)) return res(nameOf(id), 'failed', `– ${nameOf(id)}: ไม่ได้อยู่ในเกม`);
   if (HUB.driverOf && HUB.driverOf(g)) return res(nameOf(id), 'failed', `– ${nameOf(id)}: รอก่อน กำลัง${(HUB.DRIVE_TH && HUB.DRIVE_TH[HUB.driverOf(g)]) || HUB.driverOf(g)}`);
   let done = 0; let left = 0; let fail = ''; const today = HUB.guardDoneToday ? HUB.guardDoneToday(id) : { salvaged: [] };
   for (let i = 0; i < items.length; i += 10) {
     const batch = items.slice(i, i + 10).filter((x) => stillOk(g, x.key)); left += Math.min(10, items.length - i) - batch.length;
     if (!batch.length) continue;
-    let r; try { r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.key) }); } catch (e) { r = { ok: false, error: e.message }; } // eslint-disable-line no-await-in-loop
+    let r; try { r = await HUB.gameCommand(id, 'salvage', { automatic, itemIds: batch.map((x) => x.key) }); } catch (e) { r = { ok: false, error: e.message }; } // eslint-disable-line no-await-in-loop
     if (!r || !r.ok) { fail = (r && r.error) || 'เกมไม่รับคำสั่ง'; break; }
-    done += batch.length; for (const x of batch) today.salvaged.push(`${x.label} (${why})`);
+    const confirmed = batch.filter(x => r.confirmed ? r.confirmed.includes(x.key) : !g.adapter.inv.has(x.key));
+    done += confirmed.length; left += batch.length - confirmed.length; for (const x of confirmed) today.salvaged.push(`${x.label} (${why})`);
     await HUB.sleep(1500); // eslint-disable-line no-await-in-loop
   }
   HUB.log.info(`acc ${id}: approved salvage ${done} piece(s)${left ? `, ${left} left alone (changed)` : ''}`);
@@ -183,7 +185,7 @@ KINDS.salvage = {
     });
     return strip({ ok: true, title: '🔨 ย่อยของไร้ค่า (Normal/Magic Tier ต่ำที่ไม่มีราคาตลาด)', verb: 'ย่อย', accounts: rows, emptyText: 'ไม่มีของที่ควรย่อย', footer: 'ย่อยแล้วเอาคืนไม่ได้' });
   },
-  run: (p) => runEach(p, (a) => salvageItems(a.id, a.items, 'สั่งย่อย')),
+  run: (p) => runEach(p, (a) => salvageItems(a.id, a.items, 'สั่งย่อย', true)),
 };
 // by name ("ย่อย แหวนเหล็ก")
 KINDS.scrap = {
@@ -303,7 +305,7 @@ KINDS.game = {
         : cmd === 'sellNpc' || (cmd === 'marketList' && arg.items) ? (arg.items || []) : [{ itemId: arg.itemId, qty: arg.qty, unitPrice: arg.unitPrice }];
       for (const w of want) {
         const k = String(w.itemId || ''); const have = g.adapter.inv.get(k) || 0;
-        const why = blockedWhy(g, k, { gear: cmd !== 'marketList' }) || (cmd === 'marketList' && g.adapter.bound && g.adapter.bound.has(k) ? 'ของผูกตัว' : '');
+        const why = blockedWhy(g, k);
         if (why) { r.skip.push(why); continue; }
         const qty = Math.max(1, Math.min(have, Math.floor(Number(w.qty) || 1)));
         const price = cmd === 'marketList' ? Math.floor(Number(w.unitPrice) || 0) : cmd === 'salvage' ? 0 : npcUnit(k);
@@ -316,7 +318,7 @@ KINDS.game = {
   async run(p, { id, cmd, arg = {} }) {
     if (cmd === 'marketCancel') return KINDS.recall.run(p);
     const g = HUB.games.get(id); const a = p.accounts[0];
-    const items = a.items.filter((i) => stillOk(g, i.key, { gear: cmd !== 'marketList' }));
+    const items = a.items.filter((i) => stillOk(g, i.key));
     const skipped = a.items.length - items.length;
     if (!items.length) return res(a.name, 'failed', `✖ ${a.name}: ของที่เลือกเปลี่ยนไปแล้ว (ล็อก/หายไป) ไม่ได้ทำอะไร`);
     const part = (st) => (st === 'ok' && skipped ? 'partial' : st); // a piece left out because it changed = not everything shown was done
@@ -335,8 +337,9 @@ KINDS.game = {
     }
     r = await HUB.gameCommand(id, 'sellNpc', { items: items.map((i) => ({ itemId: i.key, qty: Math.min(i.qty, g.adapter.inv.get(i.key) || 0) })) });
     if (!r || !r.ok) return res(a.name, 'failed', `✖ ${a.name}: ${(r && r.error) || 'ขายไม่สำเร็จ'}`);
-    const st = part('ok');
-    return res(a.name, st, `${st === 'ok' ? '✔' : '⚠'} ${a.name}: ${GAME_TH[cmd][1]}แล้ว ${items.length} รายการ${skipped ? ` · ข้าม ${skipped} ที่เปลี่ยนไป` : ''}`);
+    const n = r.n ?? items.length;
+    const st = part(byCount(n, items.length));
+    return res(a.name, st, `${st === 'ok' ? '✔' : '⚠'} ${a.name}: ${GAME_TH[cmd][1]}แล้ว ${n}/${items.length} รายการ${skipped ? ` · ข้าม ${skipped} ที่เปลี่ยนไป` : ''}`);
   },
 };
 // the dashboard's "every account" buttons
@@ -355,7 +358,7 @@ KINDS.gameAll = {
     }
     return strip({ ok: true, title: `🔨 ย่อยของทุกบัญชี (${(arg.rarities || []).join(' + ')})`, verb: 'ย่อย', accounts: rows, emptyText: 'ไม่มีอุปกรณ์ที่ควรย่อย', footer: 'กฎเดียวกับระบบกระเป๋า: ไม่ย่อยของล็อก ของมีของติด และของที่ขายได้จริง · ย่อยแล้วเอาคืนไม่ได้' });
   },
-  run: (p, { cmd }) => (cmd === 'sellEtc' ? KINDS.junk.run(p) : runEach(p, (a) => salvageItems(a.id, a.items, 'กดย่อยทุกบัญชี'))),
+  run: (p, { cmd }) => (cmd === 'sellEtc' ? KINDS.junk.run(p) : runEach(p, (a) => salvageItems(a.id, a.items, 'กดย่อยทุกบัญชี', true))),
 };
 HUB.approvalKinds = KINDS;
 HUB.approvalReset = () => { waiting.clear(); byChannel.clear(); }; // the tests

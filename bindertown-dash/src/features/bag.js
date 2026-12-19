@@ -23,7 +23,7 @@ const byVerdict = (g, act) => {
 };
 // monster junk (drop_*) in the bag: since the 10 Dec patch the whole Gold of the kills, 1 weight each
 const earn = (...a) => HUB.earn && HUB.earn(...a); // overnight.js: Gold that really came in ("สรุปเมื่อคืน")
-HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !(g.adapter.locks && g.adapter.locks.has(k)) && !(HUB.isKept && HUB.isKept(k))).map(([id, qty]) => ({ id, qty }));
+HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !g.adapter.bound?.has(k) && !(g.adapter.locks && g.adapter.locks.has(k)) && !(HUB.isKept && HUB.isKept(k))).map(([id, qty]) => ({ id, qty }));
 // what may ever be salvaged / listed by the program, whatever the verdict or the setting: a plain piece with nothing on it (any grade).
 // Never Tidebound, an Inscription (^), a Region Set (!), Fine / Pristine (~), a sign (@), a refine, a seal, a Star, Masterwork or a Pact
 // (16 Dec: Tidebound and Inscription pieces the player had locked were unlocked by 1.8.3 and salvaged) - and never anything locked.
@@ -66,11 +66,13 @@ HUB.ledgerText = function ledgerText(L) {
 };
 
 async function sellOne(id, g, itemId, qty) {
-  const sent = Date.now(); const had = g.adapter.inv.get(itemId) || 0;
+  const adapter = g.adapter;
+  const sent = Date.now(); const had = adapter.inv.get(itemId) || 0;
   if (!(await HUB.sendInput(id, { type: 'sell', itemId, qty }))) return { ok: false };
   for (let t = 0; t < 3000; t += 150) {
     await HUB.sleep(150); // eslint-disable-line no-await-in-loop
-    if ((g.adapter.inv.get(itemId) || 0) <= had - qty) return { ok: true };
+    if (g.adapter !== adapter || !adapter.inv || !g.inGame || g.status !== 'online') return { ok: false, why: 'บัญชีเปลี่ยนสถานะระหว่างขาย' };
+    if ((adapter.inv.get(itemId) || 0) <= had - qty) return { ok: true };
     if (g.lastNotice && g.lastNotice.at >= sent) return { ok: false, why: g.lastNotice.text, premium: /Premium/.test(g.lastNotice.text) };
   }
   return { ok: false, why: 'เกมไม่ตอบ' };
@@ -84,7 +86,7 @@ async function sellJunk(id, g, only) {
   g.soldSilver = 0; let n = 0; let kinds = 0; let why = '';
   for (const it of junk) {
     const qty = Math.min(g.adapter.inv.get(it.id) || 0, only ? only.get(it.id) || 0 : Infinity); if (!(qty > 0)) continue;
-    if (g.adapter.locks && g.adapter.locks.has(it.id)) continue; // locked after the preview: not touched
+    if (!free(g, it.id) || HUB.isKept?.(it.id)) continue; // recheck after the preview
     const r = await sellOne(id, g, it.id, qty); // eslint-disable-line no-await-in-loop
     if (!r.ok) { why = r.why || 'ขายไม่สำเร็จ'; if (r.premium) g.junkRemoteNoUntil = Date.now() + 6 * 3600000; break; }
     n += qty; kinds++; await HUB.sleep(150); // eslint-disable-line no-await-in-loop
@@ -105,9 +107,11 @@ async function salvageGear(id, g, cap, only) {
     // is the piece leaving the bag (live, 16 Dec)
     const snap = () => { const o = { gold: Number(g.data.stats.silver) || 0, items: {} }; for (const [k, q] of g.adapter.inv || []) if (/^essence_/.test(k) || k === 'repair_kit') o.items[k] = q; return o; };
     const before = snap(); const seq0 = g.earnSeq || 0;
-    await HUB.runCommand(id, 'salvage', { itemIds: batch.map((x) => x.id) }); // eslint-disable-line no-await-in-loop
+    const adapter = g.adapter;
+    const sent = await HUB.runCommand(id, 'salvage', { itemIds: batch.map((x) => x.id), automatic: true }); // eslint-disable-line no-await-in-loop
     await HUB.sleep(2500); // eslint-disable-line no-await-in-loop
-    const gone = batch.filter((x) => !(g.adapter.inv && g.adapter.inv.has(x.id)));
+    if (g.adapter !== adapter || !adapter.inv || !g.inGame || g.status !== 'online') break;
+    const gone = batch.filter(x => sent?.ok && (!sent.sent || sent.sent.includes(x.id)) && !adapter.inv.has(x.id));
     if (gone.length) {
       // what the salvage gave: the bag and the Gold before / after (the game's notice text is not read)
       const after = snap(); const L = HUB.bagLedger(id); L.salvN += gone.length;
@@ -135,13 +139,20 @@ async function listGear(id, g, only) {
     if (only && !only.has(it.id)) continue;
     if (only && Math.abs(it.price - only.get(it.id)) > only.get(it.id) * 0.05) { skipped.push(`${it.label} (ราคาเปลี่ยน)`); continue; }
     const p = g.data.itemPrices.get(it.id);
-    if (!p || !p.q || Date.now() - p.at > 30 * 60000) { if (only) skipped.push(`${it.label} (ไม่มีราคาสด)`); continue; } // no fresh sales check: not listed
+    if (!p?.q || !HUB.priceFresh(p)) { if (only) skipped.push(`${it.label} (ไม่มีราคาสด)`); continue; } // no fresh sales check: not listed
     if (room <= 0) break;
-    if (!free(g, it.id)) continue;
+    const current = HUB.guardRules(g, it.id);
+    if (!free(g, it.id) || current.action !== 'list' || current.price !== it.price) continue;
     const r = await HUB.gameCommand(id, 'marketList', { itemId: it.id, qty: it.qty, unitPrice: Math.round(it.price) }); // eslint-disable-line no-await-in-loop
+    if (r?.unsure) {
+      const pending = g.pending?.find(p => p.itemId === it.id && p.state === 'waiting');
+      if (pending) pending.autoListing = true;
+      skipped.push(it.label + ' (รอตลาดยืนยัน)');
+      break;
+    }
     if (!r || !r.ok) { HUB.log.info(`acc ${id}: market list ${it.label}: ${(r && r.error) || 'refused'} -> stop listing this run`); break; }
     out.push(`${it.label} ${Math.round(it.price).toLocaleString('en-US')}`); room--;
-    { const L = HUB.bagLedger(id); L.listedN++; const fee = HUB.listingFee(Math.round(it.price) * it.qty); L.fees += fee; earn(g, 'fee', fee); rememberListed(id, it.id); }
+    HUB.recordBagListing(id, g, it.id, it.qty, Math.round(it.price));
     await HUB.sleep(600); // eslint-disable-line no-await-in-loop
   }
   out.skipped = skipped;
@@ -150,15 +161,18 @@ async function listGear(id, g, only) {
 
 // the pieces BinderDash itself put on the market (by the '#uuid'): only those are ever taken down again, never the player's own listings
 const uuidOf = (x) => String(x).split('#').pop();
-function rememberListed(id, itemId) {
+HUB.recordBagListing = function recordBagListing(id, g, itemId, qty, unit) {
+  const L = HUB.bagLedger(id);
+  const fee = HUB.listingFee(unit * qty);
+  L.listedN++; L.fees += fee;
+  earn(g, 'fee', fee);
   const a = HUB.account(id); if (!a) return; const u = uuidOf(itemId);
   const set = new Set(a.bdListed || []); set.add(u); a.bdListed = [...set].slice(-200);
-  const once = new Set(a.bdOnce || []); once.add(u); a.bdOnce = [...once].slice(-500); // listed from 1.8.9 on: one chance only
+  a.bdUnsold = (a.bdUnsold || []).filter(x => x !== itemId);
   HUB.store.save();
-}
-// a piece BinderDash listed once (1.8.9+) that is back in the bag did not sell (taken down after 24 h, or mailed back after 3 days):
-// it is never listed again, it is salvaged (16 Dec, the player: "if it doesn't sell, salvage it")
-HUB.listedOnce = (itemId) => { if (!String(itemId).includes('#')) return false; const u = uuidOf(itemId); return (HUB.store.data.accounts || []).some((a) => (a.bdOnce || []).includes(u)); };
+};
+// Listing history alone cannot distinguish a manual recall from an unsold return.
+HUB.unsoldReturn = (id, itemId) => id != null && !!HUB.store.data.accounts?.find(a => a.id === id)?.bdUnsold?.includes(itemId);
 // kinds that did NOT sell when BinderDash listed them (taken down unsold after 24 h): not listed again for 7 days, whatever the numbers say
 // (buyers pick by affixes too: the history is per kind + grade, so a kind that just failed is the best evidence there is)
 const MISS_MS = 7 * 864e5;
@@ -175,7 +189,7 @@ HUB.STALE_LISTING_MS = 24 * 3600000;
 // one chance (16 Dec, the player): a piece BinderDash listed that did not sell in 24 h comes back and is salvaged, never relisted
 HUB.staleListings = function staleListings(id, g, now = Date.now()) {
   const mine = (g.myListings && g.myListings.list) || [];
-  return mine.filter((m) => m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
+  return mine.filter((m) => !HUB.isKept?.(m.itemId) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
 };
 HUB.marketUpkeep = async function marketUpkeep(id, g) {
   if (!HUB.isPremium(id, g) || g.bagBusy) return { collected: 0, cancelled: 0 };
@@ -196,7 +210,16 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
   }
   const gone = new Set();
   for (const x of HUB.store.data.settings.autoList === false ? [] : HUB.staleListings(id, g).slice(0, 5)) {
-    if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break; // eslint-disable-line no-await-in-loop
+    if (g.bagBusy || HUB.store.data.settings.autoList === false) break;
+    if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.isKept?.(x.itemId)) continue;
+    if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break;
+    for (let i = 0; i < 25 && !g.adapter?.inv?.get(x.itemId); i++) await HUB.sleep(200);
+    if (!g.adapter?.inv?.get(x.itemId)) break;
+    const account = HUB.account(id);
+    if (account) {
+      account.bdUnsold = [...new Set([...(account.bdUnsold || []), x.itemId])].slice(-500);
+      HUB.store.save();
+    }
     out.cancelled++; gone.add(x.id); HUB.bagLedger(id).relisted++; try { HUB.marketMiss(x.itemId); } catch (e) { HUB.log.warn(`market miss: ${e.message}`); }
     HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, unsold for 24 h) -> salvage`);
     g.data.log('other', `🏷 ${HUB.pretty(HUB.baseOf(x.itemId))} ขายไม่ออกใน 24 ชม. → ถอนกลับมาย่อย`);
@@ -268,7 +291,7 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
     // Locked / marked / invested pieces are never touched.
     const junk = (plan ? plan.junk.size : s.autoJunk !== false) && premium ? await sellJunk(id, g, plan && plan.junk) : { n: 0, gold: 0 };
     // the plain pieces the market was never asked about (Rare / Epic / Tier 8+): asked now, so each gets its verdict this run
-    const ask = byVerdict(g, 'wait').filter((x) => HUB.safeToSalvage(x.id) && !g.data.itemPrices.has(x.id)).slice(0, 15).map((x) => x.id);
+    const ask = byVerdict(g, 'wait').filter((x) => HUB.safeToSalvage(x.id) && !HUB.freshSales(g.data.itemPrices.get(x.id))).slice(0, 15).map((x) => x.id);
     if (!plan && ask.length && HUB.priceGear) { try { await HUB.priceGear(id, ask); } catch { /* left for the next run */ } }
     const listed = (plan ? plan.list.size : s.autoList !== false) && premium ? await listGear(id, g, plan && plan.list) : [];
     const salv = (plan ? plan.salvage.size : s.autoSalvage !== false) ? await salvageGear(id, g, plan ? plan.salvage.size : Math.max(1, Math.min(100, s.bagSalvageCap ?? 40)), plan && plan.salvage) : [];
@@ -276,11 +299,12 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
     const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`, listed.skipped && listed.skipped.length && `ไม่ได้ลง ${listed.skipped.length} ชิ้น: ${listed.skipped.slice(0, 3).join(', ')}`].filter(Boolean);
     const note = !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: นำขยะไปขายที่ร้านในเมืองเอง ลงตลาดจากที่ยืนไม่ได้' : junk.why || '';
     HUB.log.info(`acc ${id}: bag (${why}) junk ${junk.n} (${junk.gold} G) · salvaged ${salv.length}${salv.length ? ' [' + salv.slice(0, 5).join(', ') + ']' : ''} · listed ${listed.length}${listed.length ? ' [' + listed.slice(0, 3).join(', ') + ']' : ''} · weight ${pct(w0)}% -> ${pct(w1)}%${note ? ' · ' + note : ''}`);
-    g.sysBag = { ok: parts.length > 0, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีของที่จัดได้ตามกฎและการตั้งค่า ลองฝากของเอง', at: Date.now() };
+    const acted = !!(junk.n || salv.length || listed.length);
+    g.sysBag = { ok: acted, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีของที่จัดได้ตามกฎและการตั้งค่า ลองฝากของเอง', at: Date.now() };
     if (parts.length && note) g.sysBag.why += ' · ' + note;
     if (parts.length) g.data.log('other', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
     if (parts.length && why !== 'auto') HUB.notify(id, 'bag', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
-    return parts.length ? { ok: true, junk: junk.n, junkKinds: junk.kinds || 0, gold: junk.gold, salvaged: salv.length, listed: listed.length, w0, w1 } : { ok: false, error: note || 'ไม่มีขยะมอน/อุปกรณ์ที่ควรแยกชิ้นหรือลงตลาด (ของที่เหลือเป็นวัตถุดิบ/ยา/ของที่ล็อก)' };
+    return acted ? { ok: true, junk: junk.n, junkKinds: junk.kinds || 0, gold: junk.gold, salvaged: salv.length, listed: listed.length, w0, w1 } : { ok: false, error: parts.join(' · ') || note || 'ไม่มีขยะมอน/อุปกรณ์ที่ควรแยกชิ้นหรือลงตลาด (ของที่เหลือเป็นวัตถุดิบ/ยา/ของที่ล็อก)' };
   } finally { g.bagBusy = false; HUB.pushState(); }
 };
 
@@ -353,14 +377,14 @@ HUB.myListingsNow = async function myListingsNow(id, g) {
 };
 // take down exactly these listings (the approved ones), each only while it is still up
 HUB.cancelListings = async function cancelListings(id, g, ids) {
-  const want = new Set(ids.map(String)); let n = 0; const names = [];
+  const want = new Set(ids.map(String)); const sent = new Set(); let n = 0; const names = [];
   for (const x of (g.myListings && g.myListings.list) || []) {
     if (!want.has(String(x.id))) continue;
-    if (await HUB.sendInput(id, { type: 'marketCancel', id: x.id })) { n++; names.push(HUB.pretty(HUB.baseOf(x.itemId))); } // eslint-disable-line no-await-in-loop
+    if (await HUB.sendInput(id, { type: 'marketCancel', id: x.id })) { n++; sent.add(String(x.id)); names.push(HUB.pretty(HUB.baseOf(x.itemId))); } // eslint-disable-line no-await-in-loop
     await HUB.sleep(500); // eslint-disable-line no-await-in-loop
   }
-  if (g.myListings) g.myListings.list = g.myListings.list.filter((x) => !want.has(String(x.id)));
-  if (g.listingCheck) { g.listingCheck.rows = g.listingCheck.rows.filter((r) => !want.has(String(r.id))); g.listingCheck.used = g.myListings ? g.myListings.list.length : g.listingCheck.used; }
+  if (g.myListings) g.myListings.list = g.myListings.list.filter((x) => !sent.has(String(x.id)));
+  if (g.listingCheck) { g.listingCheck.rows = g.listingCheck.rows.filter((r) => !sent.has(String(r.id))); g.listingCheck.used = g.myListings ? g.myListings.list.length : g.listingCheck.used; }
   HUB.log.info(`acc ${id}: market: took down ${n} listing(s) (approved by the player)`);
   return { ok: true, n, names };
 };

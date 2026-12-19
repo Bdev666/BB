@@ -25,6 +25,7 @@ HUB.findByName = function findByName(g, q) {
   for (const id of hit) {
     const label = `${HUB.itemName(id)}${/\+(\d+)/.exec(String(id).split('#')[0].split('|')[0]) ? ' +' + /\+(\d+)/.exec(String(id).split('#')[0].split('|')[0])[1] : ''} (${rarityOf(id)})`;
     if (g.adapter.locks && g.adapter.locks.has(id)) no.push({ id, label, why: 'ล็อกอยู่' });
+    else if (g.adapter.bound?.has(id) || HUB.listingPending?.(g, id)) no.push({ id, label, why: 'ผูกตัวหรือรอตลาดยืนยัน' });
     else if (!HUB.safeToSalvage(id)) no.push({ id, label, why: 'มีของดีติดอยู่ (Inscription/Set/ตีบวก ฯลฯ)' });
     else if (HUB.isKept(id)) no.push({ id, label, why: 'อยู่ในรายการเก็บไว้' });
     else ok.push({ id, label });
@@ -43,7 +44,8 @@ HUB.salvageByName = async function salvageByName(id, q) {
     if (!batch.length) continue;
     const r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.id) }); // eslint-disable-line no-await-in-loop
     if (!r || !r.ok) break;
-    done += batch.length; for (const x of batch) today.salvaged.push(`${x.label} (สั่งย่อยตามชื่อ "${q}")`);
+    const confirmed = batch.filter(x => r.confirmed ? r.confirmed.includes(x.id) : !g.adapter.inv.has(x.id));
+    done += confirmed.length; for (const x of confirmed) today.salvaged.push(`${x.label} (สั่งย่อยตามชื่อ "${q}")`);
     await HUB.sleep(1500); // eslint-disable-line no-await-in-loop
   }
   HUB.log.info(`acc ${id}: salvage by name "${q}": ${done} piece(s)`);

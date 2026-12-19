@@ -199,14 +199,17 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
     ['amulet_t10|rare#undercut', { price: 45000, basis: 'last', last: 45000, low: 900000, q: Q(45000, 45000) }], // sells cheap, listed far higher
     ['cape_t12|epic#thin', { price: 18600000, basis: 'last', last: 18600000, q: HUB_Q({ sales: [{ t: Date.now() - 864e5, unit: 18600000 }], listed: [] }) }], // one sale only
     ['helm_t12|rare#old', { price: 3000000, basis: 'last', last: 3000000 }], // an old answer without the sales behind it
-    ['robe_t12|epic#asked', { price: 0, basis: '', last: 0, low: 0 }], // asked: the market has nothing
+    ['robe_t12|epic#asked', { price: 0, basis: '', last: 0, low: 0, q: HUB_Q({ sales: [], listed: [] }) }], // asked: the market has nothing
   ]);
-  const g = { data: { itemPrices: prices } };
+  for (const p of prices.values()) p.at = Date.now();
+  const g = { accId: 1, data: { itemPrices: prices } };
   const A = (id) => HUB.guardRules(g, id).action;
   assert.strictEqual(A('boots_t10|epic#cheap'), 'salvage', 'a real sale of 22k: salvaged'); assert.strictEqual(A('axe_t12|rare#dear'), 'list');
   assert.strictEqual(HUB.guardRules(g, 'axe_t12|rare#dear').price, 9900000, 'what it really sells for (the cheaper listing is not undercut upward)');
   { const ks = HUB.store; HUB.store = { data: { settings: {}, accounts: [{ id: 1, bdOnce: ['dear'] }] } };
-    assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'listed once, came back unsold: salvaged, never listed again'); HUB.store = ks; }
+    assert.strictEqual(A('axe_t12|rare#dear'), 'list', 'listing history alone does not prove the sale failed');
+    HUB.store.data.accounts[0].bdUnsold = ['axe_t12|rare#dear'];
+    assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'confirmed unsold return'); HUB.store = ks; }
   assert.strictEqual(A('cape_t12|epic#thin'), 'wait', 'one sale is no market: kept, not listed at 18.6M (1.8.3) and not salvaged');
   assert.strictEqual(A('helm_t12|rare#old'), 'wait', 'no sales history yet: asked again, not listed');
   assert.strictEqual(A('bell_t10|rare#mid'), 'list', '400k real sale is over the 100k default');
@@ -536,7 +539,7 @@ t('telegram: plain Thai messages without "/" (accounts by "ทุกจอ" / "�
   HUB.rt = () => g; HUB.driverOf = () => null; HUB.guardDoneToday = () => ({ salvaged: [] });
   HUB.guardScan = () => ({ items: [{ id: 'a#1', label: 'Junk', action: 'salvage', why: ['Normal'] }, { id: 'b#2', label: 'Good', action: 'bank', why: [] }] });
   HUB.guardRules = (gg, id) => ({ action: id === 'a#1' ? 'salvage' : 'bank' });
-  HUB.gameCommand = async (id, cmd, a) => { sent.push([cmd, a.itemIds]); return { ok: true }; };
+  HUB.gameCommand = async (id, cmd, a) => { sent.push([cmd, a.itemIds]); for (const k of a.itemIds) inv.delete(k); return { ok: true }; };
   const keepG = HUB.games; HUB.games = new Map([[1, g]]); HUB.safeToSalvage = HUB.safeToSalvage || (() => true);
   const ctx = { channel: 'telegram' };
   const ask = await HUB.remoteCommand('ย่อยของจอ 1', ctx);
@@ -677,11 +680,11 @@ t('market upkeep: sale Gold collected, an own listing unsold after 24 h taken do
   const keep = { isPremium: HUB.isPremium, sendInput: HUB.sendInput, sleep: HUB.sleep, priceGear: HUB.priceGear, account: HUB.account, farmDirty: HUB.farmDirty, log: HUB.log, store: HUB.store };
   const acct = { bdListed: ['mine1', 'mine2'] }; const sent = [];
   const now = Date.now(); const day = 25 * 3600000;
-  const g = { bagBusy: false, data: { stats: { silver: 1000 }, log() {}, itemPrices: new Map([['axe_t12|epic#mine1', { low: 4000000, last: 5000000, at: now }], ['bow_t12|epic#mine2', { low: 9000000, at: now }], ['ring_t10|rare#player', { low: 1, at: now }]]) } };
+  const g = { adapter: { inv: new Map() }, bagBusy: false, data: { stats: { silver: 1000 }, log() {}, itemPrices: new Map([['axe_t12|epic#mine1', { low: 4000000, last: 5000000, at: now }], ['bow_t12|epic#mine2', { low: 9000000, at: now }], ['ring_t10|rare#player', { low: 1, at: now }]]) } };
   const board = { list: [{ id: 1, itemId: 'axe_t12|epic#mine1', qty: 1, price: 6000000, at: now - day }, { id: 2, itemId: 'bow_t12|epic#mine2', qty: 1, price: 9000000, at: now - day }, { id: 3, itemId: 'ring_t10|rare#player', qty: 1, price: 900000, at: now - day }], pending: 250000, soldToday: 1 };
   keep.baseOf = HUB.baseOf; keep.pretty = HUB.pretty; keep.rarityOf = HUB.rarityOf;
   Object.assign(HUB, { baseOf: (x) => String(x).split(/[|#]/)[0], rarityOf: (x) => (/\|epic/.test(x) ? 'epic' : 'rare'), pretty: (x) => x, isPremium: () => true, sleep: async () => {}, priceGear: async () => 0, account: () => acct, farmDirty: () => {}, log: { info() {}, warn() {} }, store: { data: { settings: { autoList: true }, bagLedger: {} }, save() {} },
-    sendInput: async (id, m) => { sent.push(m); if (m.type === 'marketQuery') g.myListings = { ...board, at: Date.now() }; if (m.type === 'marketCollect') { g.data.stats.silver += 250000; board.pending = 0; } return true; } });
+    sendInput: async (id, m) => { sent.push(m); if (m.type === 'marketQuery') g.myListings = { ...board, at: Date.now() }; if (m.type === 'marketCancel') g.adapter.inv.set(board.list.find(x=>x.id===m.id).itemId,1); if (m.type === 'marketCollect') { g.data.stats.silver += 250000; board.pending = 0; } return true; } });
   try {
     const r = await HUB.marketUpkeep(1, g);
     assert.strictEqual(r.collected, 250000);
@@ -694,7 +697,7 @@ t('bag ledger: salvage Gold / Essences / kits measured from the bag, listing fee
   const keep = { store: HUB.store, runCommand: HUB.runCommand, sleep: HUB.sleep, guardRules: HUB.guardRules, salvageCandidates: HUB.salvageCandidates, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty };
   assert.deepStrictEqual([HUB.listingFee(5000), HUB.listingFee(2000000)], [100, 20000]);
   const inv = new Map([['boots_t4#a', 1], ['essence_luk', 1]]);
-  const g = { adapter: { inv, locks: new Set(), bound: new Set() }, data: { stats: { silver: 100 } } };
+  const g = { inGame:true, status:'online', adapter: { inv, locks: new Set(), bound: new Set() }, data: { stats: { silver: 100 } } };
   Object.assign(HUB, { store: { data: { settings: {}, bagLedger: {} }, save() {} }, sleep: async () => {}, farmDirty: () => {}, guardDoneToday: () => ({ salvaged: [] }), guardRules: () => ({ action: 'salvage', why: ['x'] }),
     salvageCandidates: () => [{ id: 'boots_t4#a', qty: 1, label: 'boots', why: ['x'] }],
     runCommand: async () => { inv.delete('boots_t4#a'); inv.set('essence_luk', 2); inv.set('repair_kit', 1); g.data.stats.silver += 57; return { ok: true }; } });
@@ -708,7 +711,7 @@ t('bag ledger: salvage Gold / Essences / kits measured from the bag, listing fee
 t('gold trust: salvage Gold only when nothing else paid at the same time; else "not confirmed", never salvage income', async () => {
   const keep = { store: HUB.store, runCommand: HUB.runCommand, sleep: HUB.sleep, guardRules: HUB.guardRules, salvageCandidates: HUB.salvageCandidates, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty, earn: HUB.earn };
   const inv = new Map([['boots_t4#a', 1]]);
-  const g = { adapter: { inv, locks: new Set(), bound: new Set() }, data: { stats: { silver: 100 } } };
+  const g = { inGame:true, status:'online', adapter: { inv, locks: new Set(), bound: new Set() }, data: { stats: { silver: 100 } } };
   const got = []; HUB.earn = (gg, src, n) => { got.push([src, n]); if (src === 'kill' || src === 'npc') gg.earnSeq = (gg.earnSeq || 0) + 1; };
   Object.assign(HUB, { store: { data: { settings: {}, bagLedger: {} }, save() {} }, sleep: async () => {}, farmDirty: () => {}, guardDoneToday: () => ({ salvaged: [] }), guardRules: () => ({ action: 'salvage', why: ['x'] }),
     salvageCandidates: () => [...inv.keys()].map((id) => ({ id, qty: 1, label: id, why: ['x'] })),
@@ -937,6 +940,7 @@ t('sure to sell: listed only when it goes within a day; a kind that came back un
   HUB.baseOf = (id) => String(id).split(/[|#]/)[0]; HUB.rarityOf = () => 'epic'; HUB.pretty = (x) => x; HUB.store = { data: { settings: {} }, save() {} };
   try {
     const g = { data: { itemPrices: new Map([['ring_t10|e#1', { price: 250000, basis: 'last', last: 250000, low: 247394, q: live }], ['ring_t10|e#2', { price: 250000, basis: 'last', last: 250000, q: live }], ['neck_t10|e#3', { price: 500000, basis: 'last', last: 500000, q: slow }]]) } };
+    for (const p of g.data.itemPrices.values()) p.at = Date.now();
     assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#1').action, 'list');
     assert.strictEqual(HUB.guardRules(g, 'neck_t10|e#3').action, 'wait', 'worth something but slow: kept, not listed');
     HUB.marketMiss('ring_t10|e#1'); assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#2').action, 'wait', 'the same kind just came back unsold');
@@ -947,7 +951,7 @@ t('16 Dec live: a Normal boot "sold" once at 500M is worth its cheapest listing;
   const q = HUB_Q({ sales: [{ t: Date.now() - 864e5, unit: 5e8 }], listed: [200000, 632550, 1925220] });
   assert.deepStrictEqual([q.fair, q.ask, q.thin, q.sure], [200000, 198000, true, false]);
   { const k0 = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf }; Object.assign(HUB, { store: { data: { settings: {} } }, baseOf: (x) => String(x).split(/[|#]/)[0], rarityOf: () => 'normal' });
-    const v = HUB.guardRules({ data: { itemPrices: new Map([['boots_t10#n', { price: 5e8, basis: 'last', last: 5e8, low: 200000, q }]]) } }, 'boots_t10#n');
+    const v = HUB.guardRules({ data: { itemPrices: new Map([['boots_t10#n', { at: Date.now(), price: 5e8, basis: 'last', last: 5e8, low: 200000, q }]]) } }, 'boots_t10#n');
     Object.assign(HUB, k0); assert.strictEqual(v.action, 'salvage', 'one contradicted sale: no market, salvaged (not kept forever)'); assert.ok(/500,000,000/.test(v.why[0]), v.why[0]); }
   const keep = { games: HUB.games, baseOf: HUB.baseOf, notify: HUB.notify, log: HUB.log, isOwnListing: HUB.isOwnListing, sendInput: HUB.sendInput, openGames: HUB.openGames, account: HUB.account };
   const sent = [];

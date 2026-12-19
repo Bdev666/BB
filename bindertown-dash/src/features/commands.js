@@ -45,8 +45,23 @@ HUB.requestPrice = function requestPrice(id, itemId, force = false) {
 };
 
 HUB.gameCommand = async function gameCommand(id, cmd, arg) {
-  const r = await HUB.runCommand(id, cmd, arg);
-  if (!r.ok || !['sell', 'sellEtc', 'chat', 'salvage'].includes(cmd)) return r;
+  const original = HUB.rt(id);
+  const originalAdapter = original.adapter;
+  const posting = cmd === 'marketList' ? original : null;
+  if (posting?.marketPosting) return { ok: false, error: 'รอตลาดตอบรายการก่อนหน้า' };
+  if (posting) posting.marketPosting = arg.itemId;
+  let r;
+  try { r = await HUB.runCommand(id, cmd, arg); }
+  finally { if (posting) posting.marketPosting = null; }
+  if (cmd === 'salvage' && r.ok) {
+    const game = original;
+    const adapter = originalAdapter;
+    await HUB.sleep(1500);
+    const confirmed = HUB.rt(id) === game && game.inGame && game.status === 'online' && game.adapter === adapter && adapter.inv
+      ? r.sent.filter(key => !adapter.inv.has(key)) : [];
+    return { ok: confirmed.length > 0, confirmed, error: confirmed.length ? '' : 'ยังยืนยันการย่อยไม่ได้' };
+  }
+  if (!r.ok || !['sell', 'sellEtc', 'chat'].includes(cmd)) return r;
   // the game answers refusals with a notice ("ซื้อ/ขายผ่าน HUD ได้เฉพาะ Premium ..."): pass it on
   const g = HUB.rt(id);
   const sentAt = Date.now();
@@ -88,34 +103,30 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       break;
     }
     case 'sellNpc': {
-      // chosen pieces (the dashboard's NPC sell window); never a locked one, whatever the list says
-      const list = Array.isArray(arg.items) ? arg.items.slice(0, 300) : [];
-      let n = 0;
-      for (const it of list) {
-        const itemId = String(it.itemId || ''); const qty = Math.max(1, Math.floor(Number(it.qty) || 1));
-        if (!/^[\w~#.:+^|$&!%@*-]+$/.test(itemId) || (g.adapter.locks && g.adapter.locks.has(itemId))) continue;
+      const adapter = g.adapter;
+      const orders = new Map();
+      for (const it of (Array.isArray(arg.items) ? arg.items.slice(0, 300) : [])) {
+        const itemId = String(it.itemId || '');
+        const qty = Number(it.qty);
+        const have = adapter.inv?.get(itemId);
+        if (!g.inGame || g.adapter !== adapter || orders.has(itemId) || !Number.isSafeInteger(qty) || qty < 1 || !(have >= qty)) continue;
+        if (!/^[\w~#.:+^|$&!%@*-]+$/.test(itemId) || adapter.locks?.has(itemId)) continue;
         if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId, qty })) continue;
-        // eslint-disable-next-line no-await-in-loop
-        await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`); n++;
-        // eslint-disable-next-line no-await-in-loop
+        if (await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`)) orders.set(itemId, have - qty);
         await HUB.sleep(250);
       }
-      HUB.log.info(`acc ${id}: sold ${n} item stack(s) to the NPC (chosen in the dashboard)`);
-      ok = n > 0;
-      break;
+      const confirmed = () => g.inGame && g.adapter === adapter && adapter.inv
+        ? [...orders].filter(([key, left]) => (adapter.inv.get(key) ?? 0) <= left).length : 0;
+      for (let i = 0; i < 15 && confirmed() < orders.size; i++) await HUB.sleep(200);
+      const n = confirmed();
+      HUB.log.info(`acc ${id}: NPC sale confirmed ${n}/${orders.size} stacks`);
+      return { ok: n > 0, n, error: n ? '' : 'ยังยืนยันยอดขาย NPC ไม่ได้' };
     }
     case 'sellEtc': {
       // every monster drop in the bag (ETC), one sell per stack, like the game's sell window
-      const inv = g.adapter.inv ? [...g.adapter.inv] : [];
-      const drops = inv.filter(([itemId, qty]) => /^drop_/.test(itemId) && qty > 0);
+      const drops = HUB.junkStacks(g);
       if (!drops.length) return { ok: false, error: 'ไม่มีของดรอปในกระเป๋า' };
-      for (const [itemId, qty] of drops) {
-        if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId, qty })) continue;
-        // eslint-disable-next-line no-await-in-loop
-        await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`);
-      }
-      ok = true;
-      break;
+      return HUB.runCommand(id, 'sellNpc', { items: drops.map(x => ({ itemId: x.id, qty: x.qty })) });
     }
     case 'price': ok = await HUB.requestPrice(id, arg.itemId, true); break;
     case 'priceAll': {
@@ -134,18 +145,22 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       const itemId = String(arg.itemId || '');
       const unit = Math.floor(Number(arg.unitPrice) || 0);
       const have = g.adapter.inv ? g.adapter.inv.get(itemId) || 0 : 0;
-      const qty = Math.max(1, Math.min(have, Math.floor(Number(arg.qty) || 1)));
+      const qty = Number(arg.qty ?? 1);
+      if (!Number.isSafeInteger(qty) || qty < 1 || qty > have) return { ok: false, error: 'จำนวนในกระเป๋าเปลี่ยนไป ตรวจรายการใหม่' };
       if (!have) return { ok: false, error: 'ไม่มีของชิ้นนี้ในกระเป๋าแล้ว' };
       if (g.adapter.locks.has(itemId)) return { ok: false, error: 'ของชิ้นนี้ล็อกไว้ในเกม' };
       if (g.adapter.bound.has(itemId)) return { ok: false, error: 'ของผูกตัว ลงขายไม่ได้' };
-      if (unit < 1) return { ok: false, error: 'ใส่ราคาก่อน' };
+      if (HUB.listingPending?.(g, itemId)) return { ok: false, error: 'รอตลาดยืนยันรายการก่อนหน้า' };
+      if (!Number.isSafeInteger(qty * unit) || unit < 1) return { ok: false, error: 'ใส่ราคาก่อน' };
       const sentAt = Date.now();
+      const adapter = g.adapter, previous = g.lastMarket;
+      const removed = () => g.inGame && g.adapter === adapter && adapter.inv && (adapter.inv.get(itemId) ?? 0) <= have - qty;
       if (!(await HUB.sendInput(id, { type: 'marketList', itemId, qty, price: qty * unit }))) return { ok: false, error: 'เกมยังไม่พร้อม' };
       for (let i = 0; i < 20; i++) {
         // eslint-disable-next-line no-await-in-loop
         await HUB.sleep(200);
         const m = g.lastMarket;
-        if (m && m.at >= sentAt) {
+        if (m && m !== previous && m.at >= sentAt && (!m.ok || removed())) {
           HUB.log.info(`acc ${id}: market list ${itemId.split(/[|#]/)[0]} x${qty} @ ${unit} -> ${m.ok ? 'listed' : 'refused: ' + m.reason}`);
           if (m.ok) HUB.addPending(g, itemId, qty, unit, true);
           return m.ok ? { ok: true, pending: true } : { ok: false, error: m.reason || 'ตลาดไม่รับรายการนี้' };
@@ -155,10 +170,10 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       }
       // no answer yet: the market may still be working on it (listings show up ~5 min later).
       // If the piece left the bag it went to the market; either way it is rechecked later.
-      const gone = !(g.adapter.inv && g.adapter.inv.get(itemId));
+      const gone = !!removed();
       HUB.addPending(g, itemId, qty, unit, gone);
       HUB.log.info(`acc ${id}: market list ${itemId.split(/[|#]/)[0]} x${qty} @ ${unit} -> no answer, ${gone ? 'left the bag' : 'still in bag'}; recheck later`);
-      return { ok: true, pending: true, unsure: !gone };
+      return { ok: false, pending: true, unsure: true, error: 'รอตลาดยืนยัน ยังไม่นับว่าลงขายสำเร็จ' };
     }
     case 'marketCancel': ok = await HUB.sendInput(id, { type: 'marketCancel', id: Number(arg.listingId) }); break;
     case 'buy': {
@@ -210,17 +225,17 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
     case 'salvage': {
       // one or more gear pieces from the bag; locked ones are skipped like in the game
       const ids = (Array.isArray(arg.itemIds) ? arg.itemIds : [arg.itemId]).filter((x) => typeof x === 'string' && x.includes('#'));
-      // the last gate for every salvage in the app: never a locked piece, and only a plain Normal / Magic piece (16 Dec: Tidebound and
-      // Inscription pieces were salvaged after 1.8.3 unlocked them)
-      const usable = ids.filter((x) => !g.adapter.locks.has(x) && g.adapter.inv && g.adapter.inv.has(x) && (!HUB.safeToSalvage || HUB.safeToSalvage(x)));
-      if (!usable.length) return { ok: false, error: 'ไม่มีของที่ย่อยได้ (ย่อยเฉพาะอุปกรณ์ Normal/Magic ธรรมดาที่ไม่ได้ล็อก)' };
-      for (const itemId of usable) {
-        // eslint-disable-next-line no-await-in-loop
-        ok = (await HUB.sendInput(id, { type: 'salvage', itemId })) || ok;
-        // eslint-disable-next-line no-await-in-loop
+      const adapter = g.adapter;
+      const sent = [];
+      for (const itemId of new Set(ids)) {
+        if (!g.inGame || g.adapter !== adapter || HUB.rt(id) !== g) break;
+        if (g.marketPosting === itemId || !g.adapter.inv?.get(itemId) || g.adapter.locks.has(itemId) || g.adapter.bound?.has(itemId) ||
+            !HUB.safeToSalvage(itemId) || HUB.isKept?.(itemId) || HUB.listingPending?.(g, itemId)) continue;
+        if (arg.automatic && HUB.guardRules(g, itemId).action !== 'salvage') continue;
+        if (await HUB.sendInput(id, { type: 'salvage', itemId })) sent.push(itemId);
         await HUB.sleep(250);
       }
-      break;
+      return { ok: !!sent.length, sent, error: sent.length ? '' : 'ไม่มีของที่ย่อยได้อย่างปลอดภัย' };
     }
     case 'chat': {
       const text = String(arg.text || '').trim().slice(0, 200);

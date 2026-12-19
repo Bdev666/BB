@@ -59,7 +59,7 @@ HUB.marketServe = function marketServe(itemId) {
 };
 
 const online = (g) => g && g.inGame && !g.demo && g.status === 'online' && !(g.data.stats && g.data.stats.dead);
-const fresh = (g, x) => { const p = g.data.itemPrices.get(x); return p && p.q && Date.now() - p.at < 30 * 60000; };
+const fresh = (g, x) => { const p = g.data.itemPrices.get(x); return HUB.freshSales(p); };
 
 // one round: ask a few unpriced kinds, then let each account list what really sells
 HUB.marketBotTick = async function marketBotTick() {

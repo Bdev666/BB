@@ -27,6 +27,11 @@ HUB.worthOf = (p) => HUB.fairPrice(HUB.priceView(p));
 HUB.listPrice = (v) => Math.round(v.q && v.q.ask ? v.q.ask : v.last && v.low ? Math.min(v.last, v.low) : v.last || v.low || 0);
 // what a piece is really worth now: the quote's fair price (median of the real sales), else the lower of last sale / cheapest listing
 HUB.fairPrice = (v) => Math.round(v.q && v.q.fair ? v.q.fair : v.last && v.low ? Math.min(v.last, v.low) : v.last || v.low || 0);
+HUB.priceFresh = p => {
+  const at = p?.qAt ?? p?.at;
+  return Number.isFinite(at) && at <= Date.now() && Date.now() - at < 30 * 60000;
+};
+HUB.freshSales = p => p?.q?.src === 'sales' && HUB.priceFresh(p);
 HUB.guardRules = function guardRules(g, id) {
   const s = HUB.store.data.settings;
   const base = HUB.baseOf(id); const head = String(id).replace(/^cash:/, '').split('#')[0];
@@ -51,10 +56,14 @@ HUB.guardRules = function guardRules(g, id) {
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
   // the player said to keep this one by name ("เก็บ ..."): never sold, salvaged or listed
   if (HUB.isKept && HUB.isKept(id)) return { action: 'wait', why: ['คุณสั่งเก็บไว้ (รายการเก็บ)'], tier, price: v.last || v.low || null };
+  if (g.adapter?.bound?.has(id) || g.adapter?.locks?.has(id) || HUB.listingPending?.(g, id))
+    return { action: 'wait', why: ['ล็อก ผูกตัว หรือรอตลาดยืนยัน'], tier, price: null };
   const listMin = s.listMin ?? 100000;
-  // listed once already and back in the bag = it did not sell: salvaged, never put on the market again
-  if (HUB.listedOnce && HUB.listedOnce(id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
+  // Only a verified automatic return after the listing deadline qualifies.
+  if (HUB.unsoldReturn?.(g.accId, id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
+  const low = (rar === 'normal' || rar === 'magic') && tier < TIER_JUNK && !special && !refine;
+  if (rawP && (!HUB.priceFresh(rawP) || (!low && !HUB.freshSales(rawP)))) return { action: 'wait', why: ['รอราคาตลาดล่าสุด'], unknown: true, tier, price: null };
   const q = v.q;
   // listed only when it is SURE to sell within a day (game-adapter marketQuote q.sure) and its kind did not just fail to sell
   if (q && q.sure && q.src === 'sales' && q.ask >= listMin && !(HUB.missedKind && HUB.missedKind(id))) {
@@ -75,7 +84,6 @@ HUB.guardRules = function guardRules(g, id) {
   // the rest goes to salvage, where it stands: half the shop price in Gold + a 25% chance of an Essence per affix row (materials with a
   // market price) + a 5% repair kit, and an Inscription is kept in the Smith's Codex for good (game code, build 20261212). The NPC shop
   // pays almost nothing for gear (wiki: boots_t12 115 G, robe_t10 147 G) and the bank only filled up with it.
-  const low = (rar === 'normal' || rar === 'magic') && tier < TIER_JUNK && !special && !refine;
   if (!rawP && !low) return { action: 'wait', why: ['รอถามราคาตลาดก่อน'], unknown: true, tier, price: null };
   if (q && q.fair) return { action: 'salvage', why: [`ราคาที่ขายได้จริง ~${G(q.fair)} G (ต่ำกว่า ${G(listMin)})`], tier, price: q.fair };
   if (q && !q.fair && (v.low || q.lowest)) return { action: 'salvage', why: [`มีแต่ราคาตั้งขาย ${G(v.low || q.lowest)} G ไม่มีใครซื้อใน ${q.src === 'sales' ? 14 : 7} วัน`], tier, price: 0 };

@@ -10,7 +10,7 @@
     "lab-smoke": "electron . --lab-smoke",
     "update-data": "node tools/update-game-data.js --write",
     "smoke:studio": "node tools/studio-smoke.js",
-    "check": "node tools/check-syntax.js && node tools/check-page-scripts.js && node tools/session-data.test.js && node tools/features.test.js && node tools/updater.test.js && node tools/telegram.test.js && node src/game-adapter.test.js && node tools/phrases.test.js && node tools/approvals.test.js && node tools/release-check.test.js && node tools/store-secret.test.js && node tools/overnight.test.js && node tools/screens-input.test.js && node tools/card-rules.test.js && node tools/market-tax.test.js && node tools/ledger-ui.test.js && node tools/farm-compare.test.js && node tools/material-bank.test.js && node tools/deposit-settings.test.js",
+    "check": "node tools/check-syntax.js && node tools/check-page-scripts.js && node tools/session-data.test.js && node tools/features.test.js && node tools/updater.test.js && node tools/telegram.test.js && node src/game-adapter.test.js && node tools/phrases.test.js && node tools/approvals.test.js && node tools/release-check.test.js && node tools/store-secret.test.js && node tools/overnight.test.js && node tools/screens-input.test.js && node tools/card-rules.test.js && node tools/market-tax.test.js && node tools/ledger-ui.test.js && node tools/farm-compare.test.js && node tools/material-bank.test.js && node tools/deposit-settings.test.js && node tools/market-safety.test.js",
     "dist": "electron-builder --win nsis",
     "dist:mac": "electron-builder --mac --universal"
   },

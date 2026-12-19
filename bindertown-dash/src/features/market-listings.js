@@ -1,6 +1,8 @@
 const HUB = require('../core/hub');
 
 // ---------- central-market listings that take a while to appear ----------
+// While the market is processing a unique piece, it cannot safely be sold or salvaged again.
+HUB.listingPending = (g, item) => !!g?.pending?.some(p => p.itemId === item && p.state === 'waiting');
 HUB.LISTING_DELAY_MS = 5 * 60 * 1000;
 HUB.addPending = function addPending(g, itemId, qty, unit, confirmed) {
   g.pending = g.pending.filter((p) => p.itemId !== itemId);
@@ -10,7 +12,14 @@ HUB.onMyListings = function onMyListings(id, list, ev = {}) {
   const g = HUB.rt(id);
   g.myListings = { list, at: Date.now(), pending: ev.pending || 0, soldToday: ev.soldToday || 0 };
   for (const p of g.pending) {
-    if (list.some((m) => m.itemId === p.itemId)) p.state = 'listed';
+    const match = list.find(m => m.itemId === p.itemId && m.qty === p.qty && m.price === p.unit * p.qty);
+    if (match) {
+      p.state = 'listed';
+      if (p.autoListing && match.at >= p.at - 60000 && g.adapter.inv && !g.adapter.inv.has(p.itemId)) {
+        p.autoListing = false;
+        HUB.recordBagListing(id, g, p.itemId, p.qty, p.unit);
+      }
+    }
     else if (Date.now() - p.at > HUB.LISTING_DELAY_MS + 60 * 1000 && p.state === 'waiting') p.state = p.confirmed || !(g.adapter.inv && g.adapter.inv.get(p.itemId)) ? 'notSeen' : 'failed';
   }
 };
@@ -34,11 +43,12 @@ HUB.tradableGear = function tradableGear(g) {
 HUB.isTidebound = (id) => /_tide$/.test(HUB.baseOf(id));
 HUB.salvageable = function salvageable(g, rarities) {
   const want = new Set(Array.isArray(rarities) ? rarities : ['normal', 'magic']); // an empty list = no grade chosen = nothing
-  return g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && !g.adapter.locks.has(x) && want.has(HUB.rarityOf(x)) && HUB.safeToSalvage(x)) : [];
+  return g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && !g.adapter.locks.has(x) && !g.adapter.bound?.has(x) && !HUB.listingPending(g, x) && want.has(HUB.rarityOf(x)) && HUB.safeToSalvage(x)) : [];
 };
 // the one salvage rule for every button, command and the bag run: what the guard says 'salvage' (bag.js / guard.js)
 HUB.salvageVerdict = function salvageVerdict(g, id) {
   if (g.adapter.locks.has(id)) return { salvage: false, why: 'ล็อกไว้' };
+  if (g.adapter.bound?.has(id) || HUB.listingPending(g, id)) return { salvage: false, why: 'ผูกตัวหรือรอตลาดยืนยัน' };
   if (!HUB.safeToSalvage(id)) return { salvage: false, why: 'มีของติด (Inscription / Set / ตีบวก / ผนึก / Tidebound ฯลฯ) ไม่ย่อย' };
   const v = HUB.guardRules(g, id);
   return { salvage: v.action === 'salvage', action: v.action, why: (v.why || []).join(' · '), price: v.price || 0 };
@@ -53,7 +63,7 @@ HUB.salvagePlan = async function salvagePlan(id, rarities) {
 // ask the market about gear in the bag that has no recent price, then wait for the answers
 HUB.priceGear = async function priceGear(id, ids) {
   const g = HUB.rt(id);
-  const todo = ids.filter((x) => !g.adapter.bound.has(x) && (!g.data.itemPrices.has(x) || Date.now() - g.data.itemPrices.get(x).at > 30 * 60 * 1000));
+  const todo = ids.filter((x) => !g.adapter.bound.has(x) && !HUB.freshSales(g.data.itemPrices.get(x)));
   // ask, wait, and ask again for the pieces the market did not answer (it can skip quick repeated asks)
   const t0 = Date.now();
   let missing = todo;

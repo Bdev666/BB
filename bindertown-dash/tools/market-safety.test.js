@@ -1,0 +1,112 @@
+'use strict';
+const assert = require('node:assert/strict');
+const H = require('../src/core/hub');
+const adapter = require('../src/game-adapter');
+for (const f of ['commands','guard','market-listings','bag','by-name','auditor']) require('../src/features/' + f);
+const key = 'axe_t12|rare#unique';
+const fresh = () => ({ at:Date.now(), last:250000, q:{ src:'sales', fair:250000, ask:250000, sure:true, days:1, sold7:7, sold14:14 } });
+function reset() {
+  const g = {accId:1, inGame:true, status:'online', pending:[], win:{isDestroyed:()=>false},
+    adapter:{inv:new Map([[key,1]]),bound:new Set(),locks:new Set()},
+    data:{stats:{weightPct:91},log(){},itemPrices:new Map([[key,fresh()]])}};
+  const sent = [];
+  H.store = {data:{settings:{},accounts:[{id:1},{id:2}]},save(){}};
+  Object.assign(H, {games:new Map([[1,g]]),rt:id=>H.games.get(id),account:id=>H.store.data.accounts.find(a=>a.id===id),
+    baseOf:adapter.baseOf,rarityOf:adapter.rarityOf,pretty:adapter.pretty,log:{info(){},warn(){}},sleep:async()=>{},
+    priceGear:async()=>{},pushState(){},isPremium:()=>true,guardDoneToday:()=>({salvaged:[]}),
+    sendInput:async (_,m)=>{sent.push(m);return true;}});
+  return {g,sent};
+}
+(async () => {
+  {
+    const {g,sent} = reset();
+    const r = await H.bagRun(1);
+    assert.deepEqual(sent.map(m=>m.type),['marketList'],'never salvage after an unanswered listing');
+    assert.equal(H.bagLedger(1).fees,0); assert.equal(H.bagLedger(1).listedN,0);
+    assert.equal(r.ok,false); assert.equal(H.account(1).bdOnce,undefined);
+    await H.bagRun(1); assert.equal(sent.length,1,'no retry while waiting');
+    assert.equal(H.auditCheck(1,{type:'salvage',itemId:key}).ok,false);
+    assert.equal(g.adapter.inv.get(key),1);
+    g.adapter.inv.delete(key);
+    const row = {itemId:key,qty:1,price:250000,at:Date.now()};
+    H.onMyListings(1,[row]); H.onMyListings(1,[row]);
+    assert.equal(H.bagLedger(1).fees,2500,'late board confirmation counts exactly once');
+    assert.equal(H.bagLedger(1).listedN,1);
+  }
+  {
+    const {g,sent} = reset();
+    H.sendInput = async (_,m) => { sent.push(m); g.lastMarket = {ok:true,at:Date.now()}; g.adapter.inv.delete(key); return true; };
+    const r = await H.bagRun(1);
+    assert.equal(r.listed,1); assert.equal(H.bagLedger(1).fees,2500);
+    assert.equal(H.guardRules(g,key).action,'wait');
+    g.pending = []; g.adapter.inv.set(key,1);
+    assert.equal(H.guardRules(g,key).action,'list','manual recall is not a failed sale');
+    H.account(1).bdUnsold = [key];
+    assert.equal(H.guardRules({...g,accId:2},key).action,'list');
+    assert.equal(H.guardRules(g,key).action,'salvage');
+  }
+  {
+    const {g,sent} = reset();
+    g.data.itemPrices.set(key,{at:Date.now()-31*60000,last:10,q:{fair:10,src:'sales'}});
+    await H.bagRun(1);
+    assert.deepEqual(sent,[],'stale cheap price should not destroy gear');
+    g.adapter.bound.add(key);
+    for (const type of ['salvage','sell','marketList']) assert.equal(H.auditCheck(1,{type,itemId:key}).ok,false);
+    g.adapter.bound.clear(); H.keepAdd('axe_t12');
+    for (const type of ['salvage','sell','marketList']) assert.equal(H.auditCheck(1,{type,itemId:key}).ok,false);
+  }
+  {
+    const {g,sent} = reset();
+    const one = 'ring_t1#a', two = 'ring_t1#b';
+    g.adapter.inv = new Map([[one,1],[two,1]]);
+    H.sendInput = async (_,m) => { sent.push(m.itemId); g.adapter.inv.delete(m.itemId); g.adapter.bound.add(two); return true; };
+    const r = await H.gameCommand(1,'salvage',{itemIds:[one,one,two]});
+    assert.deepEqual(sent,[one]); assert.deepEqual(r.confirmed,[one]);
+  }
+  {
+    const {g,sent} = reset();
+    const {AccountData} = require('../src/session-data');
+    const data = new AccountData();
+    const t = Date.now() - 31*60000;
+    data.ingest({type:'market',id:key,q:fresh().q,t});
+    data.ingest({type:'market',id:key,q:{src:'series',fair:5},t:t+25*60000});
+    assert.equal(data.itemPrices.get(key).qAt,t);
+    g.data.itemPrices = data.itemPrices;
+    await H.bagRun(1);
+    data.ingest({type:'market',id:key,q:{src:'series',fair:5},t:Date.now()});
+    await H.bagRun(1);
+    assert.deepEqual(sent,[],'board refresh cannot keep an old guide alive or justify salvage');
+  }
+  {
+    const {g} = reset();
+    g.adapter.inv.set('drop_fang',5);
+    g.adapter.inv.set('drop_hide',2);
+    g.win.webContents = {executeJavaScript:async code => {
+      if (code.includes('drop_fang')) g.adapter.inv.delete('drop_fang');
+      return true;
+    }};
+    const result = await H.gameCommand(1,'sellNpc',{items:[{itemId:'drop_fang',qty:5},{itemId:'drop_hide',qty:2}]});
+    assert.equal(result.n,1,'do not count a refused stack');
+    assert.equal((await H.runCommand(1,'sellNpc',{items:[{itemId:'drop_hide',qty:2}]})).ok,false);
+  }
+  {
+    const {g} = reset();
+    H.sendInput = async () => { g.lastMarket = {ok:true,at:Date.now()}; return true; };
+    const cmd = {itemId:key,qty:1,unitPrice:250000};
+    const inFlight = H.gameCommand(1,'marketList',cmd);
+    assert.equal((await H.gameCommand(1,'marketList',cmd)).ok,false);
+    assert.equal((await inFlight).unsure,true,'a generic market ack alone does not prove the gear left');
+  }
+  {
+    const {g} = reset();
+    require('../src/features/potions');
+    g.adapter.inv.set('drop_fang',3);
+    H.store.data.settings = {autoBuy:{on:true},autoJunk:false};
+    const calls = [];
+    H.notify = () => {}; H.selftest = {count(){}};
+    H.runCommand = async (_,cmd) => { calls.push(cmd); return {ok:false,error:'กระเป๋าหนัก'}; };
+    await H.autoBuyPotion(1,g,{id:'potion',name:'ยา'});
+    assert.deepEqual(calls,['buy'],'a failed potion purchase cannot override autoJunk off');
+  }
+  console.log('market safety: unconfirmed listings, fees, account scope, stale prices and mid-batch changes passed');
+})().catch(e=>{ console.error(e); process.exitCode=1; });
