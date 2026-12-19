@@ -166,8 +166,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
           if (m.ok) HUB.addPending(g, itemId, qty, unit, true);
           return m.ok ? { ok: true, pending: true } : { ok: false, error: m.reason || 'ตลาดไม่รับรายการนี้' };
         }
-        const n = g.lastNotice;
-        if (n && n.at >= sentAt) return { ok: false, error: n.text };
+        // HUD notices (including warp cooldowns) are not market responses.
       }
       // no answer yet: the market may still be working on it (listings show up ~5 min later).
       // If the piece left the bag it went to the market; either way it is rechecked later.

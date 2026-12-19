@@ -11,6 +11,9 @@ HUB.addPending = function addPending(g, itemId, qty, unit, confirmed) {
 HUB.onMyListings = function onMyListings(id, list, ev = {}) {
   const g = HUB.rt(id);
   g.myListings = { list, at: Date.now(), pending: ev.pending || 0, soldToday: ev.soldToday || 0 };
+  // Some board pages carry only the IDs of our other listings.
+  const visible = new Set(list.filter(m => m.itemId).map(m => m.id));
+  const complete = Array.isArray(ev.ids) && ev.ids.every(key => visible.has(key));
   for (const p of g.pending) {
     const match = list.find(m => m.itemId === p.itemId && m.qty === p.qty && m.price === p.unit * p.qty);
     if (match) {
@@ -20,14 +23,14 @@ HUB.onMyListings = function onMyListings(id, list, ev = {}) {
         HUB.recordBagListing(id, g, p.itemId, p.qty, p.unit);
       }
     }
-    else if (Date.now() - p.at > HUB.LISTING_DELAY_MS + 60 * 1000 && p.state === 'waiting') p.state = p.confirmed || !(g.adapter.inv && g.adapter.inv.get(p.itemId)) ? 'notSeen' : 'failed';
+    else if (complete && Date.now() - p.at > HUB.LISTING_DELAY_MS + 60 * 1000 && p.state === 'waiting') p.state = p.confirmed || !(g.adapter.inv && g.adapter.inv.get(p.itemId)) ? 'notSeen' : 'failed';
   }
 };
 // once the market's delay is over, look at "my listings" for each account with listings waiting
 HUB.marketTick = function marketTick() {
   for (const [id, g] of HUB.games) {
     if (g.status !== 'online') continue;
-    g.pending = g.pending.filter((p) => Date.now() - p.at < 60 * 60 * 1000 && !(p.state === 'listed' && Date.now() - p.at > 15 * 60 * 1000));
+    g.pending = g.pending.filter(p => p.state === 'waiting' || Date.now() - p.at < (p.state === 'listed' ? 15 : 60) * 60000);
     const due = g.pending.some((p) => p.state === 'waiting' && Date.now() - p.at > HUB.LISTING_DELAY_MS);
     if (due && (!g.myListings || Date.now() - g.myListings.at > 50 * 1000)) HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
     // bag pieces without a price: asked by the market bot (market-bot.js), one ask per kind + grade for all accounts

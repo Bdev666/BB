@@ -739,7 +739,14 @@ class BinderTownAdapter {
     if (e.album && typeof e.album === 'object') this.loadout.album = { ...e.album };
     if (e.refineStacks && typeof e.refineStacks === 'object') this.loadout.refineStacks = { ...e.refineStacks };
     if (!e.d || !this.inv) {
+      const previous = this.inv;
       this.inv = new Map(items.map((i) => [i.id, i.qty]));
+      // Resync may contain drops, purchases or transfers. Only the safety guard
+      // needs the increases. Never count these as farm loot or market income.
+      if (previous) for (const [id, count] of this.inv) {
+        const qty = count - (previous.get(id) || 0);
+        if (qty > 0) out.push({ type: 'inventoryGain', id, qty, t: at });
+      }
     } else {
       for (const id of e.gone || []) this.inv.delete(id);
       for (const i of items) {

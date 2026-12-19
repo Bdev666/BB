@@ -23,7 +23,7 @@ HUB.trackBossLoot = (g, events, now = Date.now()) => {
   let mob = '';
   for (const e of events) {
     if ((e.type === 'mobDeath' || e.type === 'kill') && special(e.mob)) mob = e.mob;
-    if (e.type !== 'loot' || !e.id || !(e.qty > 0)) continue;
+    if ((e.type !== 'loot' && e.type !== 'inventoryGain') || !e.id || !(e.qty > 0)) continue;
     const origin = source(e.id);
     if (origin) mob = origin;
     // An ordinary identified monster part cannot be from the nearby boss.

@@ -98,6 +98,32 @@ function reset() {
     assert.equal((await inFlight).unsure,true,'a generic market ack alone does not prove the gear left');
   }
   {
+    const {g,sent} = reset();
+    H.sleep = async () => { g.lastNotice = {text:'warp cooldown',at:Date.now()}; };
+    const cmd = {itemId:key,qty:1,unitPrice:250000};
+    assert.equal((await H.gameCommand(1,'marketList',cmd)).unsure,true);
+    assert(H.listingPending(g,key));
+    for (const type of ['sell','salvage','marketList']) assert(!H.auditCheck(1,{type,itemId:key}).ok);
+    await H.gameCommand(1,'marketList',cmd);
+    assert.equal(sent.length,1);
+    g.pending[0].at -= 61 * 60000;
+    H.marketTick();
+    assert(H.listingPending(g,key),'no reply is not a refusal');
+    H.onMyListings(1,[],{ids:[123]});
+    assert(H.listingPending(g,key),'missing rows do not prove rejection');
+    H.onMyListings(1,[],{ids:[]});
+    assert(!H.listingPending(g,key),'complete board and piece still in bag');
+  }
+  {
+    const {g} = reset();
+    let ticks = 0;
+    H.sleep = async () => {
+      if (++ticks === 1) g.lastNotice = {text:'warp cooldown',at:Date.now()};
+      else { g.lastMarket = {ok:true,at:Date.now()}; g.adapter.inv.delete(key); }
+    };
+    assert((await H.gameCommand(1,'marketList',{itemId:key,qty:1,unitPrice:250000})).ok);
+  }
+  {
     const {g} = reset();
     require('../src/features/potions');
     g.adapter.inv.set('drop_fang',3);

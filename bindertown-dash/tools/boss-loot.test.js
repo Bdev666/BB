@@ -73,4 +73,32 @@ assert(!H.bossHeld(other,gear));
 other.data.stats.map = 'rootfall_barrow';
 H.trackBossLoot(other,[loot(gear)]);
 assert(H.bossHeld(other,gear));
+// A full replacement can arrive instead of incremental loot, including before death.
+const sync = game(3);
+H.store.data.accounts.push({id:3});
+H.games.set(3,sync);
+sync.adapter.reset();
+function snapshot(items) {
+  const events = [];
+  sync.adapter.inventory({items:items.map(([id,qty]) => ({id,qty}))}, Date.now(), events);
+  assert(!events.some(e => e.type === 'loot'), 'resync must not inflate farm income');
+  H.trackBossLoot(sync,events);
+}
+snapshot([[part,1],[material,2]]);
+assert(!H.bossHeld(sync,material),'initial inventory is a baseline');
+H.bossReview(3,H.bossReview(3).rows.find(r=>r.item===part));
+assert(!H.bossHeld(sync,part));
+H.trackBossLoot(sync,[{type:'mobDeath',mob:'abyss_angler'}]);
+snapshot([[gear,1],[part,2],[material,2]]);
+assert.equal(H.guardRules(sync,gear).action,'wait');
+assert.deepEqual(H.junkStacks(sync),[]);
+assert(!H.bossHeld(sync,material),'unchanged items stay free');
+const seen = H.bossReview(3).rows.find(r=>r.item===part);
+snapshot([[gear,1],[part,1],[material,2]]);
+snapshot([[gear,1],[part,2],[material,2]]);
+assert(H.bossReview(3,seen).error,'reject stale release even when the quantity matches again');
+sync.bossWindow = null;
+snapshot([[material,3]]);
+H.trackBossLoot(sync,[{type:'mobDeath',mob:'abyss_angler'}]);
+assert.equal(H.account(3).bossLoot['stack:'+material],'abyss_angler');
 console.log('Boss loot protection passed');
