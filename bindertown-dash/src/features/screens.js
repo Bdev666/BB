@@ -19,20 +19,20 @@ function start(id) {
   const wc = g.win.webContents; const w = { wc, at: 0, frames: 0, encMs: 8 };
   // a still page paints nothing new (the game's sleep screen): one plain capture after a second without a frame, so the screen never stays black
   w.poll = setInterval(() => {
-    if (!watched.has(id) || !dashboardShown() || wc.isDestroyed() || Date.now() - w.at < 1000) return;
+    if (watched.get(id) !== w || !dashboardShown() || wc.isDestroyed() || Date.now() - w.at < 1000) return;
     w.at = Date.now();
     wc.capturePage().then((img) => {
-      if (!watched.has(id) || img.isEmpty()) return;
+      if (watched.get(id) !== w || img.isEmpty()) return;
       const { width } = budget(); const sz = img.getSize(); const small = sz.width > width ? img.resize({ width, quality: 'good' }) : img; const s2 = small.getSize();
       if (dashboardShown()) HUB.dashboard.webContents.send('dash:frame', { id, jpg: small.toJPEG(68), w: s2.width, h: s2.height });
       w.frames++;
     }).catch(() => {});
   }, 1000);
-  g.screenOn = true; if (g.setBackground) g.setBackground(false); if (HUB.syncVisibility) HUB.syncVisibility(g); // the game draws at its full rate while it is watched
+  g.screenOn = true; if (HUB.syncVisibility) HUB.syncVisibility(g); // the game draws at its full rate while it is watched
   watched.set(id, w);
   try {
     wc.beginFrameSubscription(false, (img) => {
-      if (!watched.has(id) || !dashboardShown()) return;
+      if (watched.get(id) !== w || !dashboardShown()) return;
       const { every, width } = budget(); const now = Date.now();
       if (now - w.at < Math.max(every, w.encMs * watched.size * 2.5)) return; // never more than ~40% of the main process
       w.at = now;
@@ -54,13 +54,26 @@ function stop(id) {
   if (w && w.wc && !w.wc.isDestroyed()) { try { w.wc.endFrameSubscription(); } catch { /* */ } }
   const g = HUB.games.get(id); if (!g) return;
   g.screenOn = false;
-  if (g.win && !g.win.isDestroyed() && g.setBackground) g.setBackground();
   if (HUB.syncVisibility) HUB.syncVisibility(g);
 }
 
 // the Dashboard says which accounts it shows (an empty list = none: the screens view is closed)
+let requested = [];
+let paused = false;
+HUB.pauseScreenPreviews = () => {
+  paused = true;
+  for (const id of [...watched.keys()]) stop(id);
+};
+// the caller says whether a game window still has the focus: only when none has, the previews come back
+HUB.resumeScreenPreviewsIfIdle = (gameFocused) => { if (paused && !gameFocused()) HUB.resumeScreenPreviews(); };
+HUB.resumeScreenPreviews = () => {
+  paused = false;
+  HUB.screensWatch(requested);
+};
 HUB.screensWatch = function screensWatch(ids) {
   const want = [...new Set((ids || []).map(Number).filter((x) => Number.isFinite(x)))].slice(0, MAX);
+  requested = want;
+  if (paused) return [];
   for (const id of [...watched.keys()]) if (!want.includes(id)) stop(id);
   for (const id of want) if (!watched.has(id)) start(id);
   for (const [id, w] of watched) { const g = HUB.games.get(id); if (!g || !g.win || g.win.isDestroyed() || w.wc.isDestroyed()) stop(id); }

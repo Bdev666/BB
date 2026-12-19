@@ -282,8 +282,14 @@ function openGame(id, opts = {}) {
   // open, two drew for nobody and took the GPU from the one on screen. The page is told it is hidden while its window is
   // hidden or minimized: the game itself drops to 4 frames a second then (its own rule for a background tab), AUTO goes on.
   const sync = () => HUB.syncVisibility(g);
-  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, sync);
-  win.webContents.on('did-finish-load', () => { g.pageHidden = undefined; setTimeout(sync, 1500); setTimeout(sync, 8000); });
+  // the Dashboard shows "hidden" from the window state: tell it at every show / hide / minimize / restore
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, () => { sync(); HUB.pushState(); });
+  // the previews were paused while a game window had the focus: bring them back when no game window has it any more
+  // (hidden, minimized, closed, or the player went to another app). A short wait: game A -> game B is one focus change, not two.
+  const gameFocused = () => HUB.openGames().some(([, x]) => x.win && !x.win.isDestroyed() && x.win.isFocused());
+  const resumeIdle = () => setTimeout(() => HUB.resumeScreenPreviewsIfIdle(gameFocused), 300);
+  for (const ev of ['blur', 'hide', 'minimize', 'closed']) win.on(ev, resumeIdle);
+  win.webContents.on('did-finish-load', () => { g.pageHidden = undefined; sync(); });
   win.on('close', (e) => {
     if (quitting) return;
     // X on a game window = leave the game (account stays in the list)
@@ -313,28 +319,8 @@ function openGame(id, opts = {}) {
     updateSleepBlocker();
     HUB.pushState();
   });
-  // hidden/minimized: tell the page it's in the background (Page Visibility), so the game
-  // drops to its own background frame rate — the same thing it does in a hidden browser
-  // tab. AUTO keeps going; timers stay unthrottled by the app's switches.
-  const background = (on) => {
-    on = on && !HUB.rt(id).screenOn; // shown in the Dashboard's game screens: the game draws at its full rate
-    win.webContents.executeJavaScript(`(() => {
-      if (!window.__bdVis) {
-        window.__bdVis = { h: false };
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__bdVis.h });
-        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__bdVis.h ? 'hidden' : 'visible') });
-      }
-      if (window.__bdVis.h !== ${on}) { window.__bdVis.h = ${on}; document.dispatchEvent(new Event('visibilitychange')); }
-    })()`, true).catch(() => {});
-    HUB.pushState();
-  };
-  win.webContents.on('did-finish-load', () => { if (!win.isVisible() || win.isMinimized()) background(true); });
-  win.on('show', () => background(false));
-  win.on('restore', () => background(false));
-  win.on('hide', () => background(true));
-  win.on('minimize', () => background(true));
-  if (startHidden) background(true);
-  HUB.rt(id).setBackground = (on) => background(on === undefined ? !win.isVisible() || win.isMinimized() : on);
+  win.on('focus', () => { HUB.pauseScreenPreviews(); sync(); });
+  if (startHidden) sync();
 
   const wc = win.webContents;
   wc.setWindowOpenHandler(({ url }) => {
@@ -497,6 +483,7 @@ function showGame(id) {
   g.hiddenOnPurpose = false;
   g.win.show();
   g.win.focus();
+  HUB.syncVisibility(g);
 }
 function hideGame(id) {
   const g = HUB.rt(id);
@@ -1132,6 +1119,7 @@ function createDashboard() {
       toggleDashboard(); e.preventDefault();
     }
   });
+  HUB.dashboard.on('focus', () => HUB.resumeScreenPreviews());
   HUB.dashboard.on('closed', () => { HUB.dashboard = null; HUB.screensWatch([]); });
   // the game screens stop with the Dashboard out of sight (the page sends its list again when it is seen)
   for (const ev of ['hide', 'minimize']) HUB.dashboard.on(ev, () => HUB.screensWatch([]));
