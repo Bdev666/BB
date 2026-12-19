@@ -23,9 +23,10 @@ function parseWish(text) {
   return { base: matches[0].base, min };
 }
 
+const sound = list => (Array.isArray(list) ? list : []).filter(r => r && typeof r.base === 'string' && grades.includes(r.min));
 HUB.wantedGear = id => {
-  const rules = HUB.store.data.settings.gearWishlist;
-  if (!Array.isArray(rules) || !rules.length) return false;
+  const rules = sound(HUB.store.data.settings.gearWishlist);
+  if (!rules.length) return false;
   const base = baseOf(id);
   return rules.some(r => r.base === base && grades.includes(r.min) &&
     grades.indexOf(rarityOf(id)) >= grades.indexOf(r.min));
@@ -33,7 +34,7 @@ HUB.wantedGear = id => {
 
 HUB.gearWishlist = change => {
   const s = HUB.store.data.settings;
-  const old = s.gearWishlist || [];
+  const old = sound(s.gearWishlist);
   if (change) {
     if (typeof change === 'string') {
       change = parseWish(change);
@@ -62,7 +63,7 @@ HUB.gearWishlist = change => {
       }
     }
   }
-  return { online, rules: (s.gearWishlist || []).map(r => ({
+  return { online, rules: sound(s.gearWishlist).map(r => ({
     ...r, label: pretty(r.base), count: counts.get(r.base) || 0
   })) };
 };

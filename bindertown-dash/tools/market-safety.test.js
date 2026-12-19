@@ -124,6 +124,57 @@ function reset() {
     assert((await H.gameCommand(1,'marketList',{itemId:key,qty:1,unitPrice:250000})).ok);
   }
   {
+    // no reply stays held (above) but not for ever: after 24 h a piece still in the bag is free again, one that left the bag is 'notSeen'
+    const {g,sent} = reset();
+    H.addPending(g,key,1,250000,false);
+    g.pending[0].at -= 23 * 3600000; H.marketTick();
+    assert(H.listingPending(g,key),'still held at 23 h');
+    g.pending[0].at -= 2 * 3600000; H.marketTick();
+    assert(!H.listingPending(g,key),'free after 24 h'); assert.equal(g.pending.length,0);
+    H.addPending(g,key,1,250000,false); g.adapter.inv.delete(key);
+    g.pending[0].at -= 25 * 3600000; H.marketTick();
+    assert(!H.listingPending(g,key)); assert.equal(g.pending.length,0);
+    // past 1 h the market is asked every 10 minutes, not every 50 seconds
+    H.addPending(g,key,1,250000,false); g.pending[0].at -= 2 * 3600000;
+    sent.length = 0; g.myListings = {list:[],at:Date.now() - 5 * 60000};
+    H.marketTick(); assert.equal(sent.length,0,'asked again after 5 minutes');
+    g.myListings.at = Date.now() - 11 * 60000; H.marketTick();
+    assert.deepEqual(sent.map(m => m.type),['marketQuery']);
+    // a young waiting piece is still asked every 50 seconds
+    g.pending[0].at = Date.now() - 6 * 60000; sent.length = 0; g.myListings.at = Date.now() - 60 * 1000; H.marketTick();
+    assert.deepEqual(sent.map(m => m.type),['marketQuery']);
+  }
+  {
+    // an NPC sale is confirmed when the stack went down, even if the same drop arrives again while we wait
+    const {g} = reset();
+    g.adapter.inv.set('drop_fang',5);
+    g.win.webContents = {executeJavaScript:async code => { if (code.includes('drop_fang')) g.adapter.inv.set('drop_fang',1); return true; }};
+    const r = await H.gameCommand(1,'sellNpc',{items:[{itemId:'drop_fang',qty:5}]});
+    assert.equal(r.n,1); assert(r.ok);
+    // a stack that did not change is still not counted
+    g.adapter.inv.set('drop_hide',2);
+    g.win.webContents = {executeJavaScript:async () => true};
+    assert.equal((await H.gameCommand(1,'sellNpc',{items:[{itemId:'drop_hide',qty:2}]})).ok,false);
+  }
+  {
+    // a listing taken down is marked 'unsold' as soon as the cancel is sent, so a piece that returns late is salvaged, never relisted
+    const {g,sent} = reset();
+    H.account(1).bdListed = [key.slice(key.lastIndexOf('#') + 1)];
+    H.marketMiss = () => {};
+    H.sendInput = async (_,m) => {
+      sent.push(m);
+      if (m.type === 'marketQuery') g.myListings = {list:[{id:'L1',itemId:key,qty:1,price:250000,at:Date.now() - 25 * 3600000}],at:Date.now(),pending:0,soldToday:0};
+      return true;
+    };
+    g.adapter.inv.delete(key);
+    const out = await H.marketUpkeep(1,g);
+    assert(sent.some(m => m.type === 'marketCancel'));
+    assert.equal(out.cancelled,0,'not counted as taken down before it is back');
+    assert(H.unsoldReturn(1,key),'marked unsold although it had not returned yet');
+    g.adapter.inv.set(key,1);
+    assert.equal(H.guardRules(g,key).action,'salvage','the late piece is not listed again');
+  }
+  {
     const {g} = reset();
     require('../src/features/potions');
     g.adapter.inv.set('drop_fang',3);

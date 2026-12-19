@@ -112,11 +112,11 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
         if (!g.inGame || g.adapter !== adapter || orders.has(itemId) || !Number.isSafeInteger(qty) || qty < 1 || !(have >= qty)) continue;
         if (!/^[\w~#.:+^|$&!%@*-]+$/.test(itemId) || adapter.locks?.has(itemId)) continue;
         if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId, qty })) continue;
-        if (await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`)) orders.set(itemId, have - qty);
+        if (await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`)) orders.set(itemId, have);
         await HUB.sleep(250);
       }
       const confirmed = () => g.inGame && g.adapter === adapter && adapter.inv
-        ? [...orders].filter(([key, left]) => (adapter.inv.get(key) ?? 0) <= left).length : 0;
+        ? [...orders].filter(([key, before]) => (adapter.inv.get(key) ?? 0) < before).length : 0; // below the pre-sale count: a drop of the same item during the wait must not hide the sale
       for (let i = 0; i < 15 && confirmed() < orders.size; i++) await HUB.sleep(200);
       const n = confirmed();
       HUB.log.info(`acc ${id}: NPC sale confirmed ${n}/${orders.size} stacks`);

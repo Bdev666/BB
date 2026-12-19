@@ -213,13 +213,14 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     if (g.bagBusy || HUB.store.data.settings.autoList === false) break;
     if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.bossHeld?.(g, x.itemId) || HUB.isKept?.(x.itemId)) continue;
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break;
-    for (let i = 0; i < 25 && !g.adapter?.inv?.get(x.itemId); i++) await HUB.sleep(200);
-    if (!g.adapter?.inv?.get(x.itemId)) break;
+    // marked now, not after the wait: a piece that comes back late must be salvaged, never listed (and charged 1%) again
     const account = HUB.account(id);
     if (account) {
       account.bdUnsold = [...new Set([...(account.bdUnsold || []), x.itemId])].slice(-500);
       HUB.store.save();
     }
+    for (let i = 0; i < 25 && !g.adapter?.inv?.get(x.itemId); i++) await HUB.sleep(200);
+    if (!g.adapter?.inv?.get(x.itemId)) break;
     out.cancelled++; gone.add(x.id); HUB.bagLedger(id).relisted++; try { HUB.marketMiss(x.itemId); } catch (e) { HUB.log.warn(`market miss: ${e.message}`); }
     HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, unsold for 24 h) -> salvage`);
     g.data.log('other', `🏷 ${HUB.pretty(HUB.baseOf(x.itemId))} ขายไม่ออกใน 24 ชม. → ถอนกลับมาย่อย`);
