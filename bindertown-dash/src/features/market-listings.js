@@ -5,6 +5,9 @@ const blockedWhy = require('./item-protection');
 // While the market is processing a unique piece, it cannot safely be sold or salvaged again.
 HUB.listingPending = (g, item) => !!g?.pending?.some(p => p.itemId === item && p.state === 'waiting');
 HUB.LISTING_DELAY_MS = 5 * 60 * 1000;
+// A 'waiting' piece with no market answer stays held (no reply is not a refusal) but is let go after 24 h: a piece still in the bag never reached the
+// market, so it is 'failed' (free again); otherwise it is 'notSeen'. Past 1 h the market is asked every 10 minutes, not every 50 seconds.
+HUB.LISTING_WAIT_MAX_MS = 24 * 3600000;
 HUB.addPending = function addPending(g, itemId, qty, unit, confirmed) {
   g.pending = g.pending.filter((p) => p.itemId !== itemId);
   g.pending.push({ itemId, name: HUB.pretty(HUB.baseOf(itemId)), rarity: HUB.rarityOf(itemId), qty, unit, at: Date.now(), confirmed, state: 'waiting' });
@@ -31,9 +34,13 @@ HUB.onMyListings = function onMyListings(id, list, ev = {}) {
 HUB.marketTick = function marketTick() {
   for (const [id, g] of HUB.games) {
     if (g.status !== 'online') continue;
+    for (const p of g.pending) {
+      if (p.state === 'waiting' && Date.now() - p.at > HUB.LISTING_WAIT_MAX_MS) p.state = p.confirmed || !(g.adapter.inv && g.adapter.inv.get(p.itemId)) ? 'notSeen' : 'failed';
+    }
     g.pending = g.pending.filter(p => p.state === 'waiting' || Date.now() - p.at < (p.state === 'listed' ? 15 : 60) * 60000);
     const due = g.pending.some((p) => p.state === 'waiting' && Date.now() - p.at > HUB.LISTING_DELAY_MS);
-    if (due && (!g.myListings || Date.now() - g.myListings.at > 50 * 1000)) HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
+    const slow = g.pending.some((p) => p.state === 'waiting' && Date.now() - p.at > 3600000);
+    if (due && (!g.myListings || Date.now() - g.myListings.at > (slow ? 10 * 60 * 1000 : 50 * 1000))) HUB.sendInput(id, { ...HUB.MARKET_FILTER, type: 'marketQuery', sort: 'def', off: 0 });
     // bag pieces without a price: asked by the market bot (market-bot.js), one ask per kind + grade for all accounts
   }
 };

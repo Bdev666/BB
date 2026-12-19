@@ -62,6 +62,13 @@ acc.bossLoot = { '#1': 'boss_x' };
 H.gearWishlist('เก็บ ขวานมือเดียว tidebound ระดับ Rare ขึ้นไป');
 H.gearWishlist({ base, min: null });
 assert(H.bossHeld(g, rare), 'removing the rule must not release a boss hold');
+// a damaged rule in the config (null, no base, unknown grade, wrong type) is ignored; it must not break isKept, the guard or the panel
+H.store.data.settings.gearWishlist = [null, { base }, { base, min: 'bogus' }, 'x', 7, { base, min: 'rare' }];
+assert.doesNotThrow(() => H.isKept(rare));
+assert(H.isKept(rare) && H.isKept(epic) && !H.isKept(magic));
+assert.equal(H.gearWishlist().rules.length, 1);
+assert.equal(H.gearWishlist({ base, min: 'epic' }).rules.length, 1, 'a change over a damaged list keeps only sound rules');
+H.store.data.settings.gearWishlist = [];
 console.log('Gear wishlist passed');
 
 // Full resync: both protections must survive independently through the final bank gate.

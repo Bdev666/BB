@@ -23,9 +23,11 @@ function parseWish(text) {
   return { base: matches[0].base, min };
 }
 
+// a damaged settings entry (null, no base, unknown grade) is skipped instead of throwing in the protection gate
+const sound = list => (Array.isArray(list) ? list : []).filter(r => r && typeof r.base === 'string' && grades.includes(r.min));
 const matchesRule = (rule, id, acc) => (rule.account == null || rule.account === acc) &&
   rule.base === baseOf(id) && grades.includes(rule.min) && grades.indexOf(rarityOf(id)) >= grades.indexOf(rule.min);
-HUB.wantedGear = (id, g) => (HUB.store.data.settings.gearWishlist || []).some(r => matchesRule(r, id, g?.accId));
+HUB.wantedGear = (id, g) => sound(HUB.store.data.settings.gearWishlist).some(r => matchesRule(r, id, g?.accId));
 
 HUB.trackWishes = (g, events) => {
   if (g.demo || !events.length) return;
@@ -58,7 +60,7 @@ function describe(rule, games) {
 
 HUB.gearWishlist = (change, scope = null, preview = false) => {
   const { settings: s, accounts = [] } = HUB.store.data;
-  const old = s.gearWishlist || [];
+  const old = sound(s.gearWishlist);
   const error = message => ({ error: message });
   if (scope != null && !accounts.some(a => a.id === scope)) return error('ไม่พบบัญชีนี้ กรุณาเปิดหน้าตั้งค่าใหม่');
   const games = [...HUB.games].filter(([id,g]) => !g.demo && g.adapter?.inv && (scope == null || id === scope));
@@ -81,5 +83,5 @@ HUB.gearWishlist = (change, scope = null, preview = false) => {
     }
   }
   return { accounts: accounts.map(({id,name}) => ({id,name})), online: games.length,
-    rules: (s.gearWishlist || []).filter(r => r.account == null || r.account === scope).map(r => describe(r, games)) };
+    rules: sound(s.gearWishlist).filter(r => scope == null || r.account == null || r.account === scope).map(r => describe(r, games)) };
 };
