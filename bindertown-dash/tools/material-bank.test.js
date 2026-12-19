@@ -87,6 +87,14 @@ async function run(opts = {}) {
     const r = await run(opts);
     assert.deepEqual(r.route, []); assert.deepEqual(r.deposit, []);
   }
+  const mayAct = H.mayAct;
+  try {
+    H.mayAct = (g, who) => who === 'material' ? !g.materialTrip : mayAct(g, who);
+    const interrupted = await run({noQuery:'denied'});
+    assert.deepEqual(interrupted.route, []);
+    assert.deepEqual(interrupted.auto, []);
+    assert.deepEqual(interrupted.deposit, []);
+  } finally { H.mayAct = mayAct; }
   const expected = [{ type:'bankItem', action:'deposit', vault:1, itemId:'iron_ore', qty:60 }];
   const remote = await run({remote:true});
   assert.deepEqual(remote.deposit, expected); assert.deepEqual(remote.auto, []); assert.deepEqual(remote.route, []);

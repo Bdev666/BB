@@ -1,4 +1,5 @@
 const HUB = require('../core/hub');
+const blockedWhy = require('./item-protection');
 
 // ---------- commands from the Dashboard ----------
 // Only what the player presses. Each goes out the way the game's own UI sends it:
@@ -56,9 +57,16 @@ HUB.gameCommand = async function gameCommand(id, cmd, arg) {
   if (cmd === 'salvage' && r.ok) {
     const game = original;
     const adapter = originalAdapter;
-    await HUB.sleep(1500);
-    const confirmed = HUB.rt(id) === game && game.inGame && game.status === 'online' && game.adapter === adapter && adapter.inv
-      ? r.sent.filter(key => !adapter.inv.has(key)) : [];
+    let confirmed = [];
+    for (let attempt = 0; attempt <= 15; attempt++) {
+      if (HUB.rt(id) !== game || !game.inGame || game.status !== 'online' || game.adapter !== adapter || !adapter.inv) {
+        confirmed = [];
+        break;
+      }
+      confirmed = r.sent.filter(key => !adapter.inv.has(key));
+      if (confirmed.length === r.sent.length || attempt === 15) break;
+      await HUB.sleep(200);
+    }
     return { ok: confirmed.length > 0, confirmed, error: confirmed.length ? '' : 'ยังยืนยันการย่อยไม่ได้' };
   }
   if (!r.ok || !['sell', 'sellEtc', 'chat'].includes(cmd)) return r;
@@ -97,7 +105,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       break;
     case 'sell': {
       const qty = Math.max(1, Math.floor(Number(arg.qty) || 0));
-      if (!/^[\w~#.:+^|$&!%@*-]+$/.test(arg.itemId || '')) return { ok: false, error: 'ไอเทมไม่ถูกต้อง' };
+      if (!/^[\w~#.,:+^|$&!%@*-]+$/.test(arg.itemId || '')) return { ok: false, error: 'ไอเทมไม่ถูกต้อง' };
       if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId: arg.itemId, qty })) return { ok: false, error: 'ผู้ตรวจโปรแกรมไม่ให้ขายชิ้นนี้' };
       ok = await js(`(window.__game && window.__game.sell) ? (window.__game.sell(${JSON.stringify(arg.itemId)}, ${qty}), true) : false`);
       break;
@@ -110,7 +118,8 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
         const qty = Number(it.qty);
         const have = adapter.inv?.get(itemId);
         if (!g.inGame || g.adapter !== adapter || orders.has(itemId) || !Number.isSafeInteger(qty) || qty < 1 || !(have >= qty)) continue;
-        if (!/^[\w~#.:+^|$&!%@*-]+$/.test(itemId) || adapter.locks?.has(itemId)) continue;
+        if (!/^[\w~#.,:+^|$&!%@*-]+$/.test(itemId) || adapter.locks?.has(itemId)) continue;
+        if (arg.onlyWorthless && !HUB.noMarketValue(g, itemId)) continue;
         if (HUB.auditGate && !HUB.auditGate(id, { type: 'sell', itemId, qty })) continue;
         if (await js(`window.__game.sell(${JSON.stringify(itemId)}, ${qty}), true`)) orders.set(itemId, have - qty);
         await HUB.sleep(250);
@@ -229,8 +238,8 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       const sent = [];
       for (const itemId of new Set(ids)) {
         if (!g.inGame || g.adapter !== adapter || HUB.rt(id) !== g) break;
-        if (g.marketPosting === itemId || !g.adapter.inv?.get(itemId) || g.adapter.locks.has(itemId) || g.adapter.bound?.has(itemId) ||
-            HUB.bossHeld?.(g, itemId) || !HUB.safeToSalvage(itemId) || HUB.isKept?.(itemId) || HUB.listingPending?.(g, itemId)) continue;
+        if (blockedWhy(g, itemId)) continue;
+        if (arg.onlyWorthless && !HUB.noMarketValue(g, itemId)) continue;
         if (arg.automatic && HUB.guardRules(g, itemId).action !== 'salvage') continue;
         if (await HUB.sendInput(id, { type: 'salvage', itemId })) sent.push(itemId);
         await HUB.sleep(250);

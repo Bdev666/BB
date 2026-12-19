@@ -32,6 +32,11 @@ HUB.priceFresh = p => {
   return Number.isFinite(at) && at <= Date.now() && Date.now() - at < 30 * 60000;
 };
 HUB.freshSales = p => p?.q?.src === 'sales' && HUB.priceFresh(p);
+HUB.noMarketValue = (g, id) => {
+  const p = g.data?.itemPrices?.get(id);
+  return HUB.freshSales(p) && p.q.fair === 0 && p.q.ask === 0 && p.q.sold14 === 0 &&
+    !p.q.lowest && !p.low && !p.last && !p.price;
+};
 HUB.guardRules = function guardRules(g, id) {
   const s = HUB.store.data.settings;
   const base = HUB.baseOf(id); const head = String(id).replace(/^cash:/, '').split('#')[0];
@@ -40,7 +45,7 @@ HUB.guardRules = function guardRules(g, id) {
   const rar = HUB.rarityOf(id); const v = HUB.gearValue(g, id);
   const G = (n) => Math.round(n).toLocaleString('en-US');
   const lockWhy = [];
-  if (HUB.wantedGear?.(id)) lockWhy.push('ตรงกฎเก็บอุปกรณ์');
+  if (HUB.wantedGear?.(id, g)) lockWhy.push('ตรงกฎเก็บอุปกรณ์');
   // the marks in the id (game code, build 20261212): ^ins_* Inscription, !set_* Region Set, ~1/~2 Fine/Pristine, @ a crafter's sign
   // come with drops; &N Soul Seal, $ Binder Star row, * Masterwork, % Pact and +N refine are what the PLAYER put into a piece.
   // Locked = the game and this app never sell / list it, so only the player's own work is locked: a drop is worth what the market pays
@@ -57,10 +62,17 @@ HUB.guardRules = function guardRules(g, id) {
   if (lockWhy.length) return { action: 'lock', why: lockWhy, tier, price: v.last || v.low || null };
   // the player said to keep this one by name ("เก็บ ..."): never sold, salvaged or listed
   if (HUB.bossHeld?.(g, id)) return { action: 'wait', why: ['เก็บของบอสหรือรอตรวจที่มาของดรอป'], tier, price: null };
-  if (HUB.isKept && HUB.isKept(id)) return { action: 'wait', why: ['คุณสั่งเก็บไว้ (รายการเก็บ)'], tier, price: v.last || v.low || null };
+  if (HUB.isKept && HUB.isKept(id, g)) return { action: 'wait', why: ['คุณสั่งเก็บไว้ (รายการเก็บ)'], tier, price: v.last || v.low || null };
   if (g.adapter?.bound?.has(id) || g.adapter?.locks?.has(id) || HUB.listingPending?.(g, id))
     return { action: 'wait', why: ['ล็อก ผูกตัว หรือรอตลาดยืนยัน'], tier, price: null };
   const listMin = s.listMin ?? 100000;
+  // Keep a returned high-value piece for review before spending another listing fee.
+  const quote = v.q;
+  if (HUB.freshSales(g.data?.itemPrices?.get(id)) && quote.sellable && !quote.capped &&
+      quote.ask >= Math.max(1000000, listMin) && quote.fair >= 1000000) {
+    if (HUB.missedKind?.(id) || HUB.unsoldReturn?.(g.accId, id)) return { action:'wait', why:['ของหลักล้านเคยขายไม่ออก เก็บไว้ตรวจราคา'], tier, price:quote.ask };
+    return { action: 'list', why: ['มีประวัติขายจริง ตั้งขาย ' + G(quote.ask) + ' G'], tier, price: quote.ask };
+  }
   // Only a verified automatic return after the listing deadline qualifies.
   if (HUB.unsoldReturn?.(g.accId, id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;

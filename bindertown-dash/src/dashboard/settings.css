@@ -104,3 +104,6 @@ button:active:not(:disabled) { transform: scale(.98); }
 .deposit-list td, .deposit-list th, #deposit-history { padding: 6px 8px; }
 .deposit-list input[type=number] { width: 92px; }
 .deposit-list input[type=checkbox] { accent-color: var(--accent); }
+#wish-list, #wish-history { max-height: 320px; overflow: auto; }
+#wish-panel p { overflow-wrap: anywhere; }
+#wish-panel details { margin: 10px 0; }

@@ -524,6 +524,7 @@ function handleEvents(id, events) {
   const g = HUB.rt(id);
   const s = HUB.store.data.settings;
   HUB.trackBossLoot(g, events);
+  HUB.trackWishes(g, events);
   for (const ev of events) {
     g.data.ingest(ev);
     HUB.farmEvent(id, g, ev);
@@ -1321,7 +1322,8 @@ function registerIpc() {
     HUB.syncRemote();
     HUB.pushState();
   };
-  handle('gear-wishlist', change => HUB.gearWishlist(change));
+  handle('gear-wishlist', (change, scope, preview) => HUB.gearWishlist(change, scope, preview));
+  handle('item-history', () => HUB.itemHistory());
   handle('boss-review', (id, release) => HUB.bossReview(id, release));
   handle('material-settings', (id, patch) => HUB.materialSettings(id, patch));
   handle('settings', (patch) => HUB.applySettings(patch));
@@ -1372,7 +1374,7 @@ function registerIpc() {
   const RISKY = new Set(['salvage', 'sell', 'sellNpc', 'sellEtc', 'marketList', 'marketCancel', 'salvageAll']);
   handle('game-cmd', (id, cmd, arg) => (RISKY.has(cmd) ? { ok: false, error: 'ต้องดูรายการและยืนยันก่อน' } : HUB.gameCommand(id, cmd, arg || {})));
   handle('game-cmd-all', (cmd, arg) => (RISKY.has(cmd) ? [] : commandAll(cmd, arg || {})));
-  handle('approval-ask', (a) => HUB.approvalAsk('app', a && a.kind, (a && a.args) || {}).then((r) => ({ ok: r.ok, code: r.code, text: r.text, empty: r.empty, preview: r.preview ? viewOf(r.preview) : null, ttlMs: r.ttlMs })));
+  handle('approval-ask', (a) => HUB.approvalAsk('app', a && a.kind, (a && a.args) || {}).then((r) => ({ ok: r.ok, code: r.code, completed:r.completed, text: r.text, empty: r.empty, preview: r.preview ? viewOf(r.preview) : null, ttlMs: r.ttlMs })));
   handle('approval-confirm', async (code) => { const r = await HUB.approvalConfirm('app', code); return { ok: r.ok, status: r.status || (r.ok ? 'ok' : 'failed'), text: r.text, error: r.ok ? '' : r.text, done: r.done || [], notDone: r.notDone || [], results: r.results || [], changed: r.changed, code: r.pending, preview: r.preview ? viewOf(r.preview) : null, ttlMs: r.ttlMs }; });
   handle('approval-cancel', () => HUB.approvalCancel('app'));
   handle('bounty', (id, on) => HUB.bountyStart(id, on !== false));

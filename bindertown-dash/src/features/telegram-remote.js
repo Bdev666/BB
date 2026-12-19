@@ -280,7 +280,7 @@ function naturalToCommands(text) {
   if (/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/.test(t)) { const q = named(/^(เลิกเก็บ|ไม่ต้องเก็บ|ยกเลิกเก็บ)/); return [q ? `/keep del ${q}` : '/keep']; }
   if (/^(รายการเก็บ|ของที่เก็บ|เก็บอะไรไว้|ของที่สั่งเก็บ)|ของที่(ห้ามขาย|ห้ามย่อย|สั่งเก็บ|เก็บไว้)/.test(t)) return ['/keep'];
   if (/^(เก็บ|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/.test(t)) { const q = named(/^(เก็บ(ไว้)?|อย่าขาย|ห้ามขาย|อย่าย่อย|ห้ามย่อย)/); return [q ? `/keep add ${q}` : '/keep']; }
-  if (/ย่อย/.test(t)) { const q = named(/ย่อย/); return q ? [acc ? `/scrap ${acc} | ${q}` : `/scrap | ${q}`] : [`/salvage ${acc}`.trim()]; }
+  if (/ย่อย|^แยกชิ้น/.test(t)) { const q = named(/ย่อย|^แยกชิ้น(?:ส่วน)?/); return q ? [acc ? `/scrap ${acc} | ${q}` : `/scrap | ${q}`] : [`/salvage ${acc}`.trim()]; }
   if (/รีสตาร์ท|restart|เปิดโปรแกรมใหม่/i.test(t)) return ['/restart'];
   if (/บอส/.test(t)) return ['/bosses'];
   if (/ค่าหัว|bounty/i.test(t)) return [`/bounty ${off ? 'off' : 'on'} ${acc || 'all'}`];
@@ -303,11 +303,16 @@ function naturalToCommands(text) {
   if (/คุมตัวละคร|ผู้คุม|keeper|ตัวละครปกติ/i.test(t)) return ['/keeper'];
   if (/ถอน(ของ)?(จาก|ใน|ที่)?ตลาด|ถอนของที่(ลง)?ขาย|เอาของ(ใน|จาก)?ตลาดคืน|ยกเลิก(การ)?(วาง|ลง)?ขาย/.test(t)) return [`/recall ${acc}`.trim()];
   if (/ขาย(ของ)?ขยะ|ขายของดรอป|ขายดรอป|junk/i.test(t) && !/ปิด|เปิด|ตั้ง|สวิตช์/.test(t)) return [`/junk ${acc}`.trim()];
-  if ((/จัดกระเป๋า|เคลียร์|ล้างกระเป๋า|แยกชิ้น/.test(t) || /^ขายของ$/.test(t) || /กระเป๋า.*(จัด|เคลียร์|ล้าง)/.test(t)) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc}`.trim()];
+  if ((/จัดกระเป๋า|เคลียร์|ล้างกระเป๋า|แยกชิ้น/.test(t) || /กระเป๋า.*(จัด|เคลียร์|ล้าง)/.test(t)) && !/สวิตช์|ตั้ง/.test(t)) return [`/clean ${acc}`.trim()];
   if (/รับของ|รับรางวัล|เคลม|claim|จดหมาย|เมล|mail/i.test(t)) return [`/claim ${acc || 'all'}`];
   if (/ของในกระเป๋า|จะไปไหน|คุ้มกัน|guard/i.test(t)) return ['/guard'];
   if (/กระเป๋า|bag/i.test(t)) return [`/bag ${acc || 'all'}`];
   if (/ลงขาย|ที่ขายอยู่|ขาย(อะไร)?อยู่|ของที่ขาย|ที่ลงไว้|listing/i.test(t)) return [`/listings ${acc || 'all'}`];
+  if (/^ขาย/.test(t) && !/ตลาด|ราคา|ได้ไหม|ได้มั้ย/.test(t)) {
+    const q = named(/^ขาย/);
+    if (!q) return [`/junk ${acc}`.trim()];
+    return [`/sellname ${acc ? acc + ' ' : ''}| ${q}`];
+  }
   if (/^ราคา\s*(.+)/.test(t)) return [`/watch find ${/^ราคา\s*(.+)/.exec(t)[1]}`];
   if (/ติดตามราคา|ตลาด/.test(t)) return ['/watch'];
   if (/สรุป|ย้อนหลัง|report|รายงาน|สัปดาห์|อาทิตย์/i.test(t)) return [`/report ${numsOut(t)[0] || 7}`];
@@ -625,11 +630,12 @@ async function remoteCommand(text, ctx = {}) {
       const who = riskyAccounts(arg.replace(/\s*\byes$/i, '')); if (who.error) return who.error;
       return ask(ctx, 'salvage', { accounts: who.ids });
     }
+    case '/sellname':
     case '/scrap': {
       // salvage by name: "/scrap 1 2 | แหวนเหล็ก". Locked / marked / kept pieces never. Preview, then "ยืนยัน <code>"
       const m = /^(.*?)\|\s*(.+?)(?:\s+yes)?$/i.exec(arg); if (!m) return 'ใช้: /scrap <จอ|all> | <ชื่อของ> เช่น /scrap 1 | แหวนเหล็ก';
       const who = riskyAccounts(m[1]); if (who.error) return who.error;
-      return ask(ctx, 'scrap', { accounts: who.ids, q: m[2].trim() });
+      return ask(ctx, cmd === '/sellname' ? 'sellname' : 'scrap', { accounts: who.ids, q: m[2].trim() });
     }
     case '/keep': {
       // the keep list: names the program never sells, salvages or lists

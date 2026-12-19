@@ -23,7 +23,7 @@ const byVerdict = (g, act) => {
 };
 // monster junk (drop_*) in the bag: since the 10 Dec patch the whole Gold of the kills, 1 weight each
 const earn = (...a) => HUB.earn && HUB.earn(...a); // overnight.js: Gold that really came in ("สรุปเมื่อคืน")
-HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !HUB.bossHeld?.(g, k) && !g.adapter.bound?.has(k) && !(g.adapter.locks && g.adapter.locks.has(k)) && !(HUB.isKept && HUB.isKept(k))).map(([id, qty]) => ({ id, qty }));
+HUB.junkStacks = (g) => (g.adapter && g.adapter.inv ? [...g.adapter.inv] : []).filter(([k, q]) => /^drop_/.test(k) && q > 0 && !HUB.bossHeld?.(g, k) && !g.adapter.bound?.has(k) && !(g.adapter.locks && g.adapter.locks.has(k)) && !(HUB.isKept && HUB.isKept(k, g))).map(([id, qty]) => ({ id, qty }));
 // what may ever be salvaged / listed by the program, whatever the verdict or the setting: a plain piece with nothing on it (any grade).
 // Never Tidebound, an Inscription (^), a Region Set (!), Fine / Pristine (~), a sign (@), a refine, a seal, a Star, Masterwork or a Pact
 // (16 Dec: Tidebound and Inscription pieces the player had locked were unlocked by 1.8.3 and salvaged) - and never anything locked.
@@ -86,7 +86,7 @@ async function sellJunk(id, g, only) {
   g.soldSilver = 0; let n = 0; let kinds = 0; let why = '';
   for (const it of junk) {
     const qty = Math.min(g.adapter.inv.get(it.id) || 0, only ? only.get(it.id) || 0 : Infinity); if (!(qty > 0)) continue;
-    if (!free(g, it.id) || HUB.isKept?.(it.id)) continue; // recheck after the preview
+    if (!free(g, it.id) || HUB.isKept?.(it.id, g)) continue; // recheck after the preview
     const r = await sellOne(id, g, it.id, qty); // eslint-disable-line no-await-in-loop
     if (!r.ok) { why = r.why || 'ขายไม่สำเร็จ'; if (r.premium) g.junkRemoteNoUntil = Date.now() + 6 * 3600000; break; }
     n += qty; kinds++; await HUB.sleep(150); // eslint-disable-line no-await-in-loop
@@ -129,14 +129,14 @@ async function salvageGear(id, g, cap, only) {
 }
 // 3) the market, up to 5 a run and never past 40 listings (the game's own limit)
 // only = Map(itemId -> approved unit price): a piece whose fresh price moved more than 5% from it is left in the bag
-async function listGear(id, g, only) {
+async function listGear(id, g, only, minimum = 0) {
   const out = []; const skipped = []; const mine = g.myListings && g.myListings.list ? g.myListings.list.length : null;
   let room = Math.min(5, mine == null ? 3 : Math.max(0, 40 - mine));
   // a fresh look at the market first (board + each sale): a price from an hour ago is not what it sells for now
   const first = HUB.listCandidates(g).filter((x) => !only || only.has(x.id));
   if (first.length) { try { await HUB.priceGear(id, first.slice(0, 8).map((x) => x.id)); } catch { /* the old answers stand */ } }
   for (const it of HUB.listCandidates(g)) {
-    if (only && !only.has(it.id)) continue;
+    if (it.price < minimum || (only && !only.has(it.id))) continue;
     if (only && Math.abs(it.price - only.get(it.id)) > only.get(it.id) * 0.05) { skipped.push(`${it.label} (ราคาเปลี่ยน)`); continue; }
     const p = g.data.itemPrices.get(it.id);
     if (!p?.q || !HUB.priceFresh(p)) { if (only) skipped.push(`${it.label} (ไม่มีราคาสด)`); continue; } // no fresh sales check: not listed
@@ -189,7 +189,7 @@ HUB.STALE_LISTING_MS = 24 * 3600000;
 // one chance (16 Dec, the player): a piece BinderDash listed that did not sell in 24 h comes back and is salvaged, never relisted
 HUB.staleListings = function staleListings(id, g, now = Date.now()) {
   const mine = (g.myListings && g.myListings.list) || [];
-  return mine.filter((m) => !HUB.bossHeld?.(g, m.itemId) && !HUB.isKept?.(m.itemId) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
+  return mine.filter((m) => !HUB.bossHeld?.(g, m.itemId) && !HUB.isKept?.(m.itemId, g) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
 };
 HUB.marketUpkeep = async function marketUpkeep(id, g) {
   if (!HUB.isPremium(id, g) || g.bagBusy) return { collected: 0, cancelled: 0 };
@@ -211,7 +211,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
   const gone = new Set();
   for (const x of HUB.store.data.settings.autoList === false ? [] : HUB.staleListings(id, g).slice(0, 5)) {
     if (g.bagBusy || HUB.store.data.settings.autoList === false) break;
-    if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.bossHeld?.(g, x.itemId) || HUB.isKept?.(x.itemId)) continue;
+    if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.bossHeld?.(g, x.itemId) || HUB.isKept?.(x.itemId, g)) continue;
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break;
     for (let i = 0; i < 25 && !g.adapter?.inv?.get(x.itemId); i++) await HUB.sleep(200);
     if (!g.adapter?.inv?.get(x.itemId)) break;
@@ -390,13 +390,13 @@ HUB.cancelListings = async function cancelListings(id, g, ids) {
 };
 HUB.bagRun.__salvage = salvageGear; // for the tests
 // the market bot (market-bot.js): list what really sells now, with the same rule and price as the bag run (Premium, "ลงตลาด" on)
-HUB.listNow = async function listNow(id) {
+HUB.listNow = async function listNow(id, only, minimum = 0) {
   const g = HUB.games.get(id); if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
   if (g.bagBusy) return { ok: false, error: 'กำลังจัดกระเป๋าอยู่' };
   if (HUB.store.data.settings.autoList === false || !HUB.isPremium(id, g)) return { ok: false, error: 'ลงตลาดปิดอยู่ / ไม่มี Premium' };
   g.bagBusy = true;
   try {
-    const listed = await listGear(id, g);
+    const listed = await listGear(id, g, only, minimum);
     if (listed.length) { HUB.log.info(`acc ${id}: market bot listed ${listed.length} [${listed.join(', ')}]`); g.data.log('other', `🏷 บอทตลาดลงขาย ${listed.join(' · ')} G`); }
     return { ok: true, listed };
   } finally { g.bagBusy = false; HUB.pushState(); }

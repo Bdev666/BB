@@ -49,7 +49,7 @@ HUB.auditCheck = function auditCheck(id, obj) {
     if (type === 'moveTo') return Number.isFinite(obj.x) && Number.isFinite(obj.y)
       ? { ok: true } : { ok: false, why: 'พิกัดเดินไม่ถูกต้อง' };
     if (settings.materialBank !== true || settings.bagAuto === false) return { ok: false, why: 'ปิดฝากวัตถุดิบ' };
-    if (type === 'bankItem' && (HUB.wantedGear?.(obj.itemId) || obj.action !== 'deposit' || !Number.isInteger(obj.vault) ||
+    if (type === 'bankItem' && (HUB.wantedGear?.(obj.itemId, game) || HUB.bossHeld?.(game, obj.itemId) || obj.action !== 'deposit' || !Number.isInteger(obj.vault) ||
         !game.adapter?.bank?.vaults?.[obj.vault] || !HUB.canDepositMaterial?.(id, game.adapter, obj.itemId, obj.qty, obj.vault)))
       return { ok: false, why: 'อนุญาตเฉพาะฝากวัตถุดิบที่ไม่ล็อกตามยอดจริง' };
   }
@@ -59,7 +59,7 @@ HUB.auditCheck = function auditCheck(id, obj) {
   if (['sell', 'salvage', 'marketList'].includes(type) && HUB.bossHeld?.(g, item))
     return { ok: false, why: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' };
   if (['sell', 'salvage', 'marketList'].includes(type) &&
-      ((type !== 'marketList' && g?.marketPosting === item) || g?.adapter?.bound?.has(item) || HUB.isKept?.(item) || HUB.listingPending?.(g, item)))
+      ((type !== 'marketList' && g?.marketPosting === item) || g?.adapter?.bound?.has(item) || HUB.isKept?.(item, g) || HUB.listingPending?.(g, item)))
     return { ok: false, why: 'ของผูกตัว อยู่ในรายการเก็บ หรือรอตลาดยืนยัน' };
   if (type === 'lockItem' && obj.locked !== true) return { ok: false, why: 'ห้ามปลดล็อกของเด็ดขาด' };
   if ((type === 'salvage' || type === 'sell' || type === 'marketList') && locked) return { ok: false, why: `${label(item)} ล็อกอยู่ ห้ามย่อย/ขาย/ลงตลาด` };
@@ -162,4 +162,36 @@ HUB.auditText = function auditText() {
   return [`🔎 ผู้ตรวจโปรแกรม (วันนี้)`, `ทำกับของไปแล้ว: ${done}`,
     a.blocked.length ? `🛡 กันไว้ ${a.blocked.length} เรื่อง:\n${a.blocked.slice(-8).map((b) => `  · บัญชี ${b.acc} ${b.type}${b.item ? ' ' + b.item : ''}: ${b.why}${b.n > 1 ? ` (${b.n} ครั้ง)` : ''}`).join('\n')}` : '🛡 ไม่มีคำสั่งผิดกฎ',
     a.findings.length ? `⚠ พบ ${a.findings.length} เรื่อง:\n${a.findings.slice(-8).map((x) => `  · ${x.text}`).join('\n')}` : '✅ ตรวจย้อนหลังแล้วไม่พบอะไรผิดปกติ'].join('\n');
+};
+
+// History records gate decisions, not a receipt from the game.
+HUB.recordWish = (acc, item, qty) => {
+  roll();
+  journal({ acc, item, qty, type: 'wish' });
+};
+HUB.itemHistory = async () => {
+  const rows = [];
+  const types = new Set(['bankItem', 'lockItem', 'marketList', 'sell', 'salvage', 'wish']);
+  const date = new Date();
+  for (let i = 0; i < 7 && rows.length < 100; i++, date.setDate(date.getDate() - 1)) {
+    const name = 'audit-' + [date.getFullYear(), date.getMonth()+1, date.getDate()].join('-') + '.jsonl';
+    let file;
+    try {
+      file = await HUB.fs.promises.open(HUB.path.join(HUB.log.dir(), 'audit', name), 'r');
+      const { size } = await file.stat();
+      const buf = Buffer.alloc(Math.min(size, 128 * 1024));
+      const { bytesRead } = await file.read(buf, 0, buf.length, size - buf.length);
+      for (const line of buf.toString('utf8', 0, bytesRead).split('\n').reverse()) {
+        if (!line) continue;
+        let r;
+        try { r = JSON.parse(line); } catch { continue; } // partial line at either boundary
+        if (!r || !types.has(r.type) || typeof r.item !== 'string') continue;
+        rows.push({ t: r.t, account: r.acc, type: r.type, label: label(r.item), qty: r.qty, blocked: r.blocked });
+        if (rows.length >= 100) break;
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    } finally { await file?.close(); }
+  }
+  return rows;
 };

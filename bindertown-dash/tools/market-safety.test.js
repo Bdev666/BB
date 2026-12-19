@@ -79,6 +79,19 @@ function reset() {
   }
   {
     const {g} = reset();
+    const gear = 'ring_t1|a:1,b:2#sale';
+    g.adapter.inv.set(gear,1);
+    g.win.webContents = {executeJavaScript:async code => {
+      if (code.includes(gear)) g.adapter.inv.delete(gear);
+      return true;
+    }};
+    assert.equal((await H.gameCommand(1,'sellNpc',{items:[{itemId:gear,qty:1}]})).n,1);
+    const late = 'ring_t1#late';
+    g.adapter.inv.set(late,1);
+    H.sendInput = async () => true;
+    let elapsed = 0;
+    H.sleep = async ms => { elapsed += ms; if (elapsed >= 2200) g.adapter.inv.delete(late); };
+    assert.deepEqual((await H.gameCommand(1,'salvage',{itemIds:[late]})).confirmed,[late]);
     g.adapter.inv.set('drop_fang',5);
     g.adapter.inv.set('drop_hide',2);
     g.win.webContents = {executeJavaScript:async code => {

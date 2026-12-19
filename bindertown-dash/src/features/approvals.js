@@ -18,20 +18,9 @@ const G = (n) => Math.round(n || 0).toLocaleString('en-US');
 const nameOf = (id) => { const g = HUB.games && HUB.games.get(id); return (g && g.data && g.data.stats && g.data.stats.name) || (HUB.account(id) || {}).name || String(id); };
 const numOf = (id) => HUB.store.data.accounts.findIndex((a) => a.id === id) + 1;
 const ready = (g) => !!(g && g.inGame && !g.demo && g.status === 'online' && g.adapter && g.adapter.inv);
-const locked = (g, k) => !!(g.adapter.locks && g.adapter.locks.has(k));
-const kept = (k) => !!(HUB.isKept && HUB.isKept(k));
+const blockedWhy = require('./item-protection');
 const labelOf = (k) => { try { return HUB.itemLabel ? HUB.itemLabel(k) : HUB.itemName ? HUB.itemName(k) : HUB.pretty(HUB.baseOf(k)); } catch { return String(k).split(/[#|]/)[0]; } };
 const npcUnit = (k) => { try { return require('../item-sell')[HUB.baseOf ? HUB.baseOf(k) : String(k).split(/[#|]/)[0]] || 0; } catch { return 0; } };
-// why a piece may not go at all (shown in the preview as "ไม่แตะ")
-const blockedWhy = (g, k, { gear = true } = {}) => {
-  if (!g.adapter.inv.has(k)) return 'ไม่อยู่ในกระเป๋าแล้ว';
-  if (locked(g, k)) return 'ล็อกอยู่';
-  if (g.adapter.bound?.has(k) || HUB.listingPending?.(g, k)) return 'ของผูกตัวหรือรอตลาดยืนยัน';
-  if (HUB.bossHeld?.(g, k)) return 'เก็บของบอสหรือรอตรวจที่มาของดรอป';
-  if (kept(k)) return 'อยู่ในรายการเก็บไว้';
-  if (gear && String(k).includes('#') && !HUB.safeToSalvage(k)) return 'มีของดีติดอยู่ (Inscription/Set/ตีบวก ฯลฯ)';
-  return '';
-};
 const stillOk = (g, k, o) => ready(g) && !blockedWhy(g, k, o);
 
 // a preview: { ok, error?, title, verb, accounts: [{ id, name, no, items: [{ key, label, qty, price?, act?, loose? }], skip: [why], note? }],
@@ -78,6 +67,43 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
     const why = (p.accounts || []).map((a) => (a.note ? `• ${a.name}: ${a.note}` : a.skip && a.skip.length ? `• ${a.name}: ไม่แตะ ${a.skip.length} ชิ้น (${[...new Set(a.skip)].join(' · ')})` : '')).filter(Boolean);
     return { ok: false, empty: true, text: [p.emptyText || 'ไม่มีอะไรต้องทำ', ...why].join('\n') };
   }
+  const action = ['salvage','scrap'].includes(kind) ? 'salvage' :
+    ['sellname','junk'].includes(kind) ? 'sellNpc' :
+    kind === 'game' && ['salvage','sell','sellNpc','sellEtc'].includes(args.cmd) ?
+      (args.cmd === 'salvage' ? 'salvage' : 'sellNpc') : null;
+  if (action && HUB.noMarketValue && !opts.reviewOnly) {
+    const reports = [];
+    let held = 0, complete = true;
+    for (const account of p.accounts) {
+      const g = HUB.games.get(account.id);
+      if (!ready(g) || !account.items.length) continue;
+      const list = new Map(), cheap = [];
+      for (const item of account.items) {
+        if (blockedWhy(g, item.key)) continue;
+        const verdict = item.key.includes('#') && HUB.guardRules(g, item.key);
+        if (verdict.action === 'list' && verdict.price >= 1000000) list.set(item.key, verdict.price);
+        else if (HUB.noMarketValue(g, item.key) && (!verdict || verdict.action === 'salvage')) cheap.push(item);
+        else held++;
+      }
+      if (list.size) {
+        const r = await HUB.listNow(account.id, list, 1000000);
+        if (r.listed?.length !== list.size) complete = false;
+        reports.push(account.name + ' · ลงตลาด ' + (r.listed?.length || 0) + '/' + list.size + (r.error ? ' · ' + r.error : ''));
+      }
+      if (cheap.length) {
+        const r = await HUB.gameCommand(account.id, action, { onlyWorthless:true, automatic:action === 'salvage',
+          items:cheap.map(i => ({itemId:i.key,qty:i.qty})), itemIds:cheap.map(i=>i.key) });
+        const n = action === 'salvage' ? r.confirmed?.length : r.n;
+        if (n !== cheap.length) complete = false;
+        reports.push(account.name + (action === 'salvage' ? ' · ย่อย ' : ' · ขาย NPC ') + (n || 0) + '/' + cheap.length + (r.error ? ' · ' + r.error : ''));
+      }
+    }
+    if (reports.length) {
+      HUB.approvalCancel(channel);
+      if (held) reports.push('เก็บรายการที่เหลือไว้ ' + held + ' รายการ');
+      return { ok:complete && held === 0, completed:true, text:reports.join('\n') };
+    }
+  }
   sweep();
   HUB.approvalCancel(channel); // one waiting preview per channel
   const code = newCode();
@@ -104,7 +130,7 @@ HUB.approvalConfirm = async function approvalConfirm(channel, code) {
   if (!p.ok) return { ok: false, text: `หยุด: ${p.error} · ยังไม่ได้ทำอะไร` };
   if (fingerprint(p) !== a.fp) {
     HUB.log.info(`approval ${a.code}: the list changed since the preview -> not done, new preview`);
-    const n = await HUB.approvalAsk(channel, a.kind, a.args, { rest: a.rest });
+    const n = await HUB.approvalAsk(channel, a.kind, a.args, { rest: a.rest, reviewOnly:true });
     return { ok: false, changed: true, pending: n.pending, preview: n.preview, ttlMs: TTL, text: `⚠ รายการเปลี่ยนไปจากที่แสดง (ของถูกล็อก/ขาย/หายไป หรือราคาเปลี่ยน) · ยังไม่ได้ทำอะไร\n\n${n.text}` };
   }
   HUB.log.info(`approval ${a.code} (${channel}): ${a.kind} approved`);
@@ -203,6 +229,24 @@ KINDS.scrap = {
     return strip({ ok: true, title: `🔨 ย่อย "${q}"`, verb: 'ย่อย', accounts: rows, emptyText: `ไม่เจอ "${q}" ที่ย่อยได้`, footer: 'ย่อยแล้วเอาคืนไม่ได้' });
   },
   run: (p, { q }) => runEach(p, (a) => salvageItems(a.id, a.items, `สั่งย่อยตามชื่อ "${q}"`)),
+};
+KINDS.sellname = {
+  async preview({ accounts, q }) {
+    const bad = needAccounts(accounts); if (bad) return bad;
+    const rows = accounts.map(id => {
+      const g = HUB.games.get(id), row = accRow(id, g);
+      if (!ready(g)) { row.note = 'ไม่ได้อยู่ในเกม'; return row; }
+      for (const [key, qty] of g.adapter.inv) {
+        if (!HUB.nameMatches(key, q)) continue;
+        const why = blockedWhy(g, key);
+        if (why) row.skip.push(why);
+        else row.items.push({ key, qty, label: labelOf(key), price: npcUnit(key) || undefined });
+      }
+      return row;
+    });
+    return strip({ ok: true, title: 'ขายให้ NPC ตามชื่อ ' + q, verb: 'ขาย', accounts: rows, emptyText: 'ไม่มีของตรงชื่อที่ขายได้' });
+  },
+  run: p => runEach(p, a => KINDS.game.run({accounts:[a]}, {id:a.id, cmd:'sellNpc'})),
 };
 // monster junk to the NPC (Premium, where it stands)
 const junkRows = (g, r) => { for (const x of HUB.junkStacks(g)) r.items.push({ key: x.id, label: labelOf(x.id), qty: x.qty, price: npcUnit(x.id) || undefined, loose: true }); };

@@ -68,7 +68,7 @@ HUB.materialBank = async function materialBank(id, g) {
   const preview = !heavy();
   const a = g.adapter;
   const account = HUB.account(id);
-  const safe = () => account && HUB.account(id) === account && HUB.games.get(id) === g && g.adapter === a && g.inGame && !g.demo && g.status === 'online' &&
+  const safe = () => HUB.mayAct(g, 'material') && account && HUB.account(id) === account && HUB.games.get(id) === g && g.adapter === a && g.inGame && !g.demo && g.status === 'online' &&
     !g.data.stats.dead && !g.humanCheck && !HUB.atWindow(g) && !HUB.inRaid(g) && !HUB.WORLD_ARENAS.has(HUB.mapOf(g));
   const enabled = () => settings().bagAuto !== false && settings().materialBank === true;
   if (!enabled() || (preview && (!(g.data.stats.weightPct >= 80) || Date.now() < g.bankPreviewAt)) || g.bagBusy || !safe() || HUB.driverOf(g) || g.travelling ||

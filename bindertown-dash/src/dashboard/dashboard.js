@@ -552,6 +552,7 @@ async function approve(kind, args) {
   let changed = false;
   for (let round = 0; round < 3; round++) {
     if (!p || !p.ok) return { ok: false, error: (p && p.text) || 'ทำไม่ได้' };
+    if (p.completed) return p;
     const yes = await reviewAsk(p, changed); // eslint-disable-line no-await-in-loop
     if (!yes) { dash.invoke('approval-cancel'); return { ok: false, cancelled: true, error: 'ยกเลิกแล้ว ไม่ได้ทำอะไร' }; }
     const r = await dash.invoke('approval-confirm', p.code); // eslint-disable-line no-await-in-loop

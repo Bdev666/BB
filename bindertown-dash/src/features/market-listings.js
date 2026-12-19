@@ -1,4 +1,5 @@
 const HUB = require('../core/hub');
+const blockedWhy = require('./item-protection');
 
 // ---------- central-market listings that take a while to appear ----------
 // While the market is processing a unique piece, it cannot safely be sold or salvaged again.
@@ -46,14 +47,12 @@ HUB.tradableGear = function tradableGear(g) {
 HUB.isTidebound = (id) => /_tide$/.test(HUB.baseOf(id));
 HUB.salvageable = function salvageable(g, rarities) {
   const want = new Set(Array.isArray(rarities) ? rarities : ['normal', 'magic']); // an empty list = no grade chosen = nothing
-  return g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && !g.adapter.locks.has(x) && !g.adapter.bound?.has(x) && !HUB.bossHeld?.(g, x) && !HUB.listingPending(g, x) && want.has(HUB.rarityOf(x)) && HUB.safeToSalvage(x)) : [];
+  return g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && want.has(HUB.rarityOf(x)) && !blockedWhy(g, x)) : [];
 };
 // the one salvage rule for every button, command and the bag run: what the guard says 'salvage' (bag.js / guard.js)
 HUB.salvageVerdict = function salvageVerdict(g, id) {
-  if (HUB.bossHeld?.(g, id)) return { salvage: false, why: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' };
-  if (g.adapter.locks.has(id)) return { salvage: false, why: 'ล็อกไว้' };
-  if (g.adapter.bound?.has(id) || HUB.listingPending(g, id)) return { salvage: false, why: 'ผูกตัวหรือรอตลาดยืนยัน' };
-  if (!HUB.safeToSalvage(id)) return { salvage: false, why: 'มีของติด (Inscription / Set / ตีบวก / ผนึก / Tidebound ฯลฯ) ไม่ย่อย' };
+  const why = blockedWhy(g, id);
+  if (why) return { salvage: false, why };
   const v = HUB.guardRules(g, id);
   return { salvage: v.action === 'salvage', action: v.action, why: (v.why || []).join(' · '), price: v.price || 0 };
 };

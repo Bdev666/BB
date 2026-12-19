@@ -1,4 +1,5 @@
 const HUB = require('../core/hub');
+const blockedWhy = require('./item-protection');
 const { pretty, baseOf, rarityOf } = require('../game-adapter');
 
 // ---------- what the player names: "ย่อย แหวนเหล็ก", "เก็บ แหวนผู้คุม" (17 Dec: "the AI does what it is told, by the item's name") ----------
@@ -13,7 +14,7 @@ HUB.nameMatches = (itemId, q) => {
 
 // the keep list: a name here is never sold, salvaged or listed by the program (kept with the settings)
 HUB.keepNames = () => (HUB.store.data.settings.keepNames || []).map(norm).filter((x) => x.length >= 2);
-HUB.isKept = (itemId) => HUB.wantedGear?.(itemId) || HUB.keepNames().some((q) => HUB.nameMatches(itemId, q));
+HUB.isKept = (itemId, g) => HUB.wantedGear?.(itemId, g) || HUB.keepNames().some((q) => HUB.nameMatches(itemId, q));
 HUB.keepAdd = (q) => { const k = norm(q); if (k.length < 2) return false; const s = HUB.store.data.settings; s.keepNames = [...new Set([...(s.keepNames || []), k])].slice(0, 100); HUB.store.save(); return true; };
 HUB.keepDel = (q) => { const k = norm(q); const s = HUB.store.data.settings; const before = (s.keepNames || []).length; s.keepNames = (s.keepNames || []).filter((x) => norm(x) !== k); HUB.store.save(); return s.keepNames.length < before; };
 
@@ -24,11 +25,8 @@ HUB.findByName = function findByName(g, q) {
   const ok = []; const no = [];
   for (const id of hit) {
     const label = `${HUB.itemName(id)}${/\+(\d+)/.exec(String(id).split('#')[0].split('|')[0]) ? ' +' + /\+(\d+)/.exec(String(id).split('#')[0].split('|')[0])[1] : ''} (${rarityOf(id)})`;
-    if (g.adapter.locks && g.adapter.locks.has(id)) no.push({ id, label, why: 'ล็อกอยู่' });
-    else if (g.adapter.bound?.has(id) || HUB.listingPending?.(g, id)) no.push({ id, label, why: 'ผูกตัวหรือรอตลาดยืนยัน' });
-    else if (!HUB.safeToSalvage(id)) no.push({ id, label, why: 'มีของดีติดอยู่ (Inscription/Set/ตีบวก ฯลฯ)' });
-    else if (HUB.bossHeld?.(g, id)) no.push({ id, label, why: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' });
-    else if (HUB.isKept(id)) no.push({ id, label, why: 'อยู่ในรายการเก็บไว้' });
+    const why = blockedWhy(g, id);
+    if (why) no.push({ id, label, why });
     else ok.push({ id, label });
   }
   return { ok, no };
@@ -41,7 +39,7 @@ HUB.salvageByName = async function salvageByName(id, q) {
   if (HUB.driverOf && HUB.driverOf(g)) return { ok: false, error: `รอก่อน กำลัง${(HUB.DRIVE_TH && HUB.DRIVE_TH[HUB.driverOf(g)]) || HUB.driverOf(g)}` };
   const { ok } = HUB.findByName(g, q); let done = 0; const today = HUB.guardDoneToday ? HUB.guardDoneToday(id) : { salvaged: [] };
   for (let i = 0; i < ok.length; i += 10) {
-    const batch = ok.slice(i, i + 10).filter((x) => g.adapter.inv.has(x.id) && !g.adapter.locks.has(x.id) && HUB.safeToSalvage(x.id) && !HUB.bossHeld?.(g, x.id) && !HUB.isKept(x.id));
+    const batch = ok.slice(i, i + 10).filter(x => !blockedWhy(g, x.id));
     if (!batch.length) continue;
     const r = await HUB.gameCommand(id, 'salvage', { itemIds: batch.map((x) => x.id) }); // eslint-disable-line no-await-in-loop
     if (!r || !r.ok) break;

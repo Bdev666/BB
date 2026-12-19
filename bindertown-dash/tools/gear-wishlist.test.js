@@ -63,3 +63,56 @@ H.gearWishlist('เก็บ ขวานมือเดียว tidebound ร�
 H.gearWishlist({ base, min: null });
 assert(H.bossHeld(g, rare), 'removing the rule must not release a boss hold');
 console.log('Gear wishlist passed');
+
+// Full resync: both protections must survive independently through the final bank gate.
+const adapter = new (require('../src/game-adapter').BinderTownAdapter)();
+g.adapter = adapter;
+g.materialTrip = g.bagBusy = true;
+Object.assign(H,{atWindow:()=>false, inEvent:()=>false, canDepositMaterial:()=>true});
+H.store.data.settings.materialBank = true;
+adapter.bank = { vaults:[[]] };
+acc.bossLoot = {};
+const deposit = () => H.auditCheck(1,{type:'bankItem',action:'deposit',itemId:rare,qty:1,vault:0}).ok;
+function sync(items, at) {
+  const events = [];
+  adapter.inventory({items},at,events);
+  H.trackBossLoot(g,events,at);
+  return events;
+}
+const at = Date.now()-20000;
+sync([],at);
+H.trackBossLoot(g,[{type:'mobDeath',mob:'abyss_angler'}],at);
+const gains = sync([{id:rare,qty:1}],at+100);
+assert(H.bossHeld(g,rare));
+assert(!deposit());
+assert.equal(H.gearWishlist('ขวานมือเดียวtideboundระดับRareขึ้นไป').rules[0].min,'rare');
+assert(!deposit());
+assert(!H.bossReview(1,H.bossReview(1).rows[0]).error);
+assert(!deposit());
+H.gearWishlist({base,min:null});
+assert(deposit(),'test double allows deposit only after both protections end');
+
+const other = {accId:2,adapter:{inv:new Map([[rare,1]]),locks:new Set()}};
+H.games.set(2,other);
+H.store.data.accounts.push({id:2,name:'Second'});
+assert.equal(H.gearWishlist('ขวานtideboundrare+',2,true).preview.count,1);
+assert(!H.isKept(rare,other),'preview never saves');
+assert(H.gearWishlist('axe_t10_tide',99).error);
+H.gearWishlist('axe_t10_tide rare+',2);
+assert(H.isKept(rare,other) && !H.isKept(rare,g));
+assert.equal(H.guardRules(other,rare).action,'lock');
+assert.match(H.auditCheck(2,{type:'sell',itemId:rare}).why,/รายการเก็บ/);
+const notices = [];
+H.notify = (...args) => notices.push(args);
+H.trackWishes(other,gains);
+assert.equal(notices.length,0);
+H.store.data.settings.notify.wishFound = true;
+H.trackWishes(g,gains);
+H.trackWishes(other,gains.concat(gains));
+assert.equal(notices.length,1);
+assert.equal(notices[0][0],2);
+H.gearWishlist('axe_t10_tide');
+H.gearWishlist({base,min:null},2);
+assert(H.isKept(rare,other) && H.isKept(rare,g));
+assert.equal(H.gearWishlist().rules[0].count,2);
+console.log('Resync, bank gate, scopes, preview and notifications passed');

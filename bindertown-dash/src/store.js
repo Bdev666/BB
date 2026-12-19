@@ -40,7 +40,7 @@ const DEFAULTS = {
     notify: {
       disconnect: true, death: true, idle: true, whisper: true, party: true, itemLow: true,
       crash: true, maintenance: true, sound: true,
-      card: true, valuable: true, rareDrop: true, potion: true, weight: true, premium: true, levelUp: false,
+      card: true, valuable: true, rareDrop: true, wishFound: false, potion: true, weight: true, premium: true, levelUp: false,
       fieldBoss: true, worldBoss: true, event: true, daily: true, marketWatch: true, deathRate: true,
     },
     statsLog: true, // numbers every 10 minutes into logs/stats (stays on this PC)

@@ -6,7 +6,7 @@ const grades = ['normal', 'magic', 'rare', 'epic'];
 const catalog = Object.keys(equipment).map(base => ({ base, label: pretty(base) }));
 
 function parseWish(text) {
-  let query = text.trim().toLowerCase().replace(/^เก็บ\s*/, '').replace(/ขวาน\s*(?:มือเดียว|1\s*มือ)/g, 'axe_t');
+  let query = text.trim().toLowerCase().replace(/^เก็บ\s*/, '').replace(/ขวาน\s*(?:มือเดียว|1\s*มือ)/g, ' axe_t ').replace(/([ก-๙])tidebound/g, '$1 tidebound').trim();
   const grade = /(?:ระดับ\s*)?(normal|magic|rare|epic|ธรรมดา|เมจิก|แรร์|อีปิก|เอปิก)\s*(?:ขึ้นไป|\+)?$/.exec(query);
   const aliases = { ธรรมดา: 'normal', เมจิก: 'magic', แรร์: 'rare', อีปิก: 'epic', เอปิก: 'epic' };
   const min = grade ? aliases[grade[1]] || grade[1] : 'normal';
@@ -23,46 +23,63 @@ function parseWish(text) {
   return { base: matches[0].base, min };
 }
 
-HUB.wantedGear = id => {
-  const rules = HUB.store.data.settings.gearWishlist;
-  if (!Array.isArray(rules) || !rules.length) return false;
-  const base = baseOf(id);
-  return rules.some(r => r.base === base && grades.includes(r.min) &&
-    grades.indexOf(rarityOf(id)) >= grades.indexOf(r.min));
+const matchesRule = (rule, id, acc) => (rule.account == null || rule.account === acc) &&
+  rule.base === baseOf(id) && grades.includes(rule.min) && grades.indexOf(rarityOf(id)) >= grades.indexOf(rule.min);
+HUB.wantedGear = (id, g) => (HUB.store.data.settings.gearWishlist || []).some(r => matchesRule(r, id, g?.accId));
+
+HUB.trackWishes = (g, events) => {
+  if (g.demo || !events.length) return;
+  const found = new Map();
+  for (const e of events) {
+    if (!['loot', 'inventoryGain'].includes(e.type) || !(e.qty > 0) || !HUB.wantedGear(e.id, g)) continue;
+    if (!found.has(e.id)) HUB.recordWish?.(g.accId, e.id, e.qty);
+    found.set(e.id, pretty(baseOf(e.id)) + ' (' + rarityOf(e.id) + ')');
+  }
+  if (found.size && HUB.store.data.settings.notify?.wishFound)
+    HUB.notify(g.accId, 'wishFound', 'พบของที่สั่งเก็บ · ' + [...found.values()].slice(0, 4).join(', ') +
+      (found.size > 4 ? ' และอีก ' + (found.size - 4) + ' ชิ้น' : ''));
 };
 
-HUB.gearWishlist = change => {
-  const s = HUB.store.data.settings;
+function describe(rule, games) {
+  const items = [];
+  let count = 0;
+  for (const [account, g] of games) {
+    for (const [id, qty] of g.adapter.inv) {
+      if (!(qty > 0) || !matchesRule(rule, id, account)) continue;
+      const reasons = ['ตรงกฎ ' + rule.min + '+'];
+      if (HUB.bossHeld?.(g, id)) reasons.push('บอสหรือรอตรวจที่มา');
+      if (g.adapter.locks?.has(id)) reasons.push('ล็อกในเกม');
+      items.push({ account, qty, grade: rarityOf(id), reasons });
+      count += qty;
+    }
+  }
+  return { ...rule, label: pretty(rule.base), count, items };
+}
+
+HUB.gearWishlist = (change, scope = null, preview = false) => {
+  const { settings: s, accounts = [] } = HUB.store.data;
   const old = s.gearWishlist || [];
-  if (change) {
+  const error = message => ({ error: message });
+  if (scope != null && !accounts.some(a => a.id === scope)) return error('ไม่พบบัญชีนี้ กรุณาเปิดหน้าตั้งค่าใหม่');
+  const games = [...HUB.games].filter(([id,g]) => !g.demo && g.adapter?.inv && (scope == null || id === scope));
+  if (change !== undefined && change !== null) {
     if (typeof change === 'string') {
       change = parseWish(change);
       if (change.error || change.choices) return change;
     }
     const { base, min } = change;
-    if (!Object.hasOwn(equipment, base) || (min !== null && !grades.includes(min)))
-      return { error: 'กรุณาเลือกอุปกรณ์และระดับอีกครั้ง' };
-    const next = old.filter(r => r.base !== base);
-    if (min !== null) next.push({ base, min });
+    if (typeof base !== 'string' || !Object.hasOwn(equipment, base) || (min !== null && !grades.includes(min)))
+      return error('กรุณาเลือกอุปกรณ์และระดับอีกครั้ง');
+    const rule = { base, min, account: scope };
+    if (preview) return { preview: describe(rule, games), online: games.length };
+    const next = old.filter(r => r.base !== base || (r.account ?? null) !== scope);
+    if (min !== null) next.push(rule);
     s.gearWishlist = next;
     if (HUB.store.save() === false) {
       s.gearWishlist = old;
-      return { error: 'บันทึกไม่ได้ ยังใช้กฎเดิม' };
+      return error('บันทึกไม่ได้ ยังใช้กฎเดิม');
     }
   }
-  const counts = new Map();
-  let online = 0;
-  for (const g of HUB.games.values()) {
-    if (g.demo || !g.adapter?.inv) continue;
-    online++;
-    for (const [id, qty] of g.adapter.inv) {
-      if (qty > 0 && HUB.wantedGear(id)) {
-        const key = baseOf(id);
-        counts.set(key, (counts.get(key) || 0) + qty);
-      }
-    }
-  }
-  return { online, rules: (s.gearWishlist || []).map(r => ({
-    ...r, label: pretty(r.base), count: counts.get(r.base) || 0
-  })) };
+  return { accounts: accounts.map(({id,name}) => ({id,name})), online: games.length,
+    rules: (s.gearWishlist || []).filter(r => r.account == null || r.account === scope).map(r => describe(r, games)) };
 };

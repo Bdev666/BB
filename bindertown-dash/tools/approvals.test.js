@@ -45,6 +45,29 @@ const salvaged = () => sent.filter((x) => x[1] === 'salvage');
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
 
+t('sell named gear through chat after confirmation; exclude locked copies', async () => {
+  world();
+  HUB.games.get('acc-a').adapter.locks.add('ring_t3#2');
+  const preview = await say('ขาย ring_t3 จอ 1', {channel:'app'});
+  assert.equal(sent.length,0);
+  const result = await HUB.approvalConfirm('app',codeOf(preview));
+  assert.ok(result.ok,result.text);
+  assert.deepStrictEqual(sent,[['acc-a','sellNpc',[{itemId:'ring_t3#1',qty:1}]]]);
+});
+t('a verified worthless piece runs immediately, a valuable one is routed to the market', async () => {
+  world();
+  const old = [HUB.noMarketValue,HUB.guardRules,HUB.listNow];
+  try {
+    HUB.noMarketValue = (g,key) => key === 'ring_t3#1';
+    HUB.guardRules = (g,key) => key.endsWith('#1') ? {action:'salvage'} : {action:'list',price:1500000};
+    let listings;
+    HUB.listNow = async (id,only) => { listings = [...only]; return {ok:true,listed:[only.keys().next().value]}; };
+    const result = await HUB.approvalAsk('app','scrap',{accounts:['acc-a'],q:'ring_t3'});
+    assert(result.completed && !result.code);
+    assert.deepStrictEqual(listings,[['ring_t3#2',1500000]]);
+    assert.deepStrictEqual(salvaged()[0][2],['ring_t3#1']);
+  } finally { [HUB.noMarketValue,HUB.guardRules,HUB.listNow] = old; }
+});
 t('the preview names the account, every piece and the code; nothing is done before the approval', async () => {
   world();
   const r = await say('ย่อย แหวน จอ 1', tg);

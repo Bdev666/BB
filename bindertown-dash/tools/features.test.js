@@ -209,11 +209,16 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   { const ks = HUB.store; HUB.store = { data: { settings: {}, accounts: [{ id: 1, bdOnce: ['dear'] }] } };
     assert.strictEqual(A('axe_t12|rare#dear'), 'list', 'listing history alone does not prove the sale failed');
     HUB.store.data.accounts[0].bdUnsold = ['axe_t12|rare#dear'];
-    assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'confirmed unsold return'); HUB.store = ks; }
+    assert.strictEqual(A('axe_t12|rare#dear'), 'wait', 'keep a returned multimillion piece for review'); HUB.store = ks; }
   assert.strictEqual(A('cape_t12|epic#thin'), 'wait', 'one sale is no market: kept, not listed at 18.6M (1.8.3) and not salvaged');
   assert.strictEqual(A('helm_t12|rare#old'), 'wait', 'no sales history yet: asked again, not listed');
   assert.strictEqual(A('bell_t10|rare#mid'), 'list', '400k real sale is over the 100k default');
   assert.strictEqual(A('bow_t12|epic#troll'), 'salvage', 'an ask alone is no proof'); assert.strictEqual(A('belt_t10|rare#askonly'), 'salvage'); assert.strictEqual(A('amulet_t10|rare#undercut'), 'salvage');
+  assert(HUB.noMarketValue(g,'robe_t12|epic#asked'));
+  assert(!HUB.noMarketValue(g,'missing'));
+  assert(!HUB.noMarketValue(g,'belt_t10|rare#askonly'));
+  const expired = { data:{itemPrices:new Map([['x',{...prices.get('robe_t12|epic#asked'),qAt:Date.now()-31*60000}]])} };
+  assert(!HUB.noMarketValue(expired,'x'));
   assert.strictEqual(A('robe_t12|epic#asked'), 'salvage', 'asked, nothing on the market');
   assert.strictEqual(A('robe_t12|epic#new'), 'wait', 'Epic never asked: the market first'); assert.strictEqual(A('robe_t10|a:1:1#x'), 'wait', 'Magic Tier 10, never asked');
   assert.strictEqual(A('sword_t10_tide|rare#a'), 'wait'); assert.strictEqual(A('boots_t12!set_tinker~1|rare#rs'), 'wait', 'a Region Set / Fine drop is not locked');

@@ -25,11 +25,15 @@ HUB.trackBossLoot = (g, events, now = Date.now()) => {
     if ((e.type === 'mobDeath' || e.type === 'kill') && special(e.mob)) mob = e.mob;
     if ((e.type !== 'loot' && e.type !== 'inventoryGain') || !e.id || !(e.qty > 0)) continue;
     const origin = source(e.id);
-    if (origin) mob = origin;
+    const key = keyOf(e.id);
+    // A new gain invalidates a previous review even outside the death window.
+    g.bossTokens?.delete(key);
+    g.bossReleased?.delete(key);
+    // A known part protects itself via source(). A trade or transfer is not a kill.
+    if (origin) continue;
     // An ordinary identified monster part cannot be from the nearby boss.
-    if (!origin && MOBS[/^drop_([a-z0-9_]+)/.exec(e.id)?.[1]]) continue;
+    if (MOBS[/^drop_([a-z0-9_]+)/.exec(e.id)?.[1]]) continue;
     recent.set(e.id, now + 3000);
-    g.bossReleased?.delete(keyOf(e.id));
     if (!mob && HUB.WORLD_ARENAS?.has(HUB.mapOf(g))) mob = 'world boss';
     if (!mob && HUB.inRaid?.(g)) mob = 'raid';
   }
@@ -45,8 +49,7 @@ HUB.trackBossLoot = (g, events, now = Date.now()) => {
       holds[key] = source(id) || g.bossWindow.mob;
       changed = true;
     }
-    // A confirmation for the previous stack must not release fresh loot.
-    (g.bossTokens ||= new Map()).set(key, randomUUID());
+    g.bossTokens?.delete(key);
   }
   recent.clear();
   if (changed && HUB.store.save() === false) {
