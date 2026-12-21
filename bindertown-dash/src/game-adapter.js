@@ -390,7 +390,7 @@ class BinderTownAdapter {
     this.mobLevels = new Map();  // mobType -> level seen on the map
     this.locks = new ItemKeySet();      // item ids the player locked in the game
     this.bound = new ItemKeySet();      // item ids bound to the character (no market)
-    this.loadout = { equip: {}, album: {}, refineStacks: {} }; // worn gear + cards, for the Build Lab
+    this.loadout = { equip: {}, album: {}, refineStacks: {} }; // worn gear and cards
     this.build = '';             // the game's build (from pong)
     this.econIndex = 1;           // server economy index (NPC prices follow it)
     this.newTypes = new Map();   // server message types the client table didn't have -> field names

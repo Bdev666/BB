@@ -1,64 +1,188 @@
-// Studio regression in the real Electron app (needs a display, e.g. xvfb-run): mock accounts only, no game login.
-// Checks: watching sends nothing; page/account switch sends nothing; keys reach the game only from inside the armed screen;
-// Tab stays in the app; Esc closes the review dialog first, then stops control, and is never sent; theme survives a restart
-// without a light flash; no horizontal scroll at 1280x720 / 1440x900 / 125 %.   Run: npm run smoke:studio [-- outDir]
+// Exercise the actual Dashboard and IPC with an isolated profile and local, inert game windows.
 const { _electron } = require('playwright');
-const fs = require('fs'); const path = require('path'); const os = require('os'); const assert = require('assert');
-const ROOT = path.join(__dirname, '..'); const OUT = process.argv[2];
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-studio-'));
-const launch = () => _electron.launch({ executablePath: require(path.join(ROOT, 'node_modules/electron')), args: ['--no-sandbox', ROOT],
-  env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), APPDATA: path.join(home, 'AppData'), BD_DEBUG: '1' } });
-let pass = 0; const ok = (n) => { pass++; console.log('✓', n); };
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-studio-'));
+const profile = path.join(temp, 'profile');
+const launcher = path.join(temp, 'launch.cjs');
+let electron;
+
+async function main() {
+  fs.mkdirSync(profile);
+  const legacy = { '1:field': { k: 1.25 } };
+  fs.writeFileSync(path.join(profile, 'config.json'), JSON.stringify({
+    accounts: [],
+    settings: { openDashboardOnStart: true, openAllOnStart: false, openHidden: true, startWithWindows: false, unattended7d: true },
+  }));
+  fs.writeFileSync(path.join(profile, 'stats.json'), JSON.stringify({ calib: legacy }));
+  fs.writeFileSync(launcher, [
+    "const { app } = require('electron');",
+    'app.setPath("userData", ' + JSON.stringify(profile) + ');',
+    'require(' + JSON.stringify(path.join(root, 'src/main.js')) + ');',
+  ].join('\n'));
+
+  electron = await _electron.launch({
+    executablePath: require('electron'),
+    args: [launcher],
+    env: { ...process.env, BD_DEBUG: '1' },
+  });
+  const win = await electron.firstWindow({ timeout: 10000 });
+  const pageErrors = [];
+  win.on('pageerror', (error) => pageErrors.push(error.message));
+  const nav = (page) => win.locator('#nav [data-page="' + page + '"]');
+  const card = (id) => win.locator('#ov-grid [data-id="' + id + '"]');
+  const action = (id) => card(id).locator('.ov-main');
+  const visible = async (selector) => win.locator(selector).waitFor({ state: 'visible' });
+  const states = () => electron.evaluate(() => [1, 2, 3].map((id) => globalThis.__HUB.windowState(globalThis.__HUB.games.get(id))));
+  const expectStates = async (expected) => assert.deepEqual(await states(), expected);
+  const waitButton = (id, label) => action(id).and(win.getByRole('button', { name: label, exact: true })).waitFor();
+
+  await visible('#ov-grid .ov-empty');
+  assert.equal(await nav('watch').getAttribute('aria-current'), 'page');
+  assert.equal(await win.locator('#ov-show-all').isDisabled(), true);
+  assert.equal(await win.locator('#ov-hide-all').isDisabled(), true);
+  assert.deepEqual(await electron.evaluate(() => globalThis.__HUB.store.data.calib), legacy);
+
+  // Replace only the actual launch command. All other window actions use production IPC.
+  await electron.evaluate(({ ipcMain }) => {
+    globalThis.smoke = { opens: [], capturePage: 0, subscribe: 0, input: 0, destroyed: 0, reloaded: 0 };
+    ipcMain.removeHandler('dash:open');
+    ipcMain.handle('dash:open', (_event, id) => {
+      globalThis.smoke.opens.push(id);
+      return { warnFreeLimit: true };
+    });
+  });
+  await electron.evaluate(() => {
+    const hub = globalThis.__HUB;
+    hub.store.data.accounts = [{ id: 1, name: 'บัญชีทดสอบ A' }];
+    hub.pushState();
+  });
+  await waitButton(1, 'เปิดเกม');
+  assert.equal(await win.locator('#ov-grid .ov-card').count(), 1);
+  assert.equal(await card(1).locator('.f-hp').textContent(), 'ไม่มีข้อมูล');
+  await action(1).evaluate((button) => { button.click(); button.click(); });
+  await electron.evaluate(() => new Promise((resolve) => setImmediate(resolve)));
+  assert.deepEqual(await electron.evaluate(() => globalThis.smoke.opens), [1]);
+  await win.getByText(/เปิดเกิน 3 ตัวแล้ว/).waitFor({ state: 'visible' });
+
+  await win.evaluate(() => { localStorage.setItem('studio-start', 'watch'); });
+  await win.reload();
+  await waitButton(1, 'เปิดเกม');
+  assert.equal(await nav('watch').getAttribute('aria-current'), 'page');
+
+  await electron.evaluate(async ({ BrowserWindow }) => {
+    const hub = globalThis.__HUB;
+    hub.store.data.accounts.push({ id: 2, name: 'บัญชีทดสอบ B' }, { id: 3, name: 'บัญชีทดสอบ C' });
+    for (const id of [1, 2]) {
+      const game = hub.rt(id);
+      const w = new BrowserWindow({ show: false, width: 480, height: 360 });
+      await w.loadURL('about:blank');
+      game.win = w;
+      game.userPlaced = true;
+      game.status = 'online';
+      Object.assign(game.data.stats, { name: 'ตัวละคร ' + id, hp: 800, maxHp: 1000, sp: 45, maxSp: 50, weightPct: 72, map: 'test_field' });
+      const count = (key, target, method) => {
+        const original = target[method].bind(target);
+        target[method] = (...args) => { globalThis.smoke[key]++; return original(...args); };
+      };
+      count('capturePage', w.webContents, 'capturePage');
+      count('subscribe', w.webContents, 'beginFrameSubscription');
+      count('input', w.webContents, 'sendInputEvent');
+      count('destroyed', w, 'destroy');
+      count('reloaded', w.webContents, 'reload');
+      for (const event of ['show', 'hide', 'minimize', 'restore']) w.on(event, () => hub.pushState());
+    }
+    hub.rt(1).win.showInactive();
+    hub.rt(2).win.showInactive();
+    hub.rt(2).win.minimize();
+    hub.setAlert(1, 'weight', true, 'กระเป๋าทดสอบใกล้เต็ม', true);
+    hub.dashboard.focus();
+    hub.pushState();
+  });
+  await waitButton(1, 'ซ่อนหน้าต่างเกม');
+  await waitButton(2, 'แสดงหน้าต่างเกม');
+  await waitButton(3, 'เปิดเกม');
+  await expectStates(['visible', 'minimized', 'closed']);
+  assert.equal(await win.locator('#ov-grid .ov-card').count(), 3);
+  assert.equal(await card(1).locator('.f-w').textContent(), '72%');
+  assert.equal(await card(1).locator('.f-hp').textContent(), '800 / 1,000');
+  await card(1).getByText('กระเป๋าทดสอบใกล้เต็ม', { exact: true }).waitFor();
+
+  await action(1).click();
+  await waitButton(1, 'แสดงหน้าต่างเกม');
+  await expectStates(['hidden', 'minimized', 'closed']);
+  await win.locator('#ov-show-all').click();
+  await waitButton(2, 'ซ่อนหน้าต่างเกม');
+  await expectStates(['visible', 'visible', 'closed']);
+  await win.locator('#ov-hide-all').click();
+  await waitButton(1, 'แสดงหน้าต่างเกม');
+  await expectStates(['hidden', 'hidden', 'closed']);
+  await action(2).click();
+  await waitButton(2, 'ซ่อนหน้าต่างเกม');
+  await expectStates(['hidden', 'visible', 'closed']);
+
+  await nav('log').click();
+  await visible('#pg-log');
+  await nav('setup').click();
+  await visible('#pg-setup');
+  await nav('tools').click();
+  assert.equal(await win.getByText('Build Lab', { exact: true }).count(), 0);
+  for (const [label, key] of [['Farm Lab', 'farmlab'], ['Market Ledger', 'ledger'], ['กระเป๋าและตัวละคร', 'character']]) {
+    await win.getByText(label, { exact: true }).click();
+    await visible(key === 'character' ? '#tool-character' : '[data-tool="' + key + '"]');
+    if (key === 'character') {
+      await win.locator('#d-controls .ctl-group').first().waitFor({ state: 'visible' });
+      assert.equal(await win.locator('#d-controls .ctl-group').count(), 2);
+      assert.equal(await win.getByText('🧪 วิเคราะห์บิลด์', { exact: true }).count(), 0);
+    }
+    await win.locator('#tool-back').click();
+  }
+  await win.getByText('ภาพรวมทุกบัญชี (พักจอ)', { exact: true }).click();
+  await visible('#sleep');
+  await expectStates(['hidden', 'hidden', 'closed']);
+  await win.keyboard.press('Escape');
+  await win.locator('#sleep').waitFor({ state: 'hidden' });
+  await expectStates(['hidden', 'visible', 'closed']);
+
+  for (const theme of ['dark', 'light']) {
+    await win.evaluate((value) => window.bdTheme.set(value), theme);
+    assert.equal(await win.locator('html').getAttribute('data-theme'), theme);
+    for (const page of ['watch', 'log', 'tools', 'setup']) {
+      await nav(page).click();
+      const overflow = await win.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(overflow <= 1, page + ' overflows at ' + theme);
+    }
+  }
+
+  await nav('watch').click();
+  await electron.evaluate(() => {
+    const dashboard = globalThis.__HUB.dashboard;
+    dashboard.minimize();
+    dashboard.restore();
+  });
+  await waitButton(2, 'ซ่อนหน้าต่างเกม');
+  assert.deepEqual(await electron.evaluate(() => globalThis.smoke), {
+    opens: [1], capturePage: 0, subscribe: 0, input: 0, destroyed: 0, reloaded: 0,
+  });
+  assert.deepEqual(pageErrors, []);
+  console.log('Studio smoke passed: 0/1/3 accounts, window commands, legacy profile, tools, sleep and zero capture/input/reload/destroy.');
+}
+
 (async () => {
-  let app = await launch(); let win = await app.firstWindow(); const errs = [];
-  win.on('pageerror', (e) => errs.push(String(e)));
-  await wait(3500);
-  await app.evaluate(() => { const H = globalThis.__HUB; H.store.data.accounts = [{ id: 1, name: 'ทดสอบ A' }, { id: 2, name: 'ทดสอบ B' }]; H.store.data.nextId = 3; H.store.save(); });
-  // every renderer -> main message is recorded in main, so nothing can slip past a page-side wrapper
-  await app.evaluate(({ ipcMain }) => { globalThis.__sent = []; const o = ipcMain.handle.bind(ipcMain);
-    for (const ch of ['screen-input', 'open', 'show', 'close', 'claim-market', 'approval-confirm']) { try { ipcMain.removeHandler('dash:' + ch); } catch (e) {} o('dash:' + ch, (_e, ...a) => { globalThis.__sent.push([ch, ...a]); return null; }); } });
-  const sent = () => app.evaluate(() => globalThis.__sent.splice(0));
-  await win.reload(); await wait(2000);
-  for (const p of ['watch', 'log', 'tools', 'setup', 'watch']) { await win.click(`#nav [data-page=${p}]`); await wait(150); }
-  await win.click('#film [data-id="2"]'); await win.click('#film [data-id="1"]'); await win.keyboard.press('ArrowRight'); await win.keyboard.type('abc');
-  assert.deepStrictEqual(await sent(), []); ok('switching pages and accounts and typing while watching sends nothing');
-  // pretend account 1 has a picture so it can be armed
-  await app.evaluate(() => { globalThis.__HUB.rt(1).status = 'online'; }); await win.evaluate(() => { state.accounts.find((a) => a.id === 1).status = 'online'; scrPick(1); scrLast.set(1, Date.now()); });
-  await win.evaluate(() => { scrControl = 1; renderScreens(); document.querySelector('.scr-tile[data-id="1"] .scr-view').focus(); });
-  await win.keyboard.press('x'); let s = await sent();
-  assert.ok(s.some(([c, id, ev]) => c === 'screen-input' && id === 1 && ev.key === 'x')); ok('armed + focus in the screen: the key reaches that screen only');
-  await win.keyboard.press('Tab'); assert.deepStrictEqual(await sent(), []); ok('Tab moves focus in the app, not to the game');
-  await win.keyboard.press('y'); assert.deepStrictEqual(await sent(), []); ok('focus outside the armed screen: nothing sent');
-  await win.evaluate(() => document.querySelector('.scr-tile[data-id="1"] .scr-view').focus());
-  const rv = win.evaluate(() => reviewConfirm('ทดสอบ', ['บัญชี: ทดสอบ A'], 'ตกลง')); await wait(200);
-  assert.strictEqual(await win.evaluate(() => document.activeElement.id), 'rv-cancel'); ok('review dialog opens with focus on ยกเลิก');
-  await win.keyboard.press('Escape'); assert.strictEqual(await rv, false);
-  assert.strictEqual(await win.evaluate(() => scrControl), 1); ok('Esc closes the dialog first and leaves control as it was');
-  await win.keyboard.press('Escape'); assert.strictEqual(await win.evaluate(() => scrControl), null);
-  assert.ok(!(await sent()).some(([c, , ev]) => c === 'screen-input' && /Esc/.test(ev && ev.key))); ok('Esc with no dialog stops control and is never sent');
-  await win.evaluate(() => { scrControl = 1; renderScreens(); }); await win.click('#nav [data-page=log]'); await win.click('#nav [data-page=watch]');
-  assert.strictEqual(await win.evaluate(() => scrControl), null); ok('leaving the page stops control');
-  // theme: set dark on the setup page, page/account stay; restart keeps it with no light first paint
-  await win.click('#nav [data-page=setup]'); const before = await win.evaluate(() => [document.querySelector('#nav [aria-current]').dataset.page, selected]);
-  await win.selectOption('#theme-top', 'dark'); await wait(200);
-  assert.deepStrictEqual(await win.evaluate(() => [document.querySelector('#nav [aria-current]').dataset.page, selected]), before);
-  assert.strictEqual(await win.evaluate(() => document.querySelector('#theme-setup').value), 'dark'); ok('theme change keeps page and account; both pickers agree');
-  for (const [w, h, z] of [[1280, 720, 1], [1440, 900, 1], [1280, 720, 1.25]]) {
-    await win.setViewportSize({ width: w, height: h }); await app.evaluate(({ BrowserWindow }, z) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(z), z);
-    for (const th of ['light', 'dark']) { await win.evaluate((t) => window.bdTheme.set(t), th);
-      for (const p of ['watch', 'log', 'tools', 'setup']) { await win.click(`#nav [data-page=${p}]`); await wait(p === 'log' ? 500 : 120);
-        const x = await win.evaluate(() => Math.max(document.querySelector('#stage').scrollWidth - document.querySelector('#stage').clientWidth, document.documentElement.scrollWidth - innerWidth));
-        assert.ok(x <= 1, `${p} ${th} ${w}x${h}@${z} scrolls sideways by ${x}px`);
-        if (OUT) await win.screenshot({ path: path.join(OUT, `${p}-${th}-${w}x${h}${z !== 1 ? '-125' : ''}.png`) }); } } }
-  ok('no sideways scroll on 4 pages x 2 themes at 1280x720, 1440x900, 125 %');
-  await win.evaluate(() => window.bdTheme.set('dark')); await win.click('#nav [data-page=log]'); await wait(300); await app.close();
-  app = await launch(); const bg = await app.evaluate(({ BrowserWindow }) => new Promise((r) => { const w = BrowserWindow.getAllWindows()[0]; r(w ? w.getBackgroundColor() : null); }));
-  win = await app.firstWindow(); await win.waitForLoadState('domcontentloaded');
-  const first = await win.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
-  assert.strictEqual(first[0], 'dark'); assert.ok(/#171d19/i.test(bg || '') || first[1] === 'rgb(23, 29, 25)', `bg ${bg} ${first[1]}`);
-  await wait(1500); assert.strictEqual(await win.evaluate(() => document.querySelector('#nav [aria-current]').dataset.page), 'log');
-  ok('after restart: dark from the first paint, same page');
-  assert.deepStrictEqual(errs, []); await app.close(); fs.rmSync(home, { recursive: true, force: true });
-  console.log(`studio smoke passed (${pass})`);
-})().catch(async (e) => { console.error('✗ studio smoke:', e.message); process.exit(1); });
+  try {
+    await main();
+  } finally {
+    try {
+      if (electron) await electron.close();
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  }
+})().catch((error) => {
+  console.error('Studio smoke:', error);
+  process.exitCode = 1;
+});

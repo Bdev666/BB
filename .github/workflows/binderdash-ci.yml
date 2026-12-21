@@ -60,6 +60,10 @@ jobs:
         if: ${{ matrix.side == 'win' }}
         shell: pwsh
         run: ./tools/win-install-test.ps1 -Setup "dist/BinderDash-Setup-$(node -p "require('./package.json').version").exe" -Version (node -p "require('./package.json').version")
+      - name: Upgrade Windows x64 from 2.1.4
+        if: ${{ matrix.side == 'win' }}
+        shell: pwsh
+        run: ./tools/win-install-test.ps1 -Setup "dist/BinderDash-Setup-$(node -p "require('./package.json').version").exe" -Version (node -p "require('./package.json').version") -OldVersion 2.1.4 -SkipFresh
       - uses: actions/upload-artifact@v4
         with:
           name: BinderDash-${{ matrix.side }}-${{ github.sha }}

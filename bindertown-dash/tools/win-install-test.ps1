@@ -1,7 +1,7 @@
-# Real Windows check of a built installer (GitHub windows runner): fresh install + start, then 2.0.8 -> new version over the top
+# Real Windows check of a built installer (GitHub windows runner): fresh install + start, then the selected old version -> new version over the top
 # with the old data kept. Mock data only (no game login, no real Telegram KEY). Exits non-zero with the reason on any failure.
 #   pwsh tools/win-install-test.ps1 -Setup dist\BinderDash-Setup-2.1.0.exe -Version 2.1.0 -OldVersion 2.0.8
-param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Version, [string]$OldVersion = '2.0.8', [string]$Repo = 'Bdev666/BB')
+param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Version, [string]$OldVersion = '2.0.8', [string]$Repo = 'Bdev666/BB', [switch]$SkipFresh)
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $env:LOCALAPPDATA 'Programs\BinderDash\BinderDash.exe'   # oneClick=false, perMachine=false: per-user folder
 $data = Join-Path $env:APPDATA 'BinderDash'
@@ -30,12 +30,14 @@ $ver = (Get-Item $Setup).VersionInfo
 Write-Host "installer: $Setup $([math]::Round((Get-Item $Setup).Length / 1MB, 1)) MB"
 
 # 1) fresh install on a machine without BinderDash
-Stop-App; if (Test-Path $data) { Remove-Item $data -Recurse -Force }
-Install $Setup
-$pv = (Get-Item $exe).VersionInfo.ProductVersion
-if ($pv -notlike "$Version*") { Fail "installed exe says $pv, not $Version" }
-Run-App $Version
-Write-Host "PASS fresh install $Version"
+if (!$SkipFresh) {
+  Stop-App; if (Test-Path $data) { Remove-Item $data -Recurse -Force }
+  Install $Setup
+  $pv = (Get-Item $exe).VersionInfo.ProductVersion
+  if ($pv -notlike "$Version*") { Fail "installed exe says $pv, not $Version" }
+  Run-App $Version
+  Write-Host "PASS fresh install $Version"
+}
 
 # 2) the old version, with data, then the new installer over it
 $un = Join-Path $env:LOCALAPPDATA 'Programs\BinderDash\Uninstall BinderDash.exe'
@@ -58,7 +60,7 @@ $cfg = if (Test-Path $cfgPath) { Get-Content $cfgPath -Raw | ConvertFrom-Json } 
 $cfg | Add-Member -NotePropertyName accounts -NotePropertyValue @(@{ id = 1; name = 'ทดสอบ A' }, @{ id = 2; name = 'ทดสอบ B' }) -Force
 $cfg | Add-Member -NotePropertyName nextId -NotePropertyValue 3 -Force
 if (-not $cfg.settings) { $cfg | Add-Member -NotePropertyName settings -NotePropertyValue ([pscustomobject]@{}) -Force }
-$cfg.settings | Add-Member -NotePropertyName installTestMarker -NotePropertyValue 'kept-208' -Force
+$cfg.settings | Add-Member -NotePropertyName installTestMarker -NotePropertyValue "kept-$OldVersion" -Force
 $cfg.settings | Add-Member -NotePropertyName telegram -NotePropertyValue ([pscustomobject]@{ token = ''; chatId = '4242' }) -Force
 [IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
 New-Item -ItemType Directory -Force (Join-Path $data 'journal') | Out-Null
@@ -71,7 +73,7 @@ Run-App $Version
 $after = Get-Content $cfgPath -Raw | ConvertFrom-Json
 $names = ($after.accounts | ForEach-Object { $_.name }) -join ','
 if ($names -ne 'ทดสอบ A,ทดสอบ B') { Fail "accounts after the update: '$names'" }
-if ($after.settings.installTestMarker -ne 'kept-208') { Fail 'a setting from 2.0.8 was lost' }
+if ($after.settings.installTestMarker -ne "kept-$OldVersion") { Fail "a setting from $OldVersion was lost" }
 if ($after.settings.telegram.chatId -ne '4242') { Fail 'the Telegram chat id was lost' }
-if (-not (Test-Path (Join-Path $data 'journal\install-test.jsonl'))) { Fail 'the journal from 2.0.8 was lost' }
+if (-not (Test-Path (Join-Path $data 'journal\install-test.jsonl'))) { Fail "the journal from $OldVersion was lost" }
 Write-Host "PASS update ${OldVersion} -> ${Version}: accounts '$names', settings, Telegram chat id and journal kept"

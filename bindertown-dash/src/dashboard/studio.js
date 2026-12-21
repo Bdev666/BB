@@ -1,8 +1,8 @@
 /* global dash, bdTheme */
-// BinderDash Studio: the app shell. Four places on the top bar: 01 จอเฝ้าฟาร์ม · 02 สมุดบันทึก · 03 เครื่องมือ · 04 ตั้งค่า.
+// BinderDash Studio: the app shell. Four places on the top bar: 01 ภาพรวมฟาร์ม · 02 สมุดบันทึก · 03 เครื่องมือ · 04 ตั้งค่า.
 // Moving between them never sends anything to a game (navigation and game commands are separate buttons). The chosen account,
 // the page, the open tool and the logbook's night are kept when going away and coming back (and the page across restarts).
-// Loaded last: dashboard.js / screens.js / lab.js ... are in place.
+// Loaded last: dashboard.js / screens.js ... are in place.
 
 const PAGES = ['watch', 'log', 'tools', 'setup'];
 const ui = { page: 'watch', tool: null, night: 'last', nightsAgo: 0 };
@@ -24,7 +24,7 @@ function goPage(id, opts = {}) {
     $(`#pg-${p}`).hidden = p !== id;
     const b = $(`#nav [data-page="${p}"]`); if (p === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
-  if (typeof screensShown === 'function') screensShown(id === 'watch');
+  if (id === 'watch') renderOverview();
   if (id === 'tools') showTool(opts.tool !== undefined ? opts.tool : ui.tool);
   if (id === 'log') loadLog();
   if (id === 'setup') renderSetup();
@@ -42,7 +42,6 @@ const TOOLS = [
   { key: 'ledger', icon: 'chart', name: 'Market Ledger', hint: 'เงินสุทธิหลังหักภาษีตลาด (5% / 8% / 12% ตามยอดขายของวัน · Premium 1%) และค่าลงขาย', open: () => openMarketLedger() },
   { key: 'price', icon: 'search', name: 'เช็คราคาละเอียด', hint: 'ทีละชิ้น: Inscription / Set / Affix และราคาที่ขายได้จริง', open: () => openPriceCheck() },
   { key: 'farmlab', icon: 'lab', name: 'Farm Lab', hint: 'เทียบฟาร์ม A กับ B (แมพ บัญชี หรือก่อน/หลังเปลี่ยนของ) จากนาทีที่วัดได้จริง', open: () => openFarmLab() },
-  { key: 'lab', icon: 'lab', name: 'Build Lab', hint: 'หาชุดสกิลและการ์ดที่แรงที่สุด ด้วยตัวคำนวณดาเมจของเกม', open: () => openLab() },
   { key: 'overview', icon: 'eye', name: 'ภาพรวมทุกบัญชี (พักจอ)', hint: 'ทุกบัญชีบนจอเดียว ซ่อนหน้าต่างเกมไว้ให้เครื่องเย็น · Esc กลับ', open: () => setSleep(true), external: true },
   { key: 'windows', icon: 'window', name: 'ซ่อน/แสดงหน้าต่างเกม', hint: 'หน้าต่างแยกของทุกบัญชีพร้อมกัน (เกมยังเล่นต่อ)', open: () => dash.invoke('toggle-all'), external: true },
 ];
@@ -130,12 +129,10 @@ function signals() {
     const nm = (a.summary && a.summary.name) || a.name; const no = scrNo(a.id);
     for (const k of a.alerts || []) {
       const lvl = NEED.has(k) ? 3 : WARN.has(k) || /^potion|^item/.test(k) ? 2 : 1;
-      out.push({ id: a.id, lvl, title: `${nm}: ${(a.alertTexts || {})[k] || alertText(k)}`, sub: `จอ ${no} · ${scrStat(a)[0]}` });
+      out.push({ id: a.id, lvl, title: `${nm}: ${(a.alertTexts || {})[k] || alertText(k)}`, sub: `บัญชี ${no} · ${scrStat(a)[0]}` });
     }
-    if (!(a.alerts || []).length && ['reconnecting', 'disconnected', 'offline', 'crashed', 'maintenance'].includes(a.status)) out.push({ id: a.id, lvl: 2, title: `${nm} ${scrStat(a)[0]}`, sub: `จอ ${no}` });
-    for (const x of a.screen || []) if (x.level === 'need' || x.level === 'warn') out.push({ id: a.id, lvl: x.level === 'need' ? 3 : 2, title: `${nm}: ${x.text}`, sub: `จอ ${no} · ผู้เฝ้าจอ` });
-    const age = scrAge(a.id);
-    if (scrIds.includes(a.id) && a.status === 'online' && age != null && age > 10) out.push({ id: a.id, lvl: 1, title: `ภาพจากจอ ${no} ไม่มาใหม่ ${age} วินาที`, sub: `${nm} · ไม่ได้แปลว่าเกมหลุด` });
+    if (!(a.alerts || []).length && ['reconnecting', 'disconnected', 'offline', 'crashed', 'maintenance'].includes(a.status)) out.push({ id: a.id, lvl: 2, title: `${nm} ${scrStat(a)[0]}`, sub: `บัญชี ${no}` });
+    for (const x of a.screen || []) if (x.level === 'need' || x.level === 'warn') out.push({ id: a.id, lvl: x.level === 'need' ? 3 : 2, title: `${nm}: ${x.text}`, sub: `บัญชี ${no} · ผู้เฝ้าจอ` });
   }
   const seen = new Set();
   return out.filter((x) => { const k = `${x.id}|${x.title}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => y.lvl - x.lvl);
@@ -146,7 +143,7 @@ function renderSignals() {
   rebuild($('#signals'), JSON.stringify(list.map((x) => [x.id, x.lvl, x.title, x.sub])), () => (list.length ? list.slice(0, 12).map((x) => el('div', { class: `qitem l${x.lvl}` },
     el('span', { class: 'qsym', 'aria-hidden': 'true' }, x.lvl >= 3 ? '!' : x.lvl === 2 ? '▲' : 'i'),
     el('div', {}, el('b', {}, x.title), el('small', {}, x.sub),
-      el('button', { class: 'link', onclick: () => { setScrMode('single'); scrPick(x.id, true); } }, `ดูจอ ${scrNo(x.id)} `, svgIco('arrow'))))) : [el('div', { class: 'qitem l0' }, el('div', {}, el('b', {}, 'ไม่มีเรื่องต้องดู'), el('small', {}, 'ทุกบัญชีที่เปิดอยู่ปกติ')))]));
+      el('button', { class: 'link', onclick: () => scrPick(x.id, true) }, `ดูบัญชี ${scrNo(x.id)} `, svgIco('arrow'))))) : [el('div', { class: 'qitem l0' }, el('div', {}, el('b', {}, 'ไม่มีเรื่องต้องดู'), el('small', {}, 'ทุกบัญชีที่เปิดอยู่ปกติ')))]));
 }
 let watchNight = null; let watchNightAt = 0;
 async function loadWatchMetrics() {
@@ -240,13 +237,13 @@ function renderSetup() {
   const themeSel = el('select', { id: 'theme-setup' }); fillTheme(themeSel);
   let startPage = 'last'; try { startPage = localStorage.getItem('studio-start') || 'last'; } catch { /* */ }
   const startSel = el('select', { id: 'start-page', onchange: (e) => { try { if (e.target.value === 'last') localStorage.removeItem('studio-start'); else localStorage.setItem('studio-start', e.target.value); } catch { /* */ } } },
-    ...[['last', 'หน้าที่เปิดค้างไว้'], ['watch', 'จอเฝ้าฟาร์ม'], ['log', 'สมุดบันทึก']].map(([v, t]) => el('option', { value: v, ...(v === startPage ? { selected: '' } : {}) }, t)));
+    ...[['last', 'หน้าที่เปิดค้างไว้'], ['watch', 'ภาพรวมฟาร์ม'], ['log', 'สมุดบันทึก']].map(([v, t]) => el('option', { value: v, ...(v === startPage ? { selected: '' } : {}) }, t)));
   const row = (label, ctl, hint) => el('div', { class: 'pairline' }, el('div', {}, el('label', { for: ctl.id }, label), hint ? el('small', {}, hint) : null), ctl);
   const go = (icon, name, hint, fn) => el('button', { class: 'tool-row', onclick: fn }, el('span', { class: 'tile' }, svgIco(icon)), el('span', {}, el('b', {}, name), el('small', {}, hint)), el('span', { class: 'go' }, svgIco('arrow')));
   const accRows = accs.map((a) => el('div', { class: 'pairline' }, el('div', {}, el('b', {}, `${scrNo(a.id)} · ${a.name}`), el('small', {}, scrStat(a)[0])),
     el('div', { class: 'btnrow' },
       el('button', { class: 'btn soft', onclick: (e) => renameInline(a, e.target) }, 'เปลี่ยนชื่อ'),
-      a.status === 'closed' ? el('button', { class: 'btn soft', onclick: () => dash.invoke('open', a.id) }, 'เปิดเกม') : el('button', { class: 'btn soft', onclick: () => openScreens([a.id]) }, 'ดูจอ'))));
+      a.status === 'closed' ? el('button', { class: 'btn soft', onclick: () => dash.invoke('open', a.id) }, 'เปิดเกม') : el('button', { class: 'btn soft', onclick: () => openScreens([a.id]) }, 'แสดงหน้าต่างเกม'))));
   $('#setup-body').replaceChildren(
     el('div', {},
       el('section', { class: 'rsection' }, el('h2', {}, 'บัญชีและหน้าต่างเกม'), ...accRows,

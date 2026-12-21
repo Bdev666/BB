@@ -148,7 +148,7 @@ class Store {
       if (!this.needsScrub) { try { const d = path.dirname(this.file); this.needsScrub = fs.readdirSync(d).some((f) => /^config\.json\.(bak|tmp|broken-\d+)$/.test(f) && hasPlainToken(fs.readFileSync(path.join(d, f), 'utf8'))); } catch { /* no folder yet */ } } }
     delete this.data.settings.aiKey; delete this.data.settings.aiKeyEnc; delete this.data.settings.aiChat; // 2.0.6's AI key: gone with the AI
     if (!Array.isArray(this.data.accounts)) this.data.accounts = structuredClone(DEFAULTS.accounts);
-    // what the app learns while it runs (boss fights, Build Lab calibration, farm ledger, market history, event lengths) lives
+    // what the app learns while it runs (boss fights, saved calibration history, farm ledger, market history, event lengths) lives
     // in stats.json: config.json stays small (settings + accounts) and is rewritten only with them; an older config that
     // still holds them hands them over once
     this.statsFile = path.join(path.dirname(this.file), 'stats.json');

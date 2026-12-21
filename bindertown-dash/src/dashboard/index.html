@@ -37,7 +37,7 @@
   <header class="top">
     <div class="brand"><img src="../assets/logo.svg" alt="" class="logo">BinderDash <span class="studio-word">STUDIO</span></div>
     <nav id="nav" class="nav" aria-label="พื้นที่หลัก">
-      <button data-page="watch"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>จอเฝ้าฟาร์ม</button>
+      <button data-page="watch"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>ภาพรวมฟาร์ม</button>
       <button data-page="log"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>สมุดบันทึก</button>
       <button data-page="tools"><svg class="ico" aria-hidden="true"><use href="#i-tool"/></svg>เครื่องมือ</button>
       <button data-page="setup"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ตั้งค่า</button>
@@ -52,30 +52,18 @@
   <div id="banner" class="banner" role="status" hidden></div>
 
   <main class="stage" id="stage">
-  <!-- 01 จอเฝ้าฟาร์ม -->
+  <!-- 01 ภาพรวมฟาร์ม -->
   <section id="pg-watch" class="page" aria-labelledby="h-watch">
     <div class="titlebar">
-      <div><p class="eyebrow">01 / จอสด</p><h1 id="h-watch">จอเฝ้าฟาร์ม</h1><p class="muted">เลือกบัญชีจากแถบด้านล่าง หรือกดสัญญาณด้านขวาเพื่อไปจอที่มีเรื่อง · ดูภาพอย่างเดียวไม่ส่งอะไรเข้าเกม</p></div>
-      <div class="switch" role="group" aria-label="รูปแบบจอ">
-        <button id="v-single" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>จอเดียว</button>
-        <button id="v-grid" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-tiles"/></svg>จอรวม</button>
+      <div><p class="eyebrow">01 / ภาพรวม</p><h1 id="h-watch">ภาพรวมฟาร์ม</h1><p class="muted">สถานะทุกบัญชีจากข้อมูลที่โปรแกรมอ่านอยู่แล้ว ไม่จับภาพเกม · แสดงหรือซ่อนหน้าต่างเกมได้ทีละบัญชีหรือทั้งหมด (เกมยังเล่นต่อ)</p></div>
+      <div class="switch" role="group" aria-label="หน้าต่างเกมทั้งหมด">
+        <button id="ov-show-all"><svg class="ico" aria-hidden="true"><use href="#i-window"/></svg>แสดงทุกหน้าต่าง</button>
+        <button id="ov-hide-all"><svg class="ico" aria-hidden="true"><use href="#i-window"/></svg>ซ่อนทุกหน้าต่าง</button>
       </div>
     </div>
     <div id="events" class="events" hidden></div>
     <div class="workspace">
-      <section class="viewer" aria-label="พื้นที่แสดงเกม">
-        <header class="vhead">
-          <div><span class="mono" id="v-num">จอ –</span><b id="v-name">–</b><span class="status" id="v-status">–</span></div>
-          <div class="vtools"><span class="mono" id="v-age"></span>
-            <button id="v-control" class="ctl-btn" aria-pressed="false" title="ให้จอนี้รับเมาส์และคีย์บอร์ด (กด Esc เพื่อหยุด)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span>เล่นจอนี้</span></button>
-            <button id="v-window" class="ghost-btn" title="เปิดเป็นหน้าต่างแยก (ใช้ GPU ของเกมเอง เหมาะกับตีบอส/ลงดัน)"><svg class="ico" aria-hidden="true"><use href="#i-window"/></svg><span>หน้าต่างแยก</span></button>
-          </div>
-        </header>
-        <section id="screens" class="screens">
-          <div class="scr-grid n1" id="scr-grid"></div>
-        </section>
-        <div class="film" id="film" role="group" aria-label="บัญชี"></div>
-      </section>
+      <section class="overview" aria-label="ภาพรวมทุกบัญชี"><div id="ov-grid" class="ov-grid"></div></section>
       <aside class="queue" aria-labelledby="h-signals">
         <header><h2 id="h-signals">สัญญาณล่าสุด</h2><b class="status" id="sig-count"></b></header>
         <div id="signals"></div>
@@ -263,7 +251,6 @@
   </dialog>
 
   <script src="maps.js"></script>
-  <script src="lab.js"></script>
   <script src="market.js"></script>
   <script src="farmlab.js"></script>
   <script src="sleep.js"></script>

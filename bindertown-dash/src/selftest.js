@@ -22,10 +22,6 @@ function create(deps) {
     const c = counters.get(id) || {}; c[key] = (c[key] || 0) + n; counters.set(id, c);
   }
 
-  // the Build Lab's own query for the character as it is (same as the "this character" button)
-  const predictFor = (me, target, hotbar) => deps.labPredict({ job: me.job, level: me.level, jobLevel: me.jobLevel, stats: me.stats, basics: me.skills, target, guild: me.guildLevel || 0, c2Job: (me.c2info && me.c2info.jobLevel) || 50,
-    loadout: { ...(me.loadout || {}), wRefine: me.wRefine, sRefine: me.sRefine }, current: { skills: me.skills, evo: me.evo, traits: me.traits, c2: me.c2, c2tr: me.c2tr, ...(hotbar ? { hotbar } : {}) } });
-
   // ---------- real combat, per skill, kept with the build and the simulator's answer ----------
   // own hits are summed per skill; "active" time = gaps between own hits of 3 s or less (walking to
   // the next monster does not count), so active DPS compares with the simulator's steady DPS
@@ -48,7 +44,7 @@ function create(deps) {
     if (ev.mob) c.mobs[ev.mob] = (c.mobs[ev.mob] || 0) + 1;
   }
   // casts the player's game sent (per skill): with the hits, the hits per cast (targets x ticks) and the casts per minute
-  // tell a cooldown that is off from a per-hit number that is off (the Build Lab could not tell them apart before)
+  // tell a cooldown that is off from a per-hit number that is off
   function combatCast(id, sid) {
     let c = combat.get(id);
     if (!c) { c = { start: Date.now(), last: 0, active: 0, skills: {}, mobs: {}, pet: 0, hits: 0, casts: {} }; combat.set(id, c); }
@@ -64,66 +60,14 @@ function create(deps) {
     const rec = { t: new Date().toISOString(), app: version(), acc: id, minutes: Math.round((Date.now() - c.start) / 60000), activeSec: Math.round(sec), hits: c.hits, realDps: Math.round(total / sec), petDmg: c.pet, mobs: c.mobs, mainMob: mob ? mob[0] : null, landed: Object.fromEntries(Object.entries(c.skills).map(([k, x]) => [k, x.casts || 0])), landedPerMin: Object.fromEntries(Object.entries(c.skills).map(([k, x]) => [k, +((x.casts || 0) / Math.max(1, sec / 60)).toFixed(2)])), casts: c.casts || {}, castsPerMin: Object.fromEntries(Object.entries(c.casts || {}).map(([k, n]) => [k, +(n / Math.max(1, (Date.now() - c.start) / 60000)).toFixed(2)])), hitsPerCast: Object.fromEntries(Object.entries(c.casts || {}).filter(([k]) => c.skills[k]).map(([k, n]) => [k, +(c.skills[k].hits / Math.max(1, n)).toFixed(1)])),
       skills: Object.fromEntries(Object.entries(c.skills).map(([k, x]) => [k, { dmg: x.dmg, hits: x.hits, avg: Math.round(x.dmg / x.hits), max: x.max, critRate: +(x.crits / x.hits).toFixed(3), avgCrit: x.crits ? Math.round(x.critDmg / x.crits) : null, avgNonCrit: x.hits > x.crits ? Math.round((x.dmg - x.critDmg) / (x.hits - x.crits)) : null, share: +(x.dmg / (total || 1)).toFixed(3), dps: Math.round(x.dmg / sec) }])) };
     try {
-      const me = deps.labMe ? await deps.labMe(id) : null;
+      const me = deps.readMe ? await deps.readMe(id) : null;
       if (me) {
         rec.build = { job: me.job, c2: me.c2, level: me.level, jobLevel: me.jobLevel, stats: me.stats, skills: me.skills, evo: me.evo, traits: me.traits, c2tr: me.c2tr, equip: (me.loadout || {}).equip, album: (me.loadout || {}).album, refine: (me.loadout || {}).refineStacks, wRefine: me.wRefine, sRefine: me.sRefine };
-        if (rec.mainMob) {
-          const p = await predictFor(me, rec.mainMob);
-          if (p) {
-            rec.sim = { target: p.target, dps: p.dps, withCombos: p.withCombos, hotbar: p.hotbar, perSkill: p.perSkill, sheet: p.sheet, factors: p.debug && p.debug.factors, basic: p.debug && p.debug.basic };
-            // split the gap: damage per hit (formula) vs hits per second (rotation, walking, overkill)
-            const rb = rec.skills.basic; const sb = rec.sim.basic || {};
-            if (rb && sb.vsTarget) rec.basicCheck = { realAvgNonCrit: rb.avgNonCrit, simPerHit: Math.round(sb.vsTarget), perHitRatio: rb.avgNonCrit ? +(rb.avgNonCrit / sb.vsTarget).toFixed(3) : null, realPerSec: +(rb.hits / sec).toFixed(2), simPerSec: sb.perSec != null ? +Number(sb.perSec).toFixed(2) : null, realCritRate: rb.critRate, simCrit: sb.critChance };
-            if (p.packCurve && rec.realDps) {
-              const c = p.packCurve; let n = 1;
-              if (rec.realDps >= c[c.length - 1]) n = c.length;
-              else if (rec.realDps > c[0]) { for (let i = 1; i < c.length; i++) if (rec.realDps <= c[i]) { n = i + (c[i] > c[i - 1] ? (rec.realDps - c[i - 1]) / (c[i] - c[i - 1]) : 0); break; } }
-              rec.pack = +n.toFixed(2);
-            }
-            // the ratio against the curve at that pack: below one monster's worth it is the formula being high
-            const curveAt = (c, n) => { const lo = Math.max(1, Math.min(c.length, Math.floor(n))); const hi = Math.min(c.length, lo + 1); return c[lo - 1] + (c[hi - 1] - c[lo - 1]) * (n - lo); };
-            const pred = p.packCurve && rec.pack ? curveAt(p.packCurve, rec.pack) : (p.packDps || p.withCombos || p.dps);
-            rec.sim.packDps = p.packDps || null;
-            rec.ratio = pred ? +(rec.realDps / pred).toFixed(3) : null;
-            // one hit, real against the formula, per skill (non-crit hits; 20+ hits): which skills are off and by how much
-            // one hit, real against the formula, per skill (20+ hits). Compared with the formula's EXPECTED hit,
-            // crits included: magic hits always carry the crit multiplier in this game but never show as a crit
-            rec.hitCheck = {};
-            for (const h of p.perHit || []) {
-              const real = rec.skills[h.sid]; const hit = h.hit;
-              if (!real || !hit || !hit.vsTarget || real.hits < 20 || !real.avg) continue;
-              const cc = Math.min(1, Math.max(0, hit.critChance || 0)); const cm = hit.critMult || 1;
-              const expect = hit.vsTarget * (1 + cc * (cm - 1));
-              rec.hitCheck[h.sid] = { real: real.avg, sim: Math.round(expect), x: +(real.avg / expect).toFixed(3), realCrit: real.critRate, simCrit: +cc.toFixed(3) };
-            }
-            const xs = Object.values(rec.hitCheck).map((v) => v.x).sort((a, b2) => a - b2);
-            rec.targetKind = /^(wraithroot_colossus|pearlheart_titan)$/.test(rec.mainMob || '') ? 'world' : 'field';
-            if (xs.length >= 3) {
-              rec.calib = +xs[Math.floor(xs.length / 2)].toFixed(3);
-              let rel = Object.fromEntries(Object.entries(rec.hitCheck).map(([sid, v]) => [sid, +(v.x / rec.calib).toFixed(3)]));
-              // better: each skill's real DPS against the formula's, with the skills really used as the hotbar
-              // (covers how often a skill really goes off, not only how hard it hits)
-              try {
-                const used = Object.entries(rec.skills).filter(([k]) => !/^(basic|proc_|c2_|atk_)/.test(k) && ((me.skills || {})[k] || 0) > 0).sort((a, b2) => b2[1].dmg - a[1].dmg).map(([k]) => k);
-                if (used.length >= 3) {
-                  const p2 = await predictFor(me, rec.mainMob, used);
-                  const f = {};
-                  for (const x of (p2 && p2.perSkill) || []) { const real = (rec.skills[x.sid] || {}).dps; if (real && x.dps > 0 && (x.sid === 'basic' || used.includes(x.sid))) f[x.sid] = real / x.dps; }
-                  const fv = Object.values(f).sort((a, b2) => a - b2);
-                  if (fv.length >= 3) { const m = fv[Math.floor(fv.length / 2)]; rel = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +(v / m).toFixed(3)])); rec.dpsCheck = { median: +m.toFixed(3), rel }; }
-                }
-              } catch { /* keep the per-hit numbers */ }
-              if (deps.saveCalib) deps.saveCalib(id, { v: 4, k: rec.calib, d: rec.ratio, pack: rec.pack || null, n: xs.length, job: me.job, c2: me.c2, kind: rec.targetKind, rel, mob: rec.mainMob, at: Date.now() });
-            }
-            const simTotal = (p.perSkill || []).reduce((t, x) => t + x.dps, 0) || 1;
-            rec.shareDiff = Object.fromEntries((p.perSkill || []).map((x) => [x.sid, +(((rec.skills[x.sid] || {}).share || 0) - x.dps / simTotal).toFixed(3)]));
-          }
-        }
       }
-    } catch (err) { rec.simError = String(err && err.message || err); }
+    } catch (err) { rec.buildError = String(err && err.message || err); }
     const d = new Date();
     try { fs.appendFileSync(path.join(dirOf('combat'), `combat-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}.jsonl`), JSON.stringify(rec) + '\n'); } catch (err) { log.once('combat-write', 600000, 'warn', 'combat write:', err.message); }
-    log.info(`combat acc ${id}: ${rec.hits} hits, ${rec.activeSec}s active, real ${rec.realDps} DPS vs sim ${rec.sim ? (rec.sim.packDps || rec.sim.withCombos || rec.sim.dps) : '-'} on ${rec.mainMob}`);
+    log.info(`combat acc ${id}: ${rec.hits} hits, ${rec.activeSec}s active, real ${rec.realDps} DPS on ${rec.mainMob}`);
     return rec;
   }
   const lastCombat = new Map();
@@ -234,29 +178,14 @@ function create(deps) {
       return { detail: `${beltTxt}${txt} · ซื้ออัตโนมัติ${ab.on ? `เปิด ${ab.rounds}×99 เก็บ ${Number(ab.keepSilver ?? 5000).toLocaleString('en-US')} Silver` : 'ปิด'}${c.autoBuy ? ` · ซื้อเองแล้ว ${c.autoBuy} ครั้ง (${c.autoBuyQty || 0} ขวด, ไม่สำเร็จ ${c.autoBuyFail || 0})` : ''}`, data: { rows: rows.map((r) => ({ id: (r.ids && r.ids[0] && r.ids[0].id) || '', qty: r.qty, perHour: Math.round(r.usedPerHour || 0), minutesLeft: r.minutesLeft })), autoBuy: ab, counters: { n: c.autoBuy || 0, qty: c.autoBuyQty || 0, fail: c.autoBuyFail || 0 }, belt } };
     });
 
-    await step(out, 'Build Lab เทียบดาเมจจริง', async () => {
-      const me = deps.labMe ? await deps.labMe(id) : null;
-      if (!me) return { skipped: true, detail: 'อ่านข้อมูลตัวละครไม่ได้' };
+    await step(out, 'ดาเมจที่ตีจริง', async () => {
       const live = await combatFlush(id, (combat.get(id) || {}).hits >= 10);
       if (live) lastCombat.set(id, live);
       const lc = lastCombat.get(id);
-      if (lc && lc.sim) {
-        const ratio = lc.ratio;
-        const bc = lc.basicCheck;
-        const hc = Object.entries(lc.hitCheck || {}).sort((a, b2) => Math.abs(b2[1].x - 1) - Math.abs(a[1].x - 1));
-        const hitTxt = lc.calib ? ` · ดาเมจต่อฮิตจริง/สูตร ×${lc.calib} (${hc.length} สกิล${hc.length ? `, ต่างสุด ${hc[0][0]} ×${hc[0][1].x}` : ''})` : '';
-        return { warn: lc.calib != null ? Math.abs(lc.calib - 1) > 0.25 : (ratio != null && Math.abs(ratio - 1) > 0.15), detail: `ตีจริง ${lc.mainMob}${hitTxt} · ${lc.realDps.toLocaleString('en-US')} DPS (ช่วงที่ตีอยู่ ${lc.activeSec} วิ, ${lc.hits} ครั้ง) · Simulator คาด ${(lc.sim.packDps || lc.sim.withCombos || lc.sim.dps).toLocaleString('en-US')} · จริง/คาด ${ratio != null ? Math.round(ratio * 100) + '%' : '-'}${bc ? ` · ตีปกติต่อครั้ง จริง ${bc.realAvgNonCrit} / คาด ${bc.simPerHit} · ครั้ง/วิ จริง ${bc.realPerSec} / คาด ${bc.simPerSec}` : ''}`, data: { job: me.job, level: me.level, predicted: lc.sim.withCombos || lc.sim.dps, measured: lc.realDps, ratio, hitRatio: lc.calib, mob: lc.mainMob, kind: lc.targetKind, hitCheck: lc.hitCheck } };
-      }
-      const p = await predictFor(me, 'training_dummy');
-      const pred = p && (p.packDps || p.withCombos || p.dps);
       const r = g.data.rates(Date.now());
-      const m = g.lastMeasure;
-      let detail = `คาด ${pred ? Math.round(pred).toLocaleString('en-US') : '-'} DPS (หุ่นฝึก)`;
-      let ratio = null;
-      if (m && m.dps) { ratio = pred ? m.dps / pred : null; detail += ` · วัดจริงล่าสุด ${Math.round(m.dps)} DPS${ratio ? ` (จริง/คาด ${(ratio * 100).toFixed(0)}%)` : ''}`; }
-      else if (r.dpsNow > 0) detail += ` · ตีอยู่ตอนนี้ ${Math.round(r.dpsNow)} DPS (มอนจริง ไม่ใช่หุ่น เทียบตรงไม่ได้)`;
-      else detail += ' · ยังไม่มีดาเมจจริงพอเทียบ (ตีมอนสักพักแล้วทดสอบใหม่ หรือวัดกับหุ่นฝึกใน Build Lab)';
-      return { warn: ratio != null && Math.abs(ratio - 1) > 0.15, detail, data: { job: me.job, level: me.level, predicted: pred || null, measured: m ? m.dps : null, ratio, dpsNow: r.dpsNow } };
+      if (lc) return { detail: `ตีจริง ${lc.mainMob || '-'} · ${lc.realDps.toLocaleString('en-US')} DPS (ช่วงที่ตีอยู่ ${lc.activeSec} วิ, ${lc.hits} ครั้ง)`, data: { realDps: lc.realDps, dpsNow: r.dpsNow } };
+      if (r.dpsNow > 0) return { detail: `ตีอยู่ตอนนี้ ${Math.round(r.dpsNow)} DPS`, data: { dpsNow: r.dpsNow } };
+      return { skipped: true, detail: 'ยังไม่มีดาเมจจริงพอสรุป (ตีมอนสักพักแล้วทดสอบใหม่)' };
     });
 
     await step(out, 'สถิติรอบนี้', async () => {
@@ -287,9 +216,6 @@ function create(deps) {
     const d = by['ถอดข้อความจากเกม'];
     if (d && d.data && !d.data.knownBuild) out.push(`เกมเวอร์ชันใหม่ (${d.data.build}): ควรตรวจว่าทุกระบบยังอ่านข้อมูลถูก`);
     if (d && !d.ok) out.push('ถอดข้อความจากเกมมีปัญหา: ต้องอัปเดตตัวอ่านข้อมูล');
-    const b = by['Build Lab เทียบดาเมจจริง'];
-    if (b && b.data && b.data.hitRatio != null && Math.abs(b.data.hitRatio - 1) > 0.25) out.push(`ดาเมจต่อฮิตจริงต่างจากสูตร ×${b.data.hitRatio} (${b.data.kind === 'world' ? 'บอสโลก' : 'มอนทั่วไป'}): Build Lab แท็บ "สด" ปรับให้ตามจริงแล้ว · ส่ง log ให้ผู้พัฒนาเพื่อแก้สูตรของ ${b.data.job}`);
-    else if (b && b.data && b.data.hitRatio == null && b.data.ratio != null && Math.abs(b.data.ratio - 1) > 0.15) out.push(`DPS ที่คาดต่างจากจริง ${Math.round((b.data.ratio - 1) * 100)}%: ควรปรับสูตรของอาชีพ ${b.data.job}`);
     const y = by['ยาและอัตราใช้'];
     if (y && y.data && y.data.counters.fail) out.push(`ซื้อยาอัตโนมัติไม่สำเร็จ ${y.data.counters.fail} ครั้ง: ดูเหตุผลใน log`);
     const r = by['เกิดที่เดิม'];
@@ -434,67 +360,12 @@ function create(deps) {
     }
     return out;
   }
-  // every real-damage record kept (45 days), per account + field/world boss: how hard each skill really hits
-  // against the game's formula (median over all records: one odd fight does not move it).
-  // k = all skills together, rel = each skill against k (what ranks skills and builds in the lab),
-  // pack = monsters really hit at once, d = whole real DPS against the lab at that pack, mob = what it farms.
-  function calibHistory(days = 45, notBefore = 0) {
-    const since = Math.max(Date.now() - days * 24 * 3600 * 1000, notBefore);
-    let files = []; try { files = fs.readdirSync(dirOf('combat')).filter((f) => /^combat-.*\.jsonl$/.test(f)).sort().slice(-3); } catch { /* none */ }
-    const groups = {};
-    for (const f of files) {
-      let text = ''; try { text = fs.readFileSync(path.join(dirOf('combat'), f), 'utf8'); } catch { continue; }
-      for (const l of text.split('\n')) {
-        if (!l) continue; let r; try { r = JSON.parse(l); } catch { continue; }
-        if (!r || !r.hitCheck || !r.build || Date.parse(r.t) < since) continue;
-        const kind = r.targetKind === 'world' ? 'world' : 'field';
-        const key = `${r.acc}:${kind}`; const g = groups[key] || (groups[key] = { acc: r.acc, kind, list: [] });
-        g.list.push(r);
-      }
-    }
-    const med = (a) => { const x = a.filter((v) => Number.isFinite(v)).sort((p, q) => p - q); if (!x.length) return null; const m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
-    const ver = (v) => String(v || '0').split('.').map(Number).reduce((t, n) => t * 1000 + (n || 0), 0);
-    const out = {};
-    for (const [key, g] of Object.entries(groups)) {
-      // only the character's current job (a re-roll or class change starts over)
-      const job = g.list[g.list.length - 1].build.job;
-      const list = g.list.filter((r) => r.build.job === job);
-      const k = med(list.map((r) => r.calib)); if (!k) continue;
-      const per = {};
-      for (const r of list) for (const [sid, v] of Object.entries(r.hitCheck)) (per[sid] || (per[sid] = [])).push(v.x);
-      const rel = {};
-      for (const [sid, xs] of Object.entries(per)) if (xs.length >= 3) rel[sid] = med(xs) / k;
-      // the per-skill factors only re-rank skills: scale them so the build's total stays where the formula puts it
-      // (weighted by each skill's share of the real damage; the total is matched by pack / d below)
-      { const last = list[list.length - 1]; let ws = 0; let inv = 0;
-        for (const [sid, f] of Object.entries(rel)) { const w = ((last.skills || {})[sid] || {}).share || 0; if (w > 0 && f > 0) { ws += w; inv += w / f; } }
-        const H = ws && inv ? ws / inv : 1;
-        for (const sid of Object.keys(rel)) rel[sid] = +(rel[sid] / H).toFixed(3); }
-      // whole-DPS ratio and pack: only records made the way the app counts them now (1.2.2+)
-      const newer = g.kind === 'world' ? list.filter((r) => (r.activeSec || 0) >= 60 && r.ratio > 0) : list.filter((r) => ver(r.app) >= ver('1.2.2'));
-      const pack = med(newer.map((r) => r.pack));
-      const d = med(newer.map((r) => r.ratio));
-      const mobs = {}; for (const r of list.slice(-30)) if (r.mainMob) mobs[r.mainMob] = (mobs[r.mainMob] || 0) + 1;
-      const mob = Object.entries(mobs).sort((a, b) => b[1] - a[1])[0];
-      out[key] = { v: 4, job, c2: list[list.length - 1].build.c2 || '', kind: g.kind, k: +k.toFixed(3), d: d ? +d.toFixed(3) : null, pack: pack ? +pack.toFixed(2) : null, rel, mob: mob ? mob[0] : '', n: list.length, runs: list.length, fromHistory: true, at: Date.now() };
-      // per monster (fields): its own numbers once it has 5 records
-      if (g.kind === 'field') {
-        const byMob = {}; for (const r of list) if (r.mainMob) (byMob[r.mainMob] || (byMob[r.mainMob] = [])).push(r);
-        for (const [m, rs] of Object.entries(byMob)) {
-          if (rs.length < 5) continue;
-          const km = med(rs.map((r) => r.calib)); if (!km) continue; const rn = rs.filter((r) => ver(r.app) >= ver('1.2.2'));
-          out[`${g.acc}:mob:${m}`] = { ...out[key], k: +km.toFixed(3), d: med(rn.map((r) => r.ratio)) || out[key].d, pack: med(rn.map((r) => r.pack)) || out[key].pack, mob: m, n: rs.length, runs: rs.length };
-        }
-      }
-    }
-    return out;
-  }
   // old files go: self-test reports after 30 days, the monthly combat / stats files after 120 days (the bundle reads the last 2 anyway)
   function prune() {
     const rm = (dir, re, days) => { try { for (const f of fs.readdirSync(dirOf(dir))) { if (!re.test(f)) continue; const p = path.join(dirOf(dir), f); if (Date.now() - fs.statSync(p).mtimeMs > days * 864e5) fs.unlinkSync(p); } } catch { /* none */ } };
     rm('guard', /\.jsonl$/, 30); rm('selftest', /\.json$/, 30); rm('combat', /^combat-.*\.jsonl$/, 120); rm('stats', /^stats-.*\.jsonl$/, 120);
   }
-  return { prune, runSelfTest, statsTick, statsSummary, farmHistory, calibHistory, count, counters, logProblems, bundle, combatHit, combatCast, combatFlush };
+  return { prune, runSelfTest, statsTick, statsSummary, farmHistory, count, counters, logProblems, bundle, combatHit, combatCast, combatFlush };
 }
 
 module.exports = { create };
