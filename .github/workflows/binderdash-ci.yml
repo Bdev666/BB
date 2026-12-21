@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, side: win, args: '--win nsis --x64' }
+          - { os: windows-2022, side: win, args: '--win nsis --x64' }
           - { os: macos-latest, side: mac, args: '--mac --universal' }
     runs-on: ${{ matrix.os }}
     defaults: { run: { working-directory: bindertown-dash, shell: bash } }
