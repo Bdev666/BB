@@ -79,10 +79,13 @@ HUB.priceGear = async function priceGear(id, ids) {
   let missing = todo;
   for (let round = 0; round < 3 && missing.length; round++) {
     for (const x of missing) { await HUB.requestPrice(id, x, true); await HUB.sleep(round ? 800 : 450); } // eslint-disable-line no-await-in-loop
-    await HUB.sleep(2500); // eslint-disable-line no-await-in-loop
-    missing = missing.filter((x) => !g.data.itemPrices.has(x) || g.data.itemPrices.get(x).at < t0 - 5 * 60000); // shared by the market bot within 5 min = answered
+    // wait for the answers, but only as long as they take (up to 2.5 s): the asks above are spaced the same as before, so the market sees no more
+    const unanswered = () => missing.filter((x) => !g.data.itemPrices.has(x) || g.data.itemPrices.get(x).at < t0 - 5 * 60000); // shared by the market bot within 5 min = answered
+    for (let waited = 0; waited < 2500 && unanswered().length; waited += 150) await HUB.sleep(150); // eslint-disable-line no-await-in-loop
+    missing = unanswered();
   }
   HUB.selftest.count(id, 'priceAsked', todo.length); HUB.selftest.count(id, 'priceMissed', missing.length);
+  if (HUB.perf && todo.length) HUB.perf.marketAsk('priceGear', Date.now() - t0, todo.length, missing.length);
   if (todo.length) g.sysPrice = { asked: todo.length, answered: todo.length - missing.length, at: Date.now() }; // for the health panel
   if (missing.length) HUB.log.info(`acc ${id}: market gave no price for ${missing.length} piece(s) after 3 tries`);
   return todo.length;

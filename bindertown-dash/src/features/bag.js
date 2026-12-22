@@ -139,7 +139,7 @@ async function listGear(id, g, only, minimum = 0) {
     if (it.price < minimum || (only && !only.has(it.id))) continue;
     if (only && Math.abs(it.price - only.get(it.id)) > only.get(it.id) * 0.05) { skipped.push(`${it.label} (ราคาเปลี่ยน)`); continue; }
     const p = g.data.itemPrices.get(it.id);
-    if (!p?.q || !HUB.priceFresh(p)) { if (only) skipped.push(`${it.label} (ไม่มีราคาสด)`); continue; } // no fresh sales check: not listed
+    if (!HUB.freshSales(p)) { if (only) skipped.push(`${it.label} (ไม่มีประวัติขายที่ยังสด)`); continue; }
     if (room <= 0) break;
     const current = HUB.guardRules(g, it.id);
     if (!free(g, it.id) || current.action !== 'list' || current.price !== it.price) continue;
@@ -270,12 +270,14 @@ HUB.marketRecall = async function marketRecall(id, g, go) {
   return { ok: true, n, names };
 };
 HUB.marketUpkeepTick = async function marketUpkeepTick() {
+  const jobs = [];
   const s = HUB.store.data.settings; // collecting sale Gold is always safe; taking listings down only with listing on
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || g.data.stats.dead) continue;
     if (HUB.WORLD_ARENAS && HUB.WORLD_ARENAS.has(HUB.mapOf(g))) continue;
-    try { await HUB.marketUpkeep(id, g); } catch (e) { HUB.log.warn(`acc ${id}: market upkeep: ${e.message}`); } // eslint-disable-line no-await-in-loop
+    jobs.push(HUB.perAccount('marketUpkeep', id, g, () => HUB.marketUpkeep(id, g), 'bagwork'));
   }
+  await Promise.all(jobs);
 };
 
 // one run for one account; why = 'auto' | 'telegram' | 'ปุ่ม'
@@ -312,6 +314,8 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
 // every minute: an account at bagAt % or more clears its bag where it stands (normally every 10 minutes, sooner near full); never in a world-boss arena or
 // a Raid room, never with the player at the game window
 HUB.bagTick = async function bagTick() {
+  const jobs = [];
+  try { HUB.waitSweep?.(); } catch (e) { HUB.log.warn('wait sweep: ' + e.message); }
   const s = HUB.store.data.settings; if (s.bagAuto === false) return;
   const now = Date.now();
   for (const [id, g] of HUB.openGames()) {
@@ -326,12 +330,15 @@ HUB.bagTick = async function bagTick() {
     if (HUB.atWindow(g)) continue; // the player is at the game: maybe sorting by hand
     g.bagNextAt = now + 10 * 60000;
     g.bagUrgentAt = now + 3 * 60000;
-    const result = await HUB.bagRun(id, 'auto').catch((e) => HUB.log.warn(`acc ${id}: bag: ${e.message}`)); // eslint-disable-line no-await-in-loop
-    // A round trip can take minutes. The per-account busy flag keeps other accounts independent.
-    if (result && s.materialBank) HUB.materialBank(id, g).catch(e => HUB.log.warn('material bank: ' + e.message));
-    // A skipped listing alone does not free space. Back off if an urgent run made no progress.
-    if (!urgent || result?.junk || result?.listed || result?.salvaged) g.bagUrgentAt = now + 60000;
+    // A round trip can take minutes: it runs on its own for this account and the loop moves on to the next one.
+    jobs.push(HUB.perAccount('bag', id, g, async () => {
+      const result = await HUB.bagRun(id, 'auto');
+      if (result && s.materialBank) HUB.materialBank(id, g).catch(e => HUB.log.warn('material bank: ' + e.message));
+      // A skipped listing alone does not free space. Back off if an urgent run made no progress.
+      if (!urgent || result?.junk || result?.listed || result?.salvaged) g.bagUrgentAt = Date.now() + 60000;
+    }, 'bagwork'));
   }
+  await Promise.all(jobs);
 };
 
 // the player asked (Telegram /junk): the junk alone, where it stands (Premium)
@@ -424,20 +431,24 @@ HUB.lootNeedsOff = (read) => !!(read && read.saved !== undefined && (!read.saved
 // "pick up everything" (the default since 1.8.8): Normal / Magic that 1.8.3 switched off are switched back on (only those two kinds)
 HUB.lootNeedsOn = (read) => !!(read && read.saved && read.off.some((o) => LOOT_OFF.some((k) => o.includes(k))));
 HUB.lootTick = async function lootTick() {
+  const jobs = [];
   const s = HUB.store.data.settings; const off = s.lootGearOff === true;
   const now = Date.now();
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || !g.win || g.win.isDestroyed()) continue;
     if (g.lootSetAt && now - g.lootSetAt < 30 * 60000) continue; // at most every 30 min (the window opens for a moment)
     if (g.win.isFocused()) continue; // the player is at the game: not under their hands
-    const read = await HUB.pageRun(g, LOOT_READ_JS, 'LOOT_READ_JS'); // eslint-disable-line no-await-in-loop
-    if (!(off ? HUB.lootNeedsOff(read) : HUB.lootNeedsOn(read))) continue;
-    g.lootSetAt = now;
-    let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF, !off), true); } catch (e) { r = { ok: false, why: e.message }; } // eslint-disable-line no-await-in-loop
-    if (r && r.ok && r.changed.length) {
-      const kinds = r.changed.map((k) => (k === 'normal' ? 'Normal' : 'Magic')).join(' / ');
-      HUB.log.info(`acc ${id}: AUTO loot filter: ${off ? 'stopped' : 'back to'} picking up ${r.changed.join(' + ')} gear`);
-      g.data.log('other', off ? `🎒 ตั้ง AUTO ไม่เก็บอุปกรณ์ ${kinds} แล้ว` : `🎒 ตั้ง AUTO กลับมาเก็บอุปกรณ์ ${kinds} แล้ว (เก็บทุกอย่าง แล้วขาย/ย่อย)`);
-    } else if (!r || !r.ok) HUB.log.info(`acc ${id}: AUTO loot filter: could not set (${(r && r.why) || '?'})`);
+    jobs.push(HUB.perAccount('loot', id, g, async () => {
+      const read = await HUB.pageRun(g, LOOT_READ_JS, 'LOOT_READ_JS');
+      if (!(off ? HUB.lootNeedsOff(read) : HUB.lootNeedsOn(read))) return;
+      g.lootSetAt = now;
+      let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF, !off), true); } catch (e) { r = { ok: false, why: e.message }; }
+      if (r && r.ok && r.changed.length) {
+        const kinds = r.changed.map((k) => (k === 'normal' ? 'Normal' : 'Magic')).join(' / ');
+        HUB.log.info(`acc ${id}: AUTO loot filter: ${off ? 'stopped' : 'back to'} picking up ${r.changed.join(' + ')} gear`);
+        g.data.log('other', off ? `🎒 ตั้ง AUTO ไม่เก็บอุปกรณ์ ${kinds} แล้ว` : `🎒 ตั้ง AUTO กลับมาเก็บอุปกรณ์ ${kinds} แล้ว (เก็บทุกอย่าง แล้วขาย/ย่อย)`);
+      } else if (!r || !r.ok) HUB.log.info(`acc ${id}: AUTO loot filter: could not set (${(r && r.why) || '?'})`);
+    }, 'bagwork'));
   }
+  await Promise.all(jobs);
 };

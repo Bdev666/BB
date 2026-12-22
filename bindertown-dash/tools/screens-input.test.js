@@ -12,6 +12,27 @@ test('Esc with no dialog: stops control, never sent', () => { assert.strictEqual
 test('Esc with the review dialog open: the dialog cancels first, control stays as it was', () => { assert.strictEqual(k({ key: 'Escape', reviewOpen: true }), 'review'); assert.strictEqual(k({ key: 'a', reviewOpen: true }), 'review'); assert.strictEqual(k({ key: 'Escape', modalOpen: true }), 'review'); });
 console.log(`screens input tests passed (${pass})`);
 
+test('account status opens without video and capture stops on leaving the watch page', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const path = require('node:path');
+  const requests = [];
+  const script = fs.readFileSync(path.join(__dirname, '../src/dashboard/screens.js'), 'utf8');
+  vm.runInNewContext(script + `
+    renderScreens = () => {};
+    screensShown(true);
+    toggleScreenPreviews();
+    screensShown(false);
+    screensShown(true);
+    openScreens([1]);
+  `, {
+    selected: 1, detail: null, state: { accounts: [{ id: 1, status: 'online' }] },
+    document: { hidden: false },
+    dash: { invoke: (command, ids) => { if (command === 'screens') requests.push(Array.from(ids)); } }
+  });
+  assert.deepStrictEqual(requests, [[], [1], [], [], [1]]);
+});
+
 // A real game popup owns the foreground. Stop native capture, including polls,
 // and restore only the most recent selection when the dashboard takes focus.
 {
@@ -59,3 +80,65 @@ console.log(`screens input tests passed (${pass})`);
   assert.ok(/\['blur', 'hide', 'minimize', 'closed'\]\) win\.on\(ev, resumeIdle\)/.test(src));
   console.log('screens popup resume tests passed');
 }
+
+// A slow fallback capture must not stack up or replace a newer live frame.
+async function testCaptureFallback() {
+  const H = require('../src/core/hub');
+  const sent = [];
+  let poll, onFrame, finishCapture, captures = 0;
+  let now = 1000;
+  let visible = true;
+  const image = (name) => ({
+    isEmpty: () => false,
+    getSize: () => ({ width: 100, height: 100 }),
+    toJPEG: () => name
+  });
+  H.dashboard = {
+    isDestroyed: () => false,
+    isVisible: () => visible,
+    isMinimized: () => false,
+    webContents: { send: (_channel, frame) => sent.push(frame.jpg) }
+  };
+  H.games = new Map([[1, { win: { isDestroyed: () => false, webContents: {
+    isDestroyed: () => false,
+    beginFrameSubscription: (_onlyDirty, callback) => { onFrame = callback; },
+    endFrameSubscription: () => {},
+    capturePage: () => { captures++; return new Promise((resolve) => { finishCapture = resolve; }); }
+  } } }]]);
+  const setIntervalActual = global.setInterval;
+  const dateNowActual = Date.now;
+  try {
+    global.setInterval = (callback) => { poll = callback; return null; };
+    H.screensWatch([1]);
+    global.setInterval = setIntervalActual;
+    Date.now = () => now;
+    const slow = poll();
+    now += 1000;
+    poll();
+    assert.strictEqual(captures, 1);
+    onFrame(image('live'));
+    finishCapture(image('stale fallback'));
+    await slow;
+    assert.deepStrictEqual(sent, ['live']);
+
+    now += 1000;
+    const hidden = poll();
+    visible = false;
+    finishCapture(image('hidden fallback'));
+    await hidden;
+    assert.deepStrictEqual(sent, ['live']);
+
+    visible = true;
+    now += 1000;
+    const still = poll();
+    finishCapture(image('still image'));
+    await still;
+    assert.deepStrictEqual(sent, ['live', 'still image']);
+    console.log('screens fallback tests passed');
+  } finally {
+    global.setInterval = setIntervalActual;
+    Date.now = dateNowActual;
+    H.screensWatch([]);
+  }
+}
+testCaptureFallback().catch((error) => { console.error(error); process.exitCode = 1; });

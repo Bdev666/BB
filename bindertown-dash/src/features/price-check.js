@@ -126,8 +126,8 @@ HUB.priceCheckText = function priceCheckText(r) {
   const mark = d.ins || d.set || d.quality || d.sign || d.tide || d.invested;
   const ref = (k && k.fair) || 0; const askLow = Math.max((r.ins && r.ins.clean.low) || 0, (r.set && r.set.clean.low) || 0);
   if (mark) L.push(`🛡 โปรแกรมไม่ย่อย ไม่ลงขาย ชิ้นนี้เอง (มี${d.insName ? ' Inscription' : ''}${d.setName ? ' Set' : ''}${d.invested ? ' งานที่ลงไป' : ''}${!d.ins && !d.set && !d.invested ? 'เครื่องหมายพิเศษ' : ''})${askLow && ref && askLow >= ref * 3 ? ` · ชิ้นแบบเดียวกันตั้งขาย ≥ ${G(askLow)} G สูงกว่าราคาชนิดนี้ ${Math.floor(askLow / ref)} เท่า: น่าจะมีค่าจาก ${d.insName || d.setName}` : ''}`);
-  else if (k && k.sellable && k.ask >= (HUB.store.data.settings.listMin ?? 100000)) L.push(`🏷 ขายออกจริงพอ: โปรแกรมจะลงตลาด ~${G(k.ask)} G (ครั้งเดียว ขายไม่ออกใน 24 ชม. → ย่อย)`);
-  else if (k && k.fair >= (HUB.store.data.settings.listMin ?? 100000)) L.push('📦 มีค่าแต่ตอนนี้ขายไม่ออก: โปรแกรมเก็บไว้ก่อน');
+  else if (k && k.sellable && k.ask >= (HUB.store.data.settings.listMin ?? 1000000)) L.push(`🏷 ขายออกจริงพอ: โปรแกรมจะลงตลาด ~${G(k.ask)} G (ครั้งเดียว ขายไม่ออกใน 24 ชม. → ย่อย)`);
+  else if (k && k.fair >= (HUB.store.data.settings.listMin ?? 1000000)) L.push('📦 มีค่าแต่ตอนนี้ขายไม่ออก: โปรแกรมเก็บไว้ก่อน');
   else L.push('🔨 ราคาขายจริงต่ำ: โปรแกรมจะย่อย (Gold + ลุ้น Essence)');
   return L;
 };

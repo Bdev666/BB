@@ -99,7 +99,7 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
         if (blockedWhy(g, item.key)) continue;
         const verdict = item.key.includes('#') && HUB.guardRules(g, item.key);
         if (verdict.action === 'list' && verdict.price >= 1000000) list.set(item.key, verdict.price);
-        else if (HUB.noMarketValue(g, item.key) && (!verdict || verdict.action === 'salvage')) cheap.push(item);
+        else if ((HUB.noMarketValue(g, item.key) || (action === 'salvage' && HUB.cheapForSalvage?.(g,item.key))) && (!verdict || verdict.action === 'salvage')) cheap.push(item);
         else held++;
       }
       if (list.size) {

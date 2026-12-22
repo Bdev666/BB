@@ -36,3 +36,16 @@ H.charName = (id, g) => (g && g.data && g.data.stats && g.data.stats.name) || ((
 H.inEvent = (g) => !!((H.WORLD_ARENAS && H.mapOf && H.WORLD_ARENAS.has(H.mapOf(g))) || (H.inRaid && H.inRaid(g)));
 // in the game, online, not a demo: what every bot round starts from
 H.playing = (g) => !!(g && g.inGame && !g.demo && g.status === 'online');
+
+// Each account runs its own sequence. A job for one account (a bag round trip, a respawn press, a market collect) is started on its own
+// and never awaited by the loop, so a slow or stuck account cannot hold up the others. One job per name per account at a time.
+// Returns a promise that never rejects (errors are logged against the account); a tick collects them with Promise.all so every account
+// is already running when it waits. null = this account is still busy with the same job (not stacked).
+// group (optional): jobs that share one account's bag / market / window (bag, marketUpkeep, loot) pass the same group so they never start inside
+// each other for that account; default = the job's own name. The keeper is its own group: a death rescue must never wait for a bag trip.
+H.perAccount = (name, id, g, job, group) => {
+  const key = `_job_${group || name}`;
+  if (!g || g[key]) return null;
+  g[key] = Date.now();
+  return Promise.resolve().then(job).catch((e) => { if (H.log) H.log.warn(`acc ${id}: ${name}: ${(e && e.message) || e}`); }).finally(() => { g[key] = 0; });
+};

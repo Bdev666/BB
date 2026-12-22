@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const STATS_KEYS = ['fights', 'calib', 'farm', 'marketHist', 'worldLen', 'marketLedger'];
+const STATS_KEYS = ['fights', 'calib', 'farm', 'marketHist', 'worldLen', 'marketLedger', 'waitSince'];
 const DEFAULTS = {
   accounts: [{ id: 1, name: 'บัญชี 1' }],
   nextId: 2,
@@ -26,7 +26,8 @@ const DEFAULTS = {
     materialBank: false, materialWalk: true,
     autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)
     autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
-    autoList: true, listMin: 100000,     // ... gear with a real market sale at or over this: the central market (Premium)
+    marketFloor216: true,
+    autoList: true, listMin: 1000000, waitMaxHours: 24,     // ... gear with a real market sale at or over this: the central market (Premium)
     autoReprice: true,       // ... a listing that will not sell (the player's own too): taken down and listed again at the market's real price
     // the in-app bots (the 🤖 panel): each can be switched off; the program reviewer's gate (diamonds, locks, prices) is always on
     watcher: true, watcherHourly: false, marketBot: true, keeper: true, keeperRespawn: true, keeperKick: true, keeperTell: true, auditReview: true,
@@ -133,6 +134,18 @@ class Store {
       }
       // 16 Dec 14:50, the player's log: 1.8.3 unlocked 96 locked pieces (a one-time "old rules" clean-up that also took the player's own
       // locks) and the bag run then salvaged / listed them. Salvage and listing are off for everyone until the player turns them on again.
+      // Restore the requested one-million threshold for the reported ten-million configuration once.
+      if (!saved.settings?.marketFloor216) {
+        if (this.data.settings.listMin === 10000000) this.data.settings.listMin = 1000000;
+        this.data.settings.marketFloor216 = true;
+      }
+      // 21 Dec, the owner: the central market has only 40 slots, so only a piece worth 1,000,000 G or more that is SURE to sell (marketQuote) is
+      // listed; everything under it is salvaged. The old built-in lower values (10k / 100k) move up once; a number the player typed stays.
+      if (!this.data.settings.listFloor1m) {
+        const st = this.data.settings;
+        if ([10000, 100000].includes(st.listMin)) st.listMin = 1000000;
+        st.listFloor1m = true;
+      }
       if (!this.data.settings.safeBag1) { const st = this.data.settings; st.autoSalvage = false; st.autoList = false; st.safeBag1 = true; }
       // 16 Dec, the player: "pick up everything, salvage it or sell it - skipping the pickup loses income, keep it simple". One rule:
       // locked / marked / invested = never touched; sells for real = the market; the rest = salvaged. Pickup of everything back on.
@@ -148,7 +161,7 @@ class Store {
       if (!this.needsScrub) { try { const d = path.dirname(this.file); this.needsScrub = fs.readdirSync(d).some((f) => /^config\.json\.(bak|tmp|broken-\d+)$/.test(f) && hasPlainToken(fs.readFileSync(path.join(d, f), 'utf8'))); } catch { /* no folder yet */ } } }
     delete this.data.settings.aiKey; delete this.data.settings.aiKeyEnc; delete this.data.settings.aiChat; // 2.0.6's AI key: gone with the AI
     if (!Array.isArray(this.data.accounts)) this.data.accounts = structuredClone(DEFAULTS.accounts);
-    // what the app learns while it runs (boss fights, Build Lab calibration, farm ledger, market history, event lengths) lives
+    // what the app learns while it runs (boss fights, farm ledger, market history, event lengths) lives
     // in stats.json: config.json stays small (settings + accounts) and is rewritten only with them; an older config that
     // still holds them hands them over once
     this.statsFile = path.join(path.dirname(this.file), 'stats.json');
@@ -158,6 +171,10 @@ class Store {
     }
   }
   save() {
+    const t0 = process.hrtime.bigint();
+    try { return this._save(); } finally { if (Store.onSave) { try { Store.onSave(Number(process.hrtime.bigint() - t0) / 1e6); } catch { /* meter only */ } } }
+  }
+  _save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const cfg = { ...this.data }; const st = {};

@@ -4,9 +4,13 @@ const H = require('../src/core/hub');
 const adapter = require('../src/game-adapter');
 for (const f of ['commands','guard','market-listings','bag','by-name','auditor']) require('../src/features/' + f);
 const key = 'axe_t12|rare#unique';
-const fresh = () => ({ at:Date.now(), last:250000, q:{ src:'sales', fair:250000, ask:250000, sure:true, days:1, sold7:7, sold14:14 } });
+const listingPrice = 1250000;
+const fresh = () => ({ at:Date.now(), last:listingPrice, q:{ src:'sales', fair:listingPrice, ask:listingPrice, sellable:true, sure:true, days:1, sold7:7, sold14:14 } });
 function reset() {
-  const g = {accId:1, inGame:true, status:'online', pending:[], win:{isDestroyed:()=>false},
+  let captures = 0;
+  const g = {accId:1, inGame:true, status:'online', pending:[], win:{
+    isDestroyed:()=>false, webContents:{capturePage:()=>{ captures++; assert.fail('market pricing must not capture the game window'); }}
+  },
     adapter:{inv:new Map([[key,1]]),bound:new Set(),locks:new Set()},
     data:{stats:{weightPct:91},log(){},itemPrices:new Map([[key,fresh()]])}};
   const sent = [];
@@ -15,35 +19,61 @@ function reset() {
     baseOf:adapter.baseOf,rarityOf:adapter.rarityOf,pretty:adapter.pretty,log:{info(){},warn(){}},sleep:async()=>{},
     priceGear:async()=>{},pushState(){},isPremium:()=>true,guardDoneToday:()=>({salvaged:[]}),
     sendInput:async (_,m)=>{sent.push(m);return true;}});
-  return {g,sent};
+  return {g,sent,captureCount:()=>captures};
 }
 (async () => {
   {
+    const {sent,captureCount} = reset();
+    const realSetTimeout = global.setTimeout;
+    try {
+      global.setTimeout = callback => callback();
+      assert(await H.requestPrice(1,key,'live'));
+    } finally { global.setTimeout = realSetTimeout; }
+    assert.deepEqual(sent.map(message => [message.type, message.itemId]), [
+      ['marketItem', key], ['marketGuide', key]
+    ]);
+    assert.equal(captureCount(),0);
+  }
+  {
     const {g,sent} = reset();
+    const p = {at:Date.now(),last:22000,q:{src:'sales',sold14:3,soldAny:3,fair:22000,ask:22000}};
+    g.data.itemPrices.set(key,p);
+    H.sendInput = async (_,m) => { sent.push(m); g.adapter.inv.delete(m.itemId); return true; };
+    const run = () => H.gameCommand(1,'salvage',{itemIds:[key],onlyWorthless:true,automatic:true});
+    const ok = await run();
+    assert.deepEqual(ok.confirmed,[key]);
+    g.adapter.inv.set(key,1);
+    p.q.fair = 2000000;
+    await run();
+    assert.equal(sent.length,1,'recheck price immediately before salvage');
+  }
+  {
+    const {g,sent,captureCount} = reset();
     const r = await H.bagRun(1);
     assert.deepEqual(sent.map(m=>m.type),['marketList'],'never salvage after an unanswered listing');
+    assert.equal(captureCount(),0);
     assert.equal(H.bagLedger(1).fees,0); assert.equal(H.bagLedger(1).listedN,0);
     assert.equal(r.ok,false); assert.equal(H.account(1).bdOnce,undefined);
     await H.bagRun(1); assert.equal(sent.length,1,'no retry while waiting');
     assert.equal(H.auditCheck(1,{type:'salvage',itemId:key}).ok,false);
     assert.equal(g.adapter.inv.get(key),1);
     g.adapter.inv.delete(key);
-    const row = {itemId:key,qty:1,price:250000,at:Date.now()};
+    const row = {itemId:key,qty:1,price:listingPrice,at:Date.now()};
     H.onMyListings(1,[row]); H.onMyListings(1,[row]);
-    assert.equal(H.bagLedger(1).fees,2500,'late board confirmation counts exactly once');
+    assert.equal(H.bagLedger(1).fees,12500,'late board confirmation counts exactly once');
     assert.equal(H.bagLedger(1).listedN,1);
   }
   {
     const {g,sent} = reset();
     H.sendInput = async (_,m) => { sent.push(m); g.lastMarket = {ok:true,at:Date.now()}; g.adapter.inv.delete(key); return true; };
     const r = await H.bagRun(1);
-    assert.equal(r.listed,1); assert.equal(H.bagLedger(1).fees,2500);
+    assert.equal(r.listed,1); assert.equal(H.bagLedger(1).fees,12500);
     assert.equal(H.guardRules(g,key).action,'wait');
     g.pending = []; g.adapter.inv.set(key,1);
     assert.equal(H.guardRules(g,key).action,'list','manual recall is not a failed sale');
     H.account(1).bdUnsold = [key];
     assert.equal(H.guardRules({...g,accId:2},key).action,'list');
-    assert.equal(H.guardRules(g,key).action,'salvage');
+    assert.equal(H.guardRules(g,key).action,'wait','an unsold item above the market floor is kept for review');
   }
   {
     const {g,sent} = reset();
@@ -170,13 +200,16 @@ function reset() {
     assert.equal((await H.gameCommand(1,'sellNpc',{items:[{itemId:'drop_hide',qty:2}]})).ok,false);
   }
   {
-    // a listing taken down is marked 'unsold' as soon as the cancel is sent, so a piece that returns late is salvaged, never relisted
+    // A listing below the market floor is marked unsold at cancellation and salvaged when it returns late.
     const {g,sent} = reset();
+    const lowPrice = 250000;
+    const quote = fresh();
+    g.data.itemPrices.set(key, { ...quote, last: lowPrice, q: { ...quote.q, fair: lowPrice, ask: lowPrice } });
     H.account(1).bdListed = [key.slice(key.lastIndexOf('#') + 1)];
     H.marketMiss = () => {};
     H.sendInput = async (_,m) => {
       sent.push(m);
-      if (m.type === 'marketQuery') g.myListings = {list:[{id:'L1',itemId:key,qty:1,price:250000,at:Date.now() - 25 * 3600000}],at:Date.now(),pending:0,soldToday:0};
+      if (m.type === 'marketQuery') g.myListings = {list:[{id:'L1',itemId:key,qty:1,price:lowPrice,at:Date.now() - 25 * 3600000}],at:Date.now(),pending:0,soldToday:0};
       return true;
     };
     g.adapter.inv.delete(key);

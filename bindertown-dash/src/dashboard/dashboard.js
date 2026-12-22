@@ -808,19 +808,6 @@ function renderHighValue() {
   });
 }
 
-// ---------- Build Lab: strongest skill build for farming / bosses (the game's own calculator) ----------
-
-
-
-
-
-
-
-
-
-
-
-
 // ---------- top level ----------
 // Draw at most once per animation frame, whatever triggered it
 let renderQueued = false;

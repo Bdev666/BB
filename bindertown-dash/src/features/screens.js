@@ -16,17 +16,21 @@ function dashboardShown() {
 function budget() { const n = watched.size; return { every: n <= 1 ? 33 : n === 2 ? 50 : 66, width: n <= 1 ? 1280 : 960 }; }
 function start(id) {
   const g = HUB.games.get(id); if (!g || !g.win || g.win.isDestroyed()) return false;
-  const wc = g.win.webContents; const w = { wc, at: 0, frames: 0, encMs: 8 };
+  const wc = g.win.webContents; const w = { wc, at: 0, frames: 0, encMs: 8, capturing: false };
   // a still page paints nothing new (the game's sleep screen): one plain capture after a second without a frame, so the screen never stays black
-  w.poll = setInterval(() => {
-    if (watched.get(id) !== w || !dashboardShown() || wc.isDestroyed() || Date.now() - w.at < 1000) return;
+  w.poll = setInterval(async () => {
+    if (w.capturing || watched.get(id) !== w || !dashboardShown() || wc.isDestroyed() || Date.now() - w.at < 1000) return;
     w.at = Date.now();
-    wc.capturePage().then((img) => {
-      if (watched.get(id) !== w || img.isEmpty()) return;
+    w.capturing = true;
+    const framesAtRequest = w.frames;
+    try {
+      const img = await wc.capturePage();
+      if (watched.get(id) !== w || w.frames !== framesAtRequest || !dashboardShown() || img.isEmpty()) return;
       const { width } = budget(); const sz = img.getSize(); const small = sz.width > width ? img.resize({ width, quality: 'good' }) : img; const s2 = small.getSize();
-      if (dashboardShown()) HUB.dashboard.webContents.send('dash:frame', { id, jpg: small.toJPEG(68), w: s2.width, h: s2.height });
+      HUB.dashboard.webContents.send('dash:frame', { id, jpg: small.toJPEG(68), w: s2.width, h: s2.height });
       w.frames++;
-    }).catch(() => {});
+    } catch { /* window closing or capture unavailable */ }
+    finally { w.capturing = false; }
   }, 1000);
   g.screenOn = true; if (HUB.syncVisibility) HUB.syncVisibility(g); // the game draws at its full rate while it is watched
   watched.set(id, w);

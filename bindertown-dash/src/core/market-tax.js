@@ -65,7 +65,7 @@ function dayLedger(sales, startBefore) {
   return { rows, gross, tax, net, fees, keep: net - fees, soldAfter: before, estimate, known };
 }
 
-// the source of the functions above, for a page that cannot require() (same idea as card-rules.js)
+// the source of the functions above, for a page that cannot require()
 const INLINE = [saleTax, listingFee, thaiDay, dayLedger].map(String).join('\n');
 
 module.exports = { TAX_META, UNCONFIRMED, BASE_RATE, PREMIUM_RATE, BANDS, saleTax, listingFee, thaiDay, dayLedger, INLINE };

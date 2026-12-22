@@ -55,7 +55,7 @@
   <!-- 01 จอเฝ้าฟาร์ม -->
   <section id="pg-watch" class="page" aria-labelledby="h-watch">
     <div class="titlebar">
-      <div><p class="eyebrow">01 / จอสด</p><h1 id="h-watch">จอเฝ้าฟาร์ม</h1><p class="muted">เลือกบัญชีจากแถบด้านล่าง หรือกดสัญญาณด้านขวาเพื่อไปจอที่มีเรื่อง · ดูภาพอย่างเดียวไม่ส่งอะไรเข้าเกม</p></div>
+      <div><h1 id="h-watch">จอเฝ้าฟาร์ม</h1><p class="muted">ดูสถานะบัญชีได้ทันที กดเปิดภาพเกมเมื่อต้องการดูจอสด</p></div>
       <div class="switch" role="group" aria-label="รูปแบบจอ">
         <button id="v-single" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>จอเดียว</button>
         <button id="v-grid" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-tiles"/></svg>จอรวม</button>
@@ -67,6 +67,7 @@
         <header class="vhead">
           <div><span class="mono" id="v-num">จอ –</span><b id="v-name">–</b><span class="status" id="v-status">–</span></div>
           <div class="vtools"><span class="mono" id="v-age"></span>
+            <button id="v-live" class="ghost-btn" aria-pressed="false">เปิดภาพเกม</button>
             <button id="v-control" class="ctl-btn" aria-pressed="false" title="ให้จอนี้รับเมาส์และคีย์บอร์ด (กด Esc เพื่อหยุด)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span>เล่นจอนี้</span></button>
             <button id="v-window" class="ghost-btn" title="เปิดเป็นหน้าต่างแยก (ใช้ GPU ของเกมเอง เหมาะกับตีบอส/ลงดัน)"><svg class="ico" aria-hidden="true"><use href="#i-window"/></svg><span>หน้าต่างแยก</span></button>
           </div>
@@ -263,7 +264,6 @@
   </dialog>
 
   <script src="maps.js"></script>
-  <script src="lab.js"></script>
   <script src="market.js"></script>
   <script src="farmlab.js"></script>
   <script src="sleep.js"></script>

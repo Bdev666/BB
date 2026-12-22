@@ -5,7 +5,7 @@ const HUB = require('../core/hub');
 HUB.mapOf = (g) => (g.data && g.data.stats && g.data.stats.map) || '';
 
 HUB.onWorldBoss = function onWorldBoss(v) {
-  // the event's real length (start -> end) for the Build Lab
+  // the event's real length (start -> end)
   if (v.state === 'live' && v.startAt && v.endsAt && v.endsAt > v.startAt && HUB.WORLD_TYPES[v.kind]) {
     const wl = HUB.store.data.worldLen || (HUB.store.data.worldLen = {});
     const sec = Math.round((v.endsAt - v.startAt) / 1000);

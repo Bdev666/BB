@@ -112,9 +112,8 @@ HUB.keeperCheck = async function keeperCheck(id, g) {
 };
 
 HUB.keeperTick = async function keeperTick() {
-  for (const [id, g] of HUB.openGames()) {
-    try { await HUB.keeperCheck(id, g); } catch (e) { HUB.log.warn(`acc ${id}: keeper: ${e.message}`); } // eslint-disable-line no-await-in-loop
-  }
+  // every account on its own: one waiting on a respawn press or a reload never holds the others up
+  await Promise.all(HUB.openGames().map(([id, g]) => HUB.perAccount('keeper', id, g, () => HUB.keeperCheck(id, g))));
 };
 HUB.keeperText = function keeperText() {
   const TH = { ok: '✅', learn: '📚', watch: '👀', fix: '🔧', wait: '⏳', off: '⏸' };

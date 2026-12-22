@@ -91,26 +91,113 @@ HUB.bountyStatus = function bountyStatus(g) { const b = g.bounty; return b ? { o
 HUB.bountyStart = async function bountyStart(id, on = true) {
   const g = HUB.games.get(id); if (!g || !g.inGame || g.demo) return { ok: false, error: 'บัญชีนี้ยังไม่ได้เข้าเกม' };
   if (!on) { if (g.bounty) { g.bounty.on = false; g.bounty.phase = 'off'; await bountyRestore(g, id); } HUB.log.info(`acc ${id}: bounties off`); HUB.pushState(); return { ok: true }; }
-  g.bounty = { on: true, phase: 'start', claimedN: 0, skip: [], at: Date.now(), note: '' };
+  const bounty = g.bounty = { on: true, phase: 'start', claimedN: 0, skip: [], at: Date.now(), note: '' };
   await HUB.sendInput(id, { type: 'huntQuery' });
   HUB.log.info(`acc ${id}: bounties on`);
   HUB.pushState();
-  setTimeout(() => bountyStep(id), 1500);
+  setTimeout(() => { if (g.bounty === bounty) queueBountyStep(id, g); }, 1500);
   return { ok: true };
 };
-async function bountyClaimDone(id, list) {
-  const g = HUB.games.get(id); let n = 0;
-  for (const b of list || []) {
-    if (!b.id || b.claimed || b.prog < b.need) continue;
+const claimable = (quest) => quest.id && !quest.claimed && quest.prog >= quest.need;
+const claimDay = (g) => g.hunt?.day || new Date(Date.now()).toISOString().slice(0, 10);
+function confirmClaims(id, g, ids) {
+  for (const bid of ids) {
+    const claim = g.claimSent?.get(bid);
+    if (!claim || claim.confirmed || claim.day !== claimDay(g)) continue;
+    claim.confirmed = true;
+    if (claim.run && g.bounty === claim.run) claim.run.claimedN = (claim.run.claimedN || 0) + 1;
+    HUB.selftest.count(id, 'bountyClaims', 1);
+  }
+}
+async function bountyClaimDone(id, list, run = null) {
+  const g = HUB.games.get(id);
+  const ownsTurn = () => HUB.games.get(id) === g && g?.inGame &&
+    (run ? g.bounty === run && run.on : !g.bounty?.on && HUB.store.data.settings.bountyAutoClaim !== false);
+  let sentAny = false, sendFailed = false;
+  for (const b of list) {
+    if (!ownsTurn()) return false;
+    if (!claimable(b) || g.hunt?.claimed.includes(b.id)) continue;
     // one claim per bounty per 10 min: a claim the server turned down (16 Dec log: the party task needs 150, it was sent every 20 s
     // at 40) is not sent again and again
-    const sent = g.claimSent || (g.claimSent = {}); if (sent[b.id] && Date.now() - sent[b.id] < 10 * 60000) continue; sent[b.id] = Date.now();
-    HUB.farmDirty(g); await HUB.sendInput(id, { type: 'bountyClaim', id: b.id }); // eslint-disable-line no-await-in-loop
-    n++; HUB.log.info(`acc ${id}: bounty claimed ${b.id} (${b.name || b.map || HUB.bountyLabel(b.id) || (g.bounty && g.bounty.cur && g.bounty.cur.name) || 'name not read'})`);
+    const sent = g.claimSent || (g.claimSent = new Map());
+    const previous = sent.get(b.id);
+    const day = claimDay(g);
+    if (previous?.day === day && (previous.confirmed || Date.now() - previous.at < 10 * 60000)) continue;
+    const claim = { at: Date.now(), day, run, confirmed: false };
+    sent.set(b.id, claim);
+    HUB.farmDirty(g);
+    if (!(await HUB.sendInput(id, { type: 'bountyClaim', id: b.id }))) { // eslint-disable-line no-await-in-loop
+      if (!claim.confirmed) sent.delete(b.id);
+      sendFailed = true;
+      continue;
+    }
+    if (!ownsTurn()) return false;
+    sentAny = true;
+    HUB.log.info(`acc ${id}: bounty claim sent ${b.id} (${b.name || b.map || HUB.bountyLabel(b.id) || run?.cur?.name || 'name not read'})`);
     await HUB.sleep(500); // eslint-disable-line no-await-in-loop
   }
-  if (n) { if (g.bounty) g.bounty.claimedN = (g.bounty.claimedN || 0) + n; HUB.selftest.count(id, 'bountyClaims', n); await HUB.sendInput(id, { type: 'huntQuery' }); }
-  return n;
+  if (sentAny && ownsTurn()) await HUB.sendInput(id, { type: 'huntQuery' });
+  return !sendFailed;
+}
+function huntBounties(hunt, current) {
+  if (!hunt) return [];
+  return Object.entries(hunt.prog).map(([id, prog]) => ({
+    id, prog, need: id === current?.id ? current.need : HUB.bountyNeed(id), claimed: hunt.claimed.includes(id)
+  }));
+}
+function claimHunt(id, g) {
+  const hunt = g.hunt;
+  if (!hunt || g.huntClaimSnapshot === hunt || g.bounty?.on || HUB.store.data.settings.bountyAutoClaim === false) return;
+  const job = HUB.perAccount('bounty claim', id, g, async () => {
+    if (await bountyClaimDone(id, huntBounties(hunt))) g.huntClaimSnapshot = hunt;
+  });
+  if (job) job.then(() => { if (HUB.games.get(id) === g && g.inGame && g.hunt !== hunt) claimHunt(id, g); });
+}
+function queueBountyStep(id, g) {
+  const bounty = g.bounty;
+  if (!bounty?.on) return;
+  if (bounty.busy) { bounty.stepPending = true; return; }
+  void bountyStep(id);
+}
+HUB.bountyOnHunt = function bountyOnHunt(id, g, event) {
+  const previous = g.hunt;
+  const hunt = g.hunt = { day: event.day, prog: event.progById || {}, claimed: event.claimedIds || [], at: Date.now() };
+  if (!g.inGame || g.demo) return;
+  confirmClaims(id, g, hunt.claimed);
+  const bounty = g.bounty;
+  if (!bounty?.on) { claimHunt(id, g); return; }
+  const current = bounty.cur;
+  if (current && previous?.prog[current.id] !== hunt.prog[current.id]) bounty.killsSinceProgress = 0;
+  const wasFinished = (quest) => previous?.day === hunt.day &&
+    ((previous?.prog[quest.id] ?? 0) >= quest.need || previous?.claimed.includes(quest.id));
+  const newFinish = huntBounties(hunt, current).some((quest) => quest.prog >= quest.need && !quest.claimed && !wasFinished(quest));
+  const waitingId = current?.id || bounty.claimWaitingId;
+  if (newFinish || (waitingId && hunt.claimed.includes(waitingId) && !previous?.claimed.includes(waitingId))) queueBountyStep(id, g);
+};
+// Local kills can prompt a progress query. Only server progress can trigger a claim.
+HUB.bountyOnKill = function bountyOnKill(id, g, event) {
+  const bounty = g.bounty, current = bounty?.cur;
+  if (!bounty?.on || bounty.phase !== 'hunt' || !current) return;
+  const matchesTarget = (event.mob && event.mob === MOB_BY_NAME[current.name]) || event.target === current.name;
+  if (!matchesTarget) return;
+  const progress = g.hunt?.prog[current.id] ?? current.prog;
+  if (progress >= current.need) return;
+  bounty.killsSinceProgress = (bounty.killsSinceProgress || 0) + 1;
+  const now = Date.now();
+  if (progress + bounty.killsSinceProgress < current.need || now - (bounty.verifyAt || 0) < 2000) return;
+  bounty.verifyAt = now;
+  return HUB.sendInput(id, { type: 'huntQuery' });
+};
+function waitingForClaim(g, bounty, list) {
+  const current = bounty.cur;
+  const row = current ? list.find((b) => b.id === current.id) : list.find((b) => b.map && claimable(b));
+  const quest = current || row;
+  bounty.claimWaitingId = null;
+  if (!quest || row?.claimed || g.hunt?.claimed.includes(quest.id)) return false;
+  if ((g.hunt?.prog[quest.id] ?? 0) < quest.need && !(row && claimable(row))) return false;
+  bounty.claimWaitingId = quest.id;
+  bounty.note = `รอเกมยืนยันรับรางวัล ${quest.name}`;
+  return true;
 }
 async function bountyStep(id) {
   const g = HUB.games.get(id); const B = g && g.bounty;
@@ -118,11 +205,19 @@ async function bountyStep(id) {
   if (!HUB.mayAct(g, 'bounty')) { B.note = HUB.waitNote(g) || 'พักไว้'; return; } // a world boss (or the way back from it) first
   B.busy = true;
   try {
+    const fromServer = huntBounties(g.hunt, B.cur).filter(claimable);
+    await bountyClaimDone(id, fromServer, B);
+    if (g.bounty !== B || !B.on) return;
     const list = await bountyList(id);
+    if (g.bounty !== B || !B.on) return;
     if (!list || !list.length) { B.note = 'อ่านหน้าค่าหัวไม่ได้'; return; }
     // the hunt window shows the last progress it got: merge the server's numbers in
     if (g.hunt) for (const b of list) { if (g.hunt.prog[b.id] != null) b.prog = Math.min(b.need, g.hunt.prog[b.id]); if (g.hunt.claimed.includes(b.id)) b.claimed = true; }
-    await bountyClaimDone(id, list);
+    confirmClaims(id, g, list.filter((b) => b.claimed).map((b) => b.id));
+    const serverIds = new Set(fromServer.map((b) => b.id));
+    await bountyClaimDone(id, list.filter((b) => !serverIds.has(b.id)), B);
+    if (g.bounty !== B || !B.on) return;
+    if (waitingForClaim(g, B, list)) return;
     const lv = Number(g.data.stats.level) || 0; const here = HUB.mapOf(g);
     B.later = B.later || {};
     const doable = list.filter((b) => b.map && !b.claimed && b.prog < b.need && !B.skip.includes(b.id) && (!b.hi || b.hi <= lv + 2));
@@ -143,7 +238,7 @@ async function bountyStep(id) {
     // stay on the current one while it is not finished; else the one on this map; else the easiest
     let cur = B.cur && open.find((b) => b.id === B.cur.id);
     if (!cur) cur = open.find((b) => b.map === here) || open.slice().sort((a, b) => a.hi - b.hi)[0];
-    if (!B.cur || B.cur.id !== cur.id) { B.cur = cur; B.phase = 'pick'; B.travelAt = 0; B.progAt = Date.now(); HUB.log.info(`acc ${id}: bounty -> ${cur.name} x${cur.need} at ${cur.map} (${cur.prog}/${cur.need})`); }
+    if (!B.cur || B.cur.id !== cur.id) { B.cur = cur; B.phase = 'pick'; B.travelAt = 0; B.progAt = Date.now(); B.killsSinceProgress = 0; HUB.log.info(`acc ${id}: bounty -> ${cur.name} x${cur.need} at ${cur.map} (${cur.prog}/${cur.need})`); }
     if (B.cur.prog !== cur.prog || !B.progAt) B.progAt = Date.now();
     B.cur.prog = cur.prog;
     if (B.phase === 'hunt' && here === cur.map && Date.now() - B.progAt > 8 * 60 * 1000) {
@@ -189,21 +284,29 @@ async function bountyStep(id) {
       HUB.log.info(`acc ${id}: bounty hunting ${cur.name} at ${cur.map}${spot && spot.n ? '' : ' (none in sight: AUTO here)'}${g.bountyArrivedAt ? ` · AUTO ${((Date.now() - g.bountyArrivedAt) / 1000).toFixed(1)} s after arriving` : ''}`); g.bountyArrivedAt = 0;
     }
     B.note = `ล่า ${cur.name} ${cur.prog}/${cur.need} ที่ ${HUB.mapName(cur.map)}`;
-  } catch (err) { HUB.log.warn(`acc ${id}: bounty step: ${err.message}`); } finally { if (g.bounty) g.bounty.busy = false; HUB.pushState(); }
+  } catch (err) { HUB.log.warn(`acc ${id}: bounty step: ${err.message}`); }
+  finally {
+    B.busy = false;
+    HUB.pushState();
+    if (B.stepPending && g.bounty === B) {
+      B.stepPending = false;
+      queueBountyStep(id, g);
+    }
+  }
 }
 HUB.bountyTick = function bountyTick() {
   for (const [id, g] of HUB.games) {
     if (!g.inGame || g.demo) continue;
-    if (g.bounty && g.bounty.on) { HUB.sendInput(id, { type: 'huntQuery' }); setTimeout(() => bountyStep(id), 1500); continue; }
+    if (g.bounty?.on) {
+      const bounty = g.bounty;
+      HUB.sendInput(id, { type: 'huntQuery' });
+      setTimeout(() => { if (g.bounty === bounty) queueBountyStep(id, g); }, 1500);
+      continue;
+    }
     if (!g.mobFilter && (HUB.store.data.mobFilter || {})[id]) g.mobFilter = HUB.store.data.mobFilter[id];
     if (g.mobFilter && HUB.mapOf(g) === g.mobFilter.map) bountyFilterOff(id, g).catch(() => {});
     // claim finished bounties by themselves (free, setting on by default): ask for fresh numbers every 5 min
     if (HUB.store.data.settings.bountyAutoClaim !== false && (!g.huntAskAt || Date.now() - g.huntAskAt > 5 * 60 * 1000)) { g.huntAskAt = Date.now(); HUB.sendInput(id, { type: 'huntQuery' }); }
-    if (HUB.store.data.settings.bountyAutoClaim !== false && g.hunt && g.hunt.at > (g.huntClaimAt || 0)) {
-      g.huntClaimAt = Date.now();
-      // straight from the server's numbers (no game window opened: it would close what the player has open)
-      const list = Object.entries(g.hunt.prog || {}).map(([bid, prog]) => ({ id: bid, prog, need: HUB.bountyNeed(bid), claimed: g.hunt.claimed.includes(bid) }));
-      bountyClaimDone(id, list).catch(() => {});
-    }
+    claimHunt(id, g);
   }
 };

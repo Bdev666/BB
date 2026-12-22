@@ -46,28 +46,11 @@ let tray = null;
 let quitting = false;
 let sleepBlocker = null;
 HUB.games = new Map(); // accountId -> runtime state
-HUB.labMeRef = null;
 HUB.selftest = require('./selftest').create({
   games: HUB.games, log: HUB.log, store: () => HUB.store, version: () => app.getVersion(),
   salvageable: (...a) => HUB.salvageable(...a), tradableGear: (...a) => HUB.tradableGear(...a), priceGear: (...a) => HUB.priceGear(...a),
   salvageVerdict: (...a) => HUB.salvageVerdict(...a), sendInput: (...a) => HUB.sendInput(...a),
-  runCommand: (...a) => HUB.runCommand(...a), MARKET_FILTER: HUB.MARKET_FILTER, labMe: (id) => (HUB.labMeRef ? HUB.labMeRef(id) : null),
-  labPredict: (p) => HUB.labCall(`window.__bdLab.predict(${JSON.stringify(p)})`),
-  // per character: real hit / formula hit (median over skills), eased in over time
-  // kept apart for world bosses and everything else (the world boss takes damage differently from what the formula says)
-  saveCalib: (id, c) => {
-    const all = HUB.store.data.calib || (HUB.store.data.calib = {}); const key = `${id}:${c.kind || 'field'}`; const old = all[key];
-    if (c.k < 0.2 || c.k > 8) { HUB.log.info(`calib acc ${id} ${c.kind}: x${c.k} ignored (out of range)`); return; }
-    const ease = (a, b) => (a && b ? +(a * 0.6 + b * 0.4).toFixed(3) : b || a || null);
-    if (c.d != null && (c.d < 0.2 || c.d > 20)) c.d = null; // whole-DPS ratio: real / formula (hits per second, focus, splash included)
-    const relOf = (a, b) => { const out = { ...(a || {}) }; for (const [sid, x] of Object.entries(b || {})) out[sid] = out[sid] ? +(out[sid] * 0.6 + x * 0.4).toFixed(3) : x; return out; };
-    if (c.pack != null && !(c.pack >= 1 && c.pack <= 8)) c.pack = null; // monsters really hit at once (from real DPS over the pack curve)
-    // v3: class-2 traits are in the lab now; numbers learned without them start over
-    all[key] = old && old.job === c.job && old.v === c.v ? { ...c, k: ease(old.k, c.k), d: ease(old.d, c.d), pack: ease(old.pack, c.pack), rel: relOf(old.rel, c.rel), runs: (old.runs || 1) + 1 } : { ...c, runs: 1 };
-    // field monsters differ a lot (weak ones die in one hit, and overkill is not reported): also per monster
-    if (c.kind !== 'world' && c.mob) { const mk = `${id}:mob:${c.mob}`; const om = all[mk]; all[mk] = om && om.job === c.job && om.v === c.v ? { ...c, k: ease(om.k, c.k), d: ease(om.d, c.d), pack: ease(om.pack, c.pack), rel: relOf(om.rel, c.rel), runs: (om.runs || 1) + 1 } : { ...c, runs: 1 }; }
-    HUB.store.save();
-  },
+  runCommand: (...a) => HUB.runCommand(...a), MARKET_FILTER: HUB.MARKET_FILTER,
   onProgress: (st) => { for (const w of [HUB.dashboard, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('dash:selftest-step', st); },
 });
 
@@ -147,10 +130,13 @@ HUB.pushState = function pushState() {
     logChanges();
     const targets = [HUB.dashboard, settingsWin].filter(HUB.visible);
     if (!targets.length) { lastSent = ''; return; }
+    const tb = performance.now();
     const st = publicState(); const json = JSON.stringify(st);
-    if (json === lastSent) return;
+    if (HUB.perf) HUB.perf.pushBuilt(performance.now() - tb, json.length);
+    if (json === lastSent) { if (HUB.perf) HUB.perf.pushSkipped(); return; }
     lastSent = json;
     for (const w of targets) w.webContents.send('dash:state', st);
+    if (HUB.perf) HUB.perf.pushWent();
   }, focused ? 250 : 1000);
 };
 
@@ -437,7 +423,9 @@ async function pollSnapshots() {
     g.snapshotBusy = true;
     try {
       const wantMini = looking && id === watchedId;
+      const tq = performance.now();
       const snap = await g.win.webContents.executeJavaScript(`window.__bdWantMini=${wantMini};` + SNAPSHOT_JS, true, 10000);
+      if (HUB.perf) HUB.perf.snapRead(id, performance.now() - tq);
       if (!g.win || g.win.isDestroyed()) return;
       const prevName = g.data.stats.name;
       handleEvents(id, g.adapter.snapshot(snap));
@@ -525,6 +513,7 @@ function handleEvents(id, events) {
         if (ev.type === 'refineResult') HUB.refineResult(g, ev);
         if (ev.type === 'hit') { HUB.fightHit(g, ev); HUB.selftest.combatHit(id, ev); HUB.abHit(g, ev); }
         if (ev.type === 'kill' && g.ab && g.ab.phase) HUB.abBucket(g).kills++;
+        if (ev.type === 'kill') HUB.bountyOnKill(id, g, ev);
         if (ev.type === 'kill' && g.fight && ev.target === HUB.pretty(g.fight.mob)) HUB.fightEnd(g, true);
         if (ev.type === 'hit' && g.measure && Date.now() < g.measure.until) { const m = g.measure; if (!m.first) m.first = Date.now(); m.last = Date.now(); m.hits.push({ dmg: ev.dmg, sid: ev.sid, mob: ev.mob, pet: ev.pet, crit: ev.crit }); }
         if (g.alerts.has('idle')) HUB.setAlert(id, 'idle', false);
@@ -648,7 +637,7 @@ function handleEvents(id, events) {
         break;
       case 'raidLock': if (g.raidLockAt !== ev.until) { g.raidLockAt = ev.until; HUB.notify(id, 'raid', `🏰 ล็อกคิว Raid อีก ${Math.max(1, Math.round((ev.until - Date.now()) / 1000))} วินาที (ไม่ได้กดพร้อม)`); } break;
       case 'channels': g.channels = { counts: ev.counts, lockMs: ev.lockMs, at: Date.now() }; break;
-      case 'hunt': g.hunt = { day: ev.day, prog: ev.progById || {}, claimed: ev.claimedIds || [], at: Date.now() }; break;
+      case 'hunt': HUB.bountyOnHunt(id, g, ev); break;
       case 'market': {
         let askedId = ev.id;
         if (ev.fromBoard && g.priceAsks && g.priceAsks.length) {
@@ -823,6 +812,7 @@ HUB.eventsView = function eventsView() {
 
 // gear that may go on the market: not locked, not bound
 require('./features/market-listings');
+require('./features/perf'); // the performance meter: measures only
 
 // ---------- every account at once (only what the player pressed) ----------
 async function commandAll(cmd, arg) {
@@ -888,7 +878,6 @@ require('./features/rewards');
 require('./features/bounty');
 
 require('./features/worldboss');
-require('./features/calibration');
 require('./features/spam');
 require('./features/refine');
 require('./features/gamedata');
@@ -1181,20 +1170,6 @@ function createTray() {
 }
 
 // ---------- dashboard API ----------
-// ---------- Build Lab: the game's own damage calculator, in a hidden window on the game's site ----------
-const { LAB_JS } = require('./build-lab');
-let labWin = null;
-let labReady = null;
-HUB.labCall = function labCall(expr) {
-  if (!labWin || labWin.isDestroyed()) {
-    labWin = new BrowserWindow({ show: false, webPreferences: { partition: 'persist:lab', contextIsolation: true, sandbox: true, backgroundThrottling: false } });
-    labWin.on('closed', () => { labWin = null; labReady = null; });
-    // any small page on the game's site will do: the lab imports the game's own module from there
-    labReady = labWin.loadURL(new URL(gameUrl).origin + '/robots.txt').catch(() => {}).then(() => labWin.webContents.executeJavaScript(LAB_JS));
-  }
-  return labReady.then(() => labWin.webContents.executeJavaScript(expr, true))
-    .catch((e) => { HUB.log.warn('build lab: ' + (e && e.message)); throw new Error('Build Lab: ' + String((e && e.message) || e).replace(/^.*Error: /, '')); });
-};
 const ME_JS = `(() => { const m = window.__game && window.__game.me(); if (!m) return null;
   const o = (v) => (v instanceof Map ? Object.fromEntries(v) : v && typeof v.toJSON === 'function' ? v.toJSON() : v);
   let traits = o(m.traits); try { if (typeof traits === 'string') traits = JSON.parse(traits); } catch { traits = {}; }
@@ -1289,7 +1264,7 @@ function registerIpc() {
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
     if (patch.guardMode !== undefined && ['observe', 'lock'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
-    for (const [k, lo, hi] of [['guardLockCap', 0, 300], ['bagAt', 20, 95], ['bagSalvageCap', 1, 100], ['listMin', 10000, 10000000000]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
+    for (const [k, lo, hi] of [['guardLockCap', 0, 300], ['bagAt', 20, 95], ['bagSalvageCap', 1, 100], ['listMin', 10000, 10000000000], ['waitMaxHours', 0, 720]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
     if (patch.valuableMinGold !== undefined) s.valuableMinGold = Math.max(0, Number(patch.valuableMinGold) || 0);
     if (patch.bossLeadMinutes !== undefined) s.bossLeadMinutes = Math.min(60, Math.max(1, Number(patch.bossLeadMinutes) || 5));
@@ -1380,8 +1355,8 @@ function registerIpc() {
   handle('ab-get', (id) => { const g = HUB.games.get(id); return g ? HUB.abResult(g) : null; });
   handle('ab-stop', (id) => { const g = HUB.games.get(id); if (g && g.ab) g.ab.phase = null; return { ok: true }; });
   handle('claim-rewards-all', async () => { const r = []; for (const [id, g] of HUB.openGames()) if (g.inGame && !g.demo) r.push({ id, ...(await HUB.claimRewards(id)) }); return r; }); // eslint-disable-line no-await-in-loop
-  handle('bounty-all', async (on) => { const r = []; for (const [id, g] of HUB.openGames()) if (g.inGame && !g.demo) r.push({ id, ...(await HUB.bountyStart(id, on !== false)) }); return r; }); // eslint-disable-line no-await-in-loop
-  handle('lab-info', () => HUB.labCall('window.__bdLab.info()'));
+  handle('bounty-all', (on) => Promise.all(HUB.openGames().filter(([, g]) => g.inGame && !g.demo)
+    .map(async ([id]) => ({ id, ...(await HUB.bountyStart(id, on !== false)) }))));
   // real DPS: sum this character's own hits for N seconds (count from the first hit)
   handle('measure-start', (id, seconds) => {
     const g = HUB.games.get(id);
@@ -1405,34 +1380,6 @@ function registerIpc() {
     const pet = m.hits.filter((h) => h.pet).reduce((t, h) => t + h.dmg, 0);
     if (done && m.first) g.lastMeasure = { dps: secs ? Math.round(total / secs) : 0, secs, at: Date.now() };
     return { done, started: !!m.first, secs: Math.round(secs * 10) / 10, sec: m.sec, total, pet, dps: secs ? Math.round(total / secs) : 0, hits: mine.length, crits: mine.filter((h) => h.crit).length, perSkill: per, mobs };
-  });
-  // a character's own learned factors (when the lab is about one account): per-skill for its rankings
-  const calibFor = (p) => {
-    if (!p || p.acc == null) return null;
-    const all = HUB.store.data.calib || {};
-    const role = (HUB.MOB_ROLES[p.target || ''] || [])[0];
-    const kind = /^(wraithroot_colossus|pearlheart_titan)$/.test(p.target || '') || role === 'boss' || role === 'mini-boss' || p.mode === 'boss' ? 'world' : 'field';
-    const c = all[`${p.acc}:mob:${p.target}`] || all[`${p.acc}:${kind}`];
-    return c && c.job === p.job && c.v === 4 ? { ...c, kind } : null; // v4: learned after the game's 1 Dec 2026 balance + card-formula patch (older ones measured another game)
-  };
-  // the character's own numbers: per-skill factors, and (farming) how many monsters it really hits at once
-  const withAdj = (p) => {
-    const c = calibFor(p); if (!c) return p;
-    const out = { ...p };
-    if (c.rel && c.runs >= 1) out.skillAdj = c.rel;
-    if (c.kind === 'field' && c.pack && !p.packSet) out.pack = Math.max(1, Math.round(c.pack * 10) / 10);
-    // farming with no monster chosen: the one this character really farms (its last real-damage log), not a stand-in
-    const farming = p.mode !== 'boss' && p.goal !== 'boss';
-    if (c.kind === 'field' && farming && !p.target && c.mob) out.target = c.mob;
-    return out;
-  };
-  handle('lab-run', (p) => HUB.labCall(`window.__bdLab.run(${JSON.stringify(withAdj(p))})`));
-  handle('lab-predict', async (p) => {
-    const r = await HUB.labCall(`window.__bdLab.predict(${JSON.stringify(withAdj(p))})`);
-    const kind = /^(wraithroot_colossus|pearlheart_titan)$/.test((p && p.target) || '') ? 'world' : 'field';
-    const c = calibFor(p);
-    if (r && c && c.job === p.job) { const m = c.d || c.k; r.calib = { k: c.k, d: c.d || null, kind, n: c.n, runs: c.runs || 1, withCombos: Math.round((r.packDps || r.withCombos || r.dps) * m), dps: Math.round(r.dps * m) }; }
-    return r;
   });
   handle('fight-times', () => HUB.fightTimes());
   handle('mw-list', () => ({ watch: HUB.mwList(), live: Object.fromEntries(HUB.marketLive), hist: HUB.mwHist(), every: HUB.store.data.settings.marketWatchMin || 2, online: !!HUB.openGames().find(([, g]) => g.inGame && g.status === 'online' && !g.demo) }));
@@ -1493,38 +1440,12 @@ function registerIpc() {
   handle('price-check', (itemId, acc) => HUB.priceCheck(itemId, { acc }));
   handle('price-mark', (text) => HUB.priceMark(text));
   handle('price-find-mark', (text) => HUB.findMark(text));
-  handle('lab-combos', () => HUB.labCall('window.__bdLab.combos()'));
-  handle('lab-full', (p) => HUB.labCall(`window.__bdLab.full(${JSON.stringify(withAdj(p))})`));
-  // what a kill is worth beyond its Silver: the monster part the NPC buys (wiki chance x quantity x price) and the valuables it can drop at the
-  // market prices this PC has seen (Essence, ore, Spirit Coin ...), per monster, handed to the Lab to rank maps
-  const dropValues = () => {
-    const DROPS = require('./mob-drops'); const PRICE = require('./drop-prices'); const market = {};
-    for (const [, g] of HUB.games) for (const [id, v] of (g.data && g.data.itemPrices) || []) { const w = HUB.worthOf(v); if (w > 0) market[HUB.baseOf(id)] = Math.max(market[HUB.baseOf(id)] || 0, w); }
-    const out = {};
-    for (const [mob, m] of Object.entries(DROPS)) {
-      let part = 0; let val = 0;
-      for (const [kind, item, chance, qa, qb] of m.d) {
-        const avg = (qa + qb) / 2;
-        if (kind === 'p') part += chance / 100 * avg * (PRICE[mob] || 0);
-        else if ((kind === 'v' || kind === 'm') && market[item]) val += chance / 100 * avg * market[item];
-      }
-      out[mob] = { part: Math.round(part * 100) / 100, val: Math.round(val * 100) / 100 };
-    }
-    return out;
-  };
-  HUB.dropValues = () => dropValues();
-  // each monster's spawn level range per map (wiki homes, from the game code), for the Lab's map ranking
-  HUB.mobLevels = () => { const out = {}; for (const [map, rows] of Object.entries(require('./game-names').homes || {})) { out[map] = {}; for (const [mob, a, b] of rows) if (a > 0 && b > 0) out[map][mob] = [a, b]; } return out; };
 // Tidewatch Beacon (game code, build 20261212): a finished floor gives every player EXP / Job EXP x1.25 and monster junk x1.25 for 3 days
 // (stacks to 7). The game asks for the beacon only while its window is open or when a floor finishes; the advice tick asks every 6 h.
 HUB.BEACON_BUFF = { xp: 1.25, junk: 1.25 };
 HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BEACON_BUFF.junk : 1);
-  handle('lab-maps', (p) => HUB.labCall(`window.__bdLab.maps(${JSON.stringify({ ...withAdj(p), drops: dropValues(), mobLevels: HUB.mobLevels(), junkGold: true, beaconJunk: HUB.beaconJunk() })})`));
-  handle('lab-cards', (p) => HUB.labCall(`window.__bdLab.cards(${JSON.stringify(withAdj(p))})`));
-  // card build check: level + cards (typed, saved or the character's own), checked against today's rules as they are
-  handle('lab-card-check', (p) => HUB.labCall(`window.__bdLab.cardCheck(${JSON.stringify({ level: Math.max(1, Math.min(200, Number(p && p.level) || 1)), cards: ((p && p.cards) || []).slice(0, 24).map((c) => ({ id: String(c.id || ''), star: Math.max(1, Math.min(5, Number(c.star) || 1)) })) })})`));
-  handle('lab-card-list', () => HUB.labCall('window.__bdLab.cardList()'));
-  const labMe = async (id) => {
+  // the character as the game reports it (level, points to spend, class 2, worn gear): read for the advice lines
+  const readMe = async (id) => {
     const g = HUB.games.get(id);
     if (!g || !g.win || g.win.isDestroyed() || !g.inGame) return null;
     try {
@@ -1537,16 +1458,11 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
       else if (c2 && typeof c2 === 'object') c2obj = c2;
       const r = me.c2r && typeof me.c2r === 'object' ? me.c2r : {};
       const c2info = { path: (c2obj && c2obj.path) || (typeof c2 === 'string' && !c2obj ? c2 : '') || r.path || '', jobLevel: (c2obj && c2obj.jobLevel) || r.jobLevel || 0, points: (c2obj && c2obj.points) ?? r.points ?? 0 };
-      // cards this character owns: equipped (album) + card items in the bag ("spirit_card+N|monster")
-      const owned = {};
-      const addCard = (str, n) => { const v = String(str); const bar = v.indexOf('|'); if (bar < 0 || !/^spirit_card/.test(v)) return; const plus = /\+(\d+)/.exec(v.slice(0, bar)); const mob = v.slice(bar + 1).split('#')[0]; const st = (plus ? Number(plus[1]) : 0) + 1; const o = owned[mob] || (owned[mob] = { mob, stars: 0, n: 0 }); o.stars = Math.max(o.stars, st); o.n += n; };
-      for (const v of Object.values(g.adapter.loadout.album || {})) addCard(v, 1);
-      if (g.adapter.inv) for (const [k, q] of g.adapter.inv) addCard(k, q || 1);
-      return { ...me, c2: c2info.path, c2info, loadout: g.adapter.loadout, ownedCards: Object.values(owned), name: (HUB.account(id) || {}).name };
+      return { ...me, c2: c2info.path, c2info, loadout: g.adapter.loadout, name: (HUB.account(id) || {}).name };
     } catch { return null; }
   };
-  handle('lab-me', labMe);
-  HUB.labMeRef = labMe;
+  HUB.readMe = readMe;
+  handle('perf-report', () => HUB.perfReport());
   handle('selftest', (id, opts) => HUB.selftest.runSelfTest(id, opts || {}));
   handle('stats-summary', (days) => HUB.selftest.statsSummary(days || 7));
   handle('log-bundle', async () => {
@@ -1641,7 +1557,6 @@ app.whenReady().then(() => {
   if (HUB.store.needsScrub || HUB.store.data.settings.telegram.token) HUB.store.save(); // an older plain token: encrypted, or off the disk
   if (!Store.secretCodec) HUB.log.warn('settings: this OS cannot encrypt the Telegram KEY - it is kept only while the program runs, never written to disk');
   HUB.userDataDir = app.getPath('userData'); HUB.journalStart(); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
-  if (HUB.store.data.calib && Object.keys(HUB.store.data.calib).some((k) => !k.includes(':'))) { HUB.store.data.calib = {}; HUB.store.save(); } // 0.37 compared without crits: start over
   if (HUB.store.loadError) HUB.log.warn(`settings: ${HUB.store.loadError}${HUB.store.loadedFrom ? ' -> loaded the backup ' + HUB.path.basename(HUB.store.loadedFrom) : ' -> started with defaults'}`);
   gameUrl = HUB.store.data.settings.gameUrl || DEFAULT_GAME_URL;
   registerIpc();
@@ -1677,6 +1592,9 @@ app.whenReady().then(() => {
   });
   // ---------- everything that runs on a timer, in one place, most frequent first ----------
   // [what, function, every ms, first run after ms]. Each run is guarded: one failing never stops the others.
+  // per-account ticks: the tick starts every account's own job and returns at once, so the 120 s "still busy" guard below never makes one
+  // account wait for another. The per-account guard (HUB.perAccount) is what stops a job stacking on itself.
+  const detach = (tick) => () => { Promise.resolve().then(tick).catch((e) => HUB.log.warn(`per-account tick: ${(e && e.message) || e}`)); };
   const SCHEDULE = [
     ['read the game pages', pollSnapshots, 1000],
     ['market watch', HUB.marketWatchTick, 1000],
@@ -1688,15 +1606,15 @@ app.whenReady().then(() => {
     ['boss clocks', HUB.bossTick, 15000],
     ['market listings', HUB.marketTick, 15000],
     ['market bot: one ask per kind + grade for all bags, list what really sells', () => HUB.marketBotTick(), 2 * 60000, 90000],
-    ['character keeper: learned farm rate, steps in when it goes wrong', () => HUB.keeperTick(), 60000, 120000],
+    ['character keeper: learned farm rate, steps in when it goes wrong', detach(() => HUB.keeperTick()), 60000, 120000],
     ['program reviewer: what BinderDash did, checked', HUB.auditReviewTick, 10 * 60000, 5 * 60000],
     ['watcher: the market looked at like a person at the board, every bot\'s word in one timeline', () => HUB.watcherTick(), 60000, 150000],
     ['respawn in place', HUB.autoRespawnTick, 15000],
     ['farm: ledger, stuck AUTO, town / death notes', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],
-    ['bag: junk / salvage / market where it stands', HUB.bagTick, 60000, 75000],
-    ['loot: AUTO never picks up Normal / Magic gear', HUB.lootTick, 5 * 60000, 90000],
-    ['market: collect sale Gold, take down undercut listings', HUB.marketUpkeepTick, 10 * 60000, 120000],
+    ['bag: junk / salvage / market where it stands', detach(() => HUB.bagTick()), 60000, 75000],
+    ['loot: AUTO never picks up Normal / Magic gear', detach(() => HUB.lootTick()), 5 * 60000, 90000],
+    ['market: collect sale Gold, take down undercut listings', detach(() => HUB.marketUpkeepTick()), 10 * 60000, 120000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],
     ['remember the open accounts (reopened after a PC restart)', () => { const ids = HUB.openGames().filter(([, g]) => !g.demo).map(([id]) => id); if (JSON.stringify(ids) !== JSON.stringify(HUB.store.data.openAtExit || [])) { HUB.store.data.openAtExit = ids; HUB.store.save(); } }, 60000, 60000],
     ['stats line', () => HUB.selftest.statsTick(), 10 * 60000],
@@ -1706,16 +1624,15 @@ app.whenReady().then(() => {
     ['guard: morning summary', () => HUB.guardDigest(), 10 * 60000, 5 * 60000],
     ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
     ['game data from the wiki', () => HUB.gameDataTick(), 6 * 3600000, 60000],
-    ['Build Lab calibration from history', HUB.calibFromHistory, 60 * 60000, 8000],
-    ['Build Lab calibration from boss fights', HUB.calibFromBossFights, 60 * 60000, 90000],
   ];
   const failed = new Map();
   for (const [name, fn, every, first] of SCHEDULE) {
     let running = 0; // when 0: free; else when the last run started (an async run that is still going is not started again)
     const run = () => {
-      if (running && Date.now() - running < 120000) return; // still busy: stacking runs on a slow page was what made things lag
+      if (running && Date.now() - running < 120000) { if (HUB.perf) HUB.perf.taskSkip(name); return; } // still busy: stacking runs on a slow page was what made things lag
       running = Date.now();
-      try { const r = fn(); if (r && typeof r.then === 'function') r.then(() => { running = 0; }, (e) => { running = 0; report(e); }); else running = 0; } catch (e) { running = 0; report(e); }
+      const t0 = performance.now(); // the meter (features/perf.js): how long this job blocked the main process, and how long it took in all
+      try { const r = fn(); if (HUB.perf) HUB.perf.taskRun(name, performance.now() - t0); if (r && typeof r.then === 'function') r.then(() => { running = 0; if (HUB.perf) HUB.perf.taskDone(name, performance.now() - t0); }, (e) => { running = 0; report(e); }); else { running = 0; if (HUB.perf) HUB.perf.taskDone(name, performance.now() - t0); } } catch (e) { running = 0; report(e); }
       function report(e) { const n = (failed.get(name) || 0) + 1; failed.set(name, n); (HUB.timerFails || (HUB.timerFails = new Map())).set(name, { n, at: Date.now(), msg: String((e && e.message) || e).slice(0, 80) }); if (n <= 3 || n % 100 === 0) HUB.log.warn(`timer "${name}" failed (${n}x): ${e && e.message}`); }
     };
     if (first) setTimeout(run, first);
@@ -1723,7 +1640,4 @@ app.whenReady().then(() => {
   }
   applyStartWithWindows();
   HUB.syncRemote();
-  // npm run lab-smoke: the Lab against the live game with fixed characters, compared with tools/lab-baseline.json, then quit
-  const smoke = process.argv.find((a) => a.startsWith('--lab-smoke'));
-  if (smoke) setTimeout(async () => { let r; try { r = await require('./lab-smoke').run((expr) => HUB.labCall(expr), smoke === '--lab-smoke=write'); } catch (e) { r = { code: 1, text: 'LAB SMOKE: ' + e.message }; } console.log(r.text); app.exit(r.code); }, 4000);
 });

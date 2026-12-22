@@ -35,7 +35,7 @@ function render(state) {
     $('#weightFullPct').value = s.weightFullPct;
     $('#weightCriticalPct').value = s.weightCriticalPct;
     $('#guardMode').value = s.guardMode === 'observe' ? 'observe' : 'lock';
-    $('#bagAt').value = s.bagAt ?? 60; $('#bagSalvageCap').value = s.bagSalvageCap ?? 40; $('#listMin').value = s.listMin ?? 100000;
+    $('#bagAt').value = s.bagAt ?? 60; $('#bagSalvageCap').value = s.bagSalvageCap ?? 40; $('#listMin').value = s.listMin ?? 1000000; $('#waitMaxHours').value = s.waitMaxHours ?? 24;
     if (info) $('#gameUrl').value = s.gameUrl || info.defaultGameUrl;
   }
   $('#tg-on').hidden = !s.telegram.connected;
@@ -52,7 +52,7 @@ for (const box of $$('[data-set]')) {
 for (const box of $$('[data-notify]')) {
   box.addEventListener('change', () => dash.invoke('settings', { notify: { [box.dataset.notify]: box.checked } }));
 }
-for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'bagAt', 'bagSalvageCap', 'listMin']) {
+for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'bagAt', 'bagSalvageCap', 'listMin', 'waitMaxHours']) {
   $('#' + id).addEventListener('change', (e) => dash.invoke('settings', { [id]: e.target.value }));
 }
 $('#guardMode').addEventListener('change', (e) => {
@@ -179,6 +179,29 @@ const gh = document.getElementById('open-gh'); if (gh) gh.addEventListener('clic
       + s.accounts.map((a) => `<tr><td>${a.acc}</td><td>${esc(a.job)} ${a.level || ''}</td><td>${a.killsH}</td><td>${a.silverH.toLocaleString('en-US')}</td><td>${a.incomeH.toLocaleString('en-US')}</td><td>${a.last.priceMissed || 0}/${a.last.priceAsked || 0}</td><td>${a.last.autoBuy || 0}${a.last.autoBuyFail ? ` (พลาด ${a.last.autoBuyFail})` : ''}</td><td>${a.last.deaths || 0}</td></tr>`).join('') + '</table>';
   }).catch(() => {});
   stats();
+  // performance meter (features/perf.js): read-only numbers
+  const perfBox = document.getElementById('perf-out'); let perfLast = null;
+  const ms = (v) => (v == null ? '-' : `${v} ms`);
+  const perf = () => perfBox && !document.hidden && dash.invoke('perf-report').then((r) => {
+    if (!r) return; perfLast = r;
+    const l = r.loop.last;
+    const tasks = r.tasks.slice(0, 6).map((t) => `<tr><td>${esc(t.name.slice(0, 48))}</td><td>${t.runs}</td><td>${ms(t.sync.p95)}</td><td>${ms(t.sync.max)}</td><td>${t.slowSync}</td><td>${ms(t.whole.p95)}</td><td>${t.skipped}</td></tr>`).join('');
+    const acc = r.accounts.map((a) => `<tr><td>${a.id} ${esc(a.name)}</td><td>${a.fps ? `${a.fps.avg} / ${a.fps.min}` : '-'}</td><td>${a.fps ? ms(a.fps.worstFrameMs) : '-'}</td><td>${a.pageRead ? ms(a.pageRead.p95) : '-'}</td><td>${a.ramMB == null ? '-' : a.ramMB + ' MB'}</td><td>${a.cpuPct == null ? '-' : a.cpuPct + ' %'}</td></tr>`).join('');
+    const mk = Object.entries(r.market).map(([k, m]) => `${esc(k)}: ${m.batches} ชุด · ชุดละ ${ms(m.ms.p50)} (p95 ${ms(m.ms.p95)}) · ถาม ${m.asked} ไม่ตอบ ${m.missed}${m.missedPct == null ? '' : ` (${m.missedPct}%)`}`).join('<br>');
+    perfBox.innerHTML = `<p>ความหน่วงโปรแกรม (10 วินาทีล่าสุด): p50 ${ms(l && l.p50)} · p95 ${ms(l && l.p95)} · <b>p99 ${ms(l && l.p99)}</b> · สูงสุด ${ms(l && l.max)} · แย่สุดใน 5 นาที p99 ${ms(r.loop.worstP99)}</p>`
+      + `<p>ส่งสถานะ: ${r.push.perSec}/วินาที · ขนาด p95 ${r.push.bytes.p95 == null ? '-' : Math.round(r.push.bytes.p95 / 1024) + ' KB'} · สร้าง p95 ${ms(r.push.build.p95)} · ไม่เปลี่ยน ${r.push.unchanged} ครั้ง · บันทึกไฟล์ p95 ${ms(r.save.p95)} (สูงสุด ${ms(r.save.max)})</p>`
+      + `<p>ทั้งโปรแกรม: ${r.process ? `${r.process.totalMB} MB · CPU ${r.process.cpuPct} % (ตัวโปรแกรมเอง ${r.process.mainMB} MB / ${r.process.mainCpuPct} %)` : '-'} · เปิดมา ${Math.round(r.uptimeSec / 60)} นาที</p>`
+      + (mk ? `<p>${mk}</p>` : '')
+      + `<table class="st-tab"><tr><th>บัญชี</th><th>FPS เฉลี่ย / ต่ำสุด</th><th>เฟรมแย่สุด</th><th>อ่านหน้าเกม p95</th><th>แรม</th><th>CPU</th></tr>${acc || '<tr><td colspan="6">ไม่มีบัญชีออนไลน์</td></tr>'}</table>`
+      + `<table class="st-tab"><tr><th>งาน (เรียงตามเวลาที่บล็อกโปรแกรม)</th><th>รอบ</th><th>บล็อก p95</th><th>บล็อกสูงสุด</th><th>เกิน 100 ms</th><th>ทั้งงาน p95</th><th>ข้าม</th></tr>${tasks}</table>`;
+  }).catch(() => {});
+  perf(); setInterval(perf, 5000);
+  const copy = document.getElementById('perf-copy');
+  if (copy) copy.addEventListener('click', async () => {
+    const out = document.getElementById('perf-copied');
+    try { await navigator.clipboard.writeText(JSON.stringify(perfLast || await dash.invoke('perf-report'), null, 2)); out.textContent = ' คัดลอกแล้ว'; } catch { out.textContent = ' คัดลอกไม่ได้'; }
+    setTimeout(() => { out.textContent = ''; }, 3000);
+  });
 }
 
 // macOS: shortcuts use Cmd, and "start with Windows" means start at login

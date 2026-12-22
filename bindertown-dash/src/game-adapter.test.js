@@ -344,4 +344,25 @@ assert.strictEqual(ev[1].price, 300);
   assert.deepStrictEqual(r.prices, { thistle_hopper: 13, sprout: 1300 }); assert.deepStrictEqual(r.lost, []);
 }
 
+// A busy board reports aggregate volume, sometimes far beyond V8's argument limit.
+{
+  const { marketQuote, marketPrice } = require('./game-adapter');
+  const now = Date.now();
+  const days = [{t:now, vol:5000000, min:10, max:30, avg:20}];
+  const board = marketQuote({series:days,listed:[22]},now);
+  assert.equal(board.fair,20);
+  assert.equal(board.sold14,5000000);
+  assert.equal(board.lastSale,now);
+  const listed = Array(200000).fill(2100000);
+  const sales = Array(150000).fill({unit:2000000,t:now});
+  const guide = marketQuote({sales,listed},now);
+  assert(guide.sure);
+  assert.equal(guide.ask,2000000);
+  assert.equal(marketPrice({sales,listed},now).low,2100000);
+  // Reconstruct the same small series as real transactions to verify the weighted median.
+  const sample = [{t:now,vol:4,min:4,max:12,avg:8},{t:now-4*864e5,vol:3,min:1,max:3,avg:2}];
+  const expanded = [4,8,8,12,1,2,3].map((unit,i)=>({unit,t:sample[i<4 ? 0 : 1].t}));
+  const a = marketQuote({series:sample},now), b = marketQuote({sales:expanded},now);
+  for (const k of ['fair','ask','outliers','sold14','lastSale']) assert.equal(a[k],b[k],k);
+}
 console.log('game-adapter tests passed');

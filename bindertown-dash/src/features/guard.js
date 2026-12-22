@@ -6,7 +6,7 @@ const HUB = require('../core/hub');
 //   🔒 lock     only what the player put work into: refined +7 or more, Soul Seal, a Binder Star row, Masterwork, a Pact. Locked = the
 //               game's own auto-sell and every sale / salvage here leave it alone. (16 Dec: the market watch list is a price feed by base
 //               + grade, and "on the watch list" locked every piece of that base, any grade: every white boots_t12 for one watched Epic.)
-//   🏷 list     a real market sale (not just an ask) at listMin (100k) or more: the central market at that price (Premium)
+//   🏷 list     a real market sale (not just an ask) at listMin (1,000,000 G: the market has only 40 slots) or more, and it is SURE to sell (marketQuote): the central market at that price (Premium)
 //   🔨 salvage  everything else: Gold + a chance of Essence (materials) per affix row, an Inscription goes into the Codex
 //   ⏳ wait     not asked on the market yet (Rare / Epic / marked / Tier 8+): asked first, then list or salvage
 // Prices: `last` = the last real sale, `low` = the cheapest listing. A listing alone can be a troll ask (bow_t12 epic "1,000,000,000",
@@ -38,6 +38,29 @@ HUB.noMarketValue = (g, id) => {
   return HUB.freshSales(p) && p.q.fair === 0 && p.q.ask === 0 && p.q.sold14 === 0 && p.q.soldAny === 0 &&
     !p.q.lowest && !p.low && !p.last && !p.price;
 };
+// Require a recent actual sale before treating nonzero market value as cheap.
+HUB.cheapForSalvage = (g, id) => {
+  const p = g.data?.itemPrices?.get(id);
+  const limit = Math.min(1000000, HUB.store.data.settings.listMin ?? 1000000);
+  return HUB.freshSales(p) && p.q.sold14 > 0 && !p.q.capped && p.q.fair > 0 &&
+    Math.max(p.q.fair, p.q.ask || 0, p.last || 0) < limit;
+};
+// How long a piece has been waiting on "not sure to sell yet": kept in store.data.waitSince (stats.json) as { since, seen } per account:item.
+// Waiting for ever fills the bag (21 Dec, the owner). Past settings.waitMaxHours AND with the bag at its clearing level, the piece is listed once
+// at the price the market takes (q.ask, never under 70% of the fair price); if it does not sell in 24 h it comes back and the old rule salvages it.
+HUB.staleWait = (g, id) => {
+  const s = HUB.store.data.settings; const maxH = Number(s.waitMaxHours ?? 24); const now = Date.now();
+  const w = HUB.store.data.waitSince || (HUB.store.data.waitSince = {});
+  const k = `${g.accId}:${id}`; const e = w[k] || (w[k] = { since: now, seen: now }); e.seen = now;
+  const hours = (now - e.since) / 36e5;
+  const filling = Number(g.data?.stats?.weightPct) >= (s.bagAt ?? 60);
+  return { hours, maxH, expired: maxH > 0 && hours >= maxH && filling };
+};
+HUB.waitSweep = () => { // forget pieces not seen waiting for 3 days (sold, salvaged, or the verdict changed)
+  const w = HUB.store.data.waitSince; if (!w) return; const now = Date.now(); let n = 0;
+  for (const [k, e] of Object.entries(w)) if (!e || now - e.seen > 3 * 864e5) { delete w[k]; n++; }
+  if (n) HUB.store.save();
+};
 HUB.guardRules = function guardRules(g, id) {
   const s = HUB.store.data.settings;
   const base = HUB.baseOf(id); const head = String(id).replace(/^cash:/, '').split('#')[0];
@@ -66,7 +89,7 @@ HUB.guardRules = function guardRules(g, id) {
   if (HUB.isKept && HUB.isKept(id, g)) return { action: 'wait', why: ['คุณสั่งเก็บไว้ (รายการเก็บ)'], tier, price: v.last || v.low || null };
   if (g.adapter?.bound?.has(id) || g.adapter?.locks?.has(id) || HUB.listingPending?.(g, id))
     return { action: 'wait', why: ['ล็อก ผูกตัว หรือรอตลาดยืนยัน'], tier, price: null };
-  const listMin = s.listMin ?? 100000;
+  const listMin = s.listMin ?? 1000000;
   // Keep a returned high-value piece for review before spending another listing fee.
   const quote = v.q;
   if (HUB.freshSales(g.data?.itemPrices?.get(id)) && quote.sellable && quote.sure && !quote.capped &&
@@ -88,6 +111,11 @@ HUB.guardRules = function guardRules(g, id) {
   // one "sale" the market's own listings contradict (boots_t10 Normal: 500M once, listed at 200k): no market at all - like a listing alone
   if (q && q.capped) return { action: 'salvage', why: [`ขายจริงแค่ครั้งเดียวที่ ${G(q.saleSaid)} G ไม่ตรงกับตลาด (ชิ้นถูกสุดตั้งไว้ ${G(q.lowest || q.fair)} G ยังไม่มีคนซื้อ) = ยังไม่มีตลาดจริง`], tier, price: 0 };
   if (q && q.fair >= listMin) {
+    // waited too long with the bag filling up: one listing at the price the market takes, then the old rule (salvage if it comes back)
+    const age = HUB.staleWait(g, id);
+    if (age.expired && q.sellable && q.src === 'sales' && q.ask > 0 && !(HUB.missedKind && HUB.missedKind(id))) {
+      return { action: 'list', why: [`รอมา ${Math.floor(age.hours)} ชม. กระเป๋าเริ่มเต็ม → ลงครั้งเดียวที่ราคาที่ขายได้ ${G(q.ask)} G (ราคากลาง ${G(q.fair)} G) ถ้าขายไม่ออกใน 24 ชม. จะย่อย`], tier, price: q.ask };
+    }
     // worth something but it would not sell now: kept and asked again later (never salvaged, never listed at a dream price)
     const whyNot = HUB.missedKind && HUB.missedKind(id) ? 'ชนิด+เกรดนี้เพิ่งลงแล้วขายไม่ออก (พัก 7 วัน)' : q.sureWhy || q.why || (q.src !== 'sales' ? 'รอประวัติการขายทีละครั้ง' : `ต้องตั้ง ${G(q.ask)} G ถึงจะขายออก ต่ำกว่าขั้นต่ำ ${G(listMin)} G`);
     return { action: 'wait', why: [`ยังไม่ลงขาย (ไม่ชัวร์ว่าขายออก): ${whyNot} (ราคากลาง ${G(q.fair)} G)`], tier, price: q.fair };

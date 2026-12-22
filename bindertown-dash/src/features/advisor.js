@@ -6,7 +6,7 @@ const realPrice = (p) => (!p ? 0 : p.q ? (p.q.sellable ? p.q.ask : 0) : p.basis 
 // ---------- what this character should do next: FACTS ONLY ----------
 // Every advice line comes from what the game itself says (the character, the bag, the hotbar, the market's last sale) or from the game's
 // own data (the wiki build-data, built from the game code), or from what this app measured on this character. No estimate, no formula
-// guess: the Build Lab's predictions are NOT advice here (they are shown in the Lab, marked as estimates). Each line names its source.
+// guess: nothing here is a damage prediction. Each line names its source.
 const EQUIP = require('../item-equip'); const USE = require('../item-use');
 const SRC = { game: 'เกม', data: 'ข้อมูลเกม', market: 'ตลาด (ขายจริง)', measured: 'วัดจากตัวละครนี้' };
 const { tierOf } = require('../game-adapter');
@@ -113,8 +113,8 @@ HUB.adviseTick = async function adviseTick() {
     if (!g.inGame || g.demo || g.status !== 'online') continue;
     // the server-wide Beacon buff: ask once every 6 h (one account is enough: it is the same for everyone)
     if (!askedBeacon && (!HUB.beacon || Date.now() - HUB.beacon.at > 6 * 3600000) && (!HUB.beaconAskedAt || Date.now() - HUB.beaconAskedAt > 10 * 60000)) { askedBeacon = true; HUB.beaconAskedAt = Date.now(); HUB.sendInput(id, { type: 'beaconQuery' }); }
-    if ((!g.adviseMeAt || Date.now() - g.adviseMeAt > 30 * 60000) && HUB.labMeRef) {
-      g.adviseMeAt = Date.now(); try { g.adviseMe = await HUB.labMeRef(id); } catch { /* keep the last one */ } // eslint-disable-line no-await-in-loop
+    if ((!g.adviseMeAt || Date.now() - g.adviseMeAt > 30 * 60000) && HUB.readMe) {
+      g.adviseMeAt = Date.now(); try { g.adviseMe = await HUB.readMe(id); } catch { /* keep the last one */ } // eslint-disable-line no-await-in-loop
       try { g.gameSell = await HUB.pageRun(g, GAME_SELL_JS, 'GAME_SELL_JS'); } catch { /* keep the last one */ } // eslint-disable-line no-await-in-loop
     }
     try { g.advice = HUB.adviseFor(id, g); } catch (e) { HUB.log.warn(`acc ${id}: advice: ${e.message}`); }

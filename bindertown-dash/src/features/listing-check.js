@@ -75,7 +75,7 @@ async function fixListings(id, g, rows, s, now, done, moved) {
     if (!r.own && !reprice) continue;
     const plain = HUB.safeToSalvage ? HUB.safeToSalvage(r.itemId) : !/[~^!@&$*%+=]/.test(String(r.itemId).split('#')[0]);
     if (!plain || HUB.bossHeld?.(g, r.itemId) || (HUB.isKept && HUB.isKept(r.itemId, g)) || seen.has(uuidOf(r.itemId))) continue;
-    const cheaper = r.relist && r.relist < r.unit * 0.99 && (!r.own || r.relist >= (s.listMin ?? 100000));
+    const cheaper = r.relist && r.relist < r.unit * 0.99 && (!r.own || r.relist >= (s.listMin ?? 1000000));
     if (!cheaper && r.verdict !== 'no') continue;
     if (!cheaper && !r.own && r.relist) continue; // a real market and already at its price: it waits its turn
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: r.id }))) break; // eslint-disable-line no-await-in-loop

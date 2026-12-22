@@ -680,13 +680,13 @@ async function remoteCommand(text, ctx = {}) {
     case '/bounty': {
       const m = /^(on|off|เปิด|ปิด)\b\s*(.*)$/i.exec(arg);
       if (!m) return 'ใช้แบบนี้: /bounty on all หรือ /bounty off 2 · ทำค่าหัวรายวันเอง';
-      const on = /^(on|เปิด)$/i.test(m[1]); const out = [];
-      for (const id of pickAccounts(m[2])) {
+      const on = /^(on|เปิด)$/i.test(m[1]);
+      const out = await Promise.all(pickAccounts(m[2]).map(async (id) => {
         const g = HUB.rt(id); const name = g.data.stats.name || HUB.account(id).name;
-        if (!g.inGame) { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
-        const r = await HUB.bountyStart(id, on); // eslint-disable-line no-await-in-loop
-        out.push(r && r.ok ? `✔ ${name}: ค่าหัว${on ? 'เริ่มแล้ว' : 'หยุดแล้ว'}` : `✖ ${name}: ${(r && r.error) || 'ไม่สำเร็จ'}`);
-      }
+        if (!g.inGame) return `– ${name}: ไม่ได้อยู่ในเกม`;
+        const r = await HUB.bountyStart(id, on);
+        return r && r.ok ? `✔ ${name}: ค่าหัว${on ? 'เริ่มแล้ว' : 'หยุดแล้ว'}` : `✖ ${name}: ${(r && r.error) || 'ไม่สำเร็จ'}`;
+      }));
       return out.join('\n') || 'ไม่มีบัญชีที่เลือก';
     }
     case '/spam': {

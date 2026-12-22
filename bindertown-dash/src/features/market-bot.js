@@ -76,7 +76,10 @@ HUB.marketBotTick = async function marketBotTick() {
       const key = HUB.marketKeyOf(x); if (!want.has(key)) want.set(key, [id, x]);
     }
   }
-  const todo = [...want.values()].slice(0, ASK_PER_TICK);
+  // Missing replies for early inventory slots must not starve the remaining kinds.
+  const todo = [...want.entries()]
+    .sort(([a], [b]) => (kinds.get(a)?.askedAt || 0) - (kinds.get(b)?.askedAt || 0))
+    .slice(0, ASK_PER_TICK).map(([, request]) => request);
   for (const [id, x] of todo) {
     await HUB.requestPrice(id, x, true); // eslint-disable-line no-await-in-loop
     await HUB.sleep(1500); // eslint-disable-line no-await-in-loop

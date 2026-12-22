@@ -154,7 +154,7 @@ function encodeInput(obj) {
 // in 30 days the cheapest listing is the only number there is, and says so (basis 'listed'). `low` is always the cheapest listing.
 function marketPrice(guide, now = Date.now()) {
   const listed = (guide.listed || []).map(Number).filter((n) => n > 0);
-  const low = listed.length ? Math.min(...listed) : 0;
+  const low = listed.length ? listed.reduce((min, n) => Math.min(min, n), Infinity) : 0;
   const sales = (guide.sales || []).filter((x) => x && x.unit > 0 && now - x.t <= 30 * 864e5);
   if (sales.length) { const last = sales.reduce((b, x) => (x.t >= b.t ? x : b)); return { price: last.unit, basis: 'last', last: last.unit, lastAt: last.t, sales: sales.length, low, listed: listed.length }; }
   if (low) return { price: low, basis: 'listed', listed: listed.length, low };
@@ -173,16 +173,29 @@ function marketPrice(guide, now = Date.now()) {
 //   takes the cheap one first, then ours)
 // sales = [{ t, unit }] (marketGuide), or rebuilt from the board's 7-day series [{ t, avg, min, max, vol }] when there is no guide yet.
 const DAY = 864e5;
-const median = (a) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); const h = b.length >> 1; return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; };
+// Series volume is a count, not a list of individual transactions.
+function recentMedian(rows, now, aggregated) {
+  const sorted = rows.slice().sort((a,b) => a.unit - b.unit);
+  const weight = row => (aggregated ? row.count ?? 1 : 1) * (now - row.t < 3 * DAY ? 2 : 1);
+  const total = sorted.reduce((sum,row) => sum + weight(row), 0);
+  if (!total) return 0;
+  const left = Math.floor((total - 1) / 2), right = Math.floor(total / 2);
+  let count = 0, lower;
+  for (const row of sorted) {
+    count += weight(row);
+    if (lower === undefined && count > left) lower = row.unit;
+    if (count > right) return (lower + row.unit) / 2;
+  }
+}
 function salesFromSeries(series) {
   const out = [];
   for (const d of series || []) {
-    const vol = Math.max(0, Math.round(Number(d.vol) || 0)); if (!vol || !(d.avg > 0)) continue;
+    const vol = Math.max(0, Math.round(Number(d.vol) || 0)); if (!Number.isSafeInteger(vol) || !vol || !(d.avg > 0)) continue;
     if (vol === 1) { out.push({ t: d.t, unit: d.avg }); continue; }
     out.push({ t: d.t, unit: d.min || d.avg }, { t: d.t, unit: d.max || d.avg });
     // the middle sales: whatever the day's total left after its min and max, kept between them
     const mid = vol > 2 ? Math.min(d.max || d.avg, Math.max(d.min || d.avg, (d.avg * vol - (d.min || d.avg) - (d.max || d.avg)) / (vol - 2))) : 0;
-    for (let i = 2; i < vol; i++) out.push({ t: d.t, unit: mid });
+    if (vol > 2) out.push({ t: d.t, unit: mid, count: vol - 2 });
   }
   return out;
 }
@@ -191,28 +204,30 @@ function marketQuote(q, now = Date.now()) {
   const all = (src === 'sales' ? q.sales : salesFromSeries(q.series)).filter((x) => x && x.unit > 0 && now - x.t <= 14 * DAY);
   const soldAny = src === 'sales' ? q.sales.filter((x) => x && x.unit > 0).length : null; // any age: the guide may reach back 30 days
   const listed = (q.listed || []).map(Number).filter((n) => n > 0);
-  const weigh = (a) => median(a.flatMap((x) => (now - x.t < 3 * DAY ? [x.unit, x.unit] : [x.unit])));
+  const weigh = a => recentMedian(a, now, src === 'series');
+  const count = rows => src === 'sales' ? rows.length : rows.reduce((sum, row) => sum + (row.count ?? 1), 0);
+  const total = count(all);
   const m0 = weigh(all);
   const kept = m0 ? all.filter((x) => x.unit >= m0 / 3 && x.unit <= m0 * 3) : [];
   let fair = Math.round(weigh(kept.length ? kept : all));
-  const sold14 = kept.length; const sold7 = kept.filter((x) => now - x.t <= 7 * DAY).length;
+  const sold14 = count(kept); const sold7 = count(kept.filter(x => now - x.t <= 7 * DAY));
   // one sale is no price when the market's own listings say otherwise (16 Dec, live: boots_t10 Normal "sold" once at 500,000,000 while
   // it is listed at 200,000 / 632,550 / 1,925,220 - that one sale made a plain Normal boot worth 500M and kept it out of salvage):
   // with under 2 sales, the price is never above the cheapest listing
   const thin = sold14 < 2;
   const saleSaid = fair; // what the lone sale said, before the listings correct it
-  const capped = !!(thin && fair && listed.length && Math.min(...listed) < fair);
-  if (capped) fair = Math.min(...listed);
+  const capped = !!(thin && fair && listed.length && listed.reduce((min, n) => Math.min(min, n), Infinity) < fair);
+  if (capped) fair = listed.reduce((min, n) => Math.min(min, n), Infinity);
   const real = fair ? listed.filter((n) => n <= fair * 3) : listed;
-  const lowest = real.length ? Math.min(...real) : 0;
+  const lowest = real.length ? real.reduce((min, n) => Math.min(min, n), Infinity) : 0;
   const undercut = lowest ? lowest - Math.max(1, Math.round(lowest * 0.01)) : 0;
   const ask = fair ? Math.round(undercut ? Math.min(fair, undercut) : fair) : 0;
   const G = (n) => Math.round(n).toLocaleString('en-US');
   let why = '';
   const span = src === 'sales' ? 14 : 7; // the board's series covers 7 days
   if (!all.length) why = `ไม่มีคนซื้อเลยใน ${span} วัน`;
-  else if (sold14 < 2) why = `ขายจริงแค่ ${sold14 || all.length} ครั้งใน ${span} วัน`;
-  else if (kept.length < all.length * 0.6) why = `ราคาที่ขายจริงกระจายมาก (${all.length - kept.length} จาก ${all.length} ครั้งห่างจากราคากลางเกิน 3 เท่า) ตลาดไม่นิ่ง`;
+  else if (sold14 < 2) why = `ขายจริงแค่ ${sold14 || total} ครั้งใน ${span} วัน`;
+  else if (sold14 < total * 0.6) why = `ราคาที่ขายจริงกระจายมาก (${total - sold14} จาก ${total} ครั้งห่างจากราคากลางเกิน 3 เท่า) ตลาดไม่นิ่ง`;
   else if (!sold7) why = '7 วันล่าสุดไม่มีใครซื้อ';
   else if (ask < fair * 0.5 && sold7 < 5) why = `มีคนตั้งขาย ${G(lowest)} G ต่ำกว่าราคาที่ขายได้จริง (${G(fair)} G) มาก ตลาดไม่นิ่ง`;
   // "sure to sell" (16 Dec, the player: listings sat for days, then came back - a slot and the fee lost): what the market LISTS for us.
@@ -220,7 +235,7 @@ function marketQuote(q, now = Date.now()) {
   //   · the ask is not a dump: at least 70% of the fair price (a far cheaper listing means the price is falling - not now)
   //   · it should go within a day (the listing is taken down after 24 h): (listings at or under our ask + ours) / sales per day <= 1
   const perDay = sold7 / 7;
-  const lastSale = kept.length ? Math.max(...kept.map((x) => x.t)) : 0;
+  const lastSale = kept.length ? kept.reduce((latest, sale) => Math.max(latest, sale.t), 0) : 0;
   const ahead = ask ? real.filter((n) => n <= ask).length : 0;
   const days = perDay ? (ahead + 1) / perDay : Infinity;
   let sureWhy = why;
@@ -229,7 +244,7 @@ function marketQuote(q, now = Date.now()) {
   else if (!sureWhy && now - lastSale > 2 * DAY) sureWhy = `ไม่มีคนซื้อมา ${Math.floor((now - lastSale) / 36e5)} ชม.`;
   else if (!sureWhy && ask < fair * 0.7) sureWhy = `มีคนตั้งถูกกว่าราคาที่ขายได้จริงมาก (${G(lowest)} vs ${G(fair)} G) ราคากำลังลง`;
   else if (!sureWhy && days > 1) sureWhy = `คาดว่าใช้ ~${days.toFixed(1)} วันกว่าจะขายออก (ประกาศราคาเท่า/ต่ำกว่าเรา ${ahead} ชิ้น · ขาย ~${perDay.toFixed(1)} ชิ้น/วัน)`;
-  return { fair, ask, thin, capped, saleSaid, cap: Number(q.cap) || 0, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, soldAny, outliers: all.length - kept.length, lowest, ignoredHigh: listed.length - real.length, src, at: now };
+  return { fair, ask, thin, capped, saleSaid, cap: Number(q.cap) || 0, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, soldAny, outliers: total - sold14, lowest, ignoredHigh: listed.length - real.length, src, at: now };
 }
 
 // Season Pass bonus boxes (build 20261212, game code): past the last tier every xpPerTier XP gives one box, free, until the season ends;
@@ -390,7 +405,7 @@ class BinderTownAdapter {
     this.mobLevels = new Map();  // mobType -> level seen on the map
     this.locks = new ItemKeySet();      // item ids the player locked in the game
     this.bound = new ItemKeySet();      // item ids bound to the character (no market)
-    this.loadout = { equip: {}, album: {}, refineStacks: {} }; // worn gear + cards, for the Build Lab
+    this.loadout = { equip: {}, album: {}, refineStacks: {} }; // worn gear + cards (read for the advice lines)
     this.build = '';             // the game's build (from pong)
     this.econIndex = 1;           // server economy index (NPC prices follow it)
     this.newTypes = new Map();   // server message types the client table didn't have -> field names
@@ -601,7 +616,7 @@ class BinderTownAdapter {
         out.push({ type: 'marketResult', ok: !!e.ok, reason: e.reason ? String(e.reason) : '', t: at });
         break;
       case 'marketGuide': {
-        const p = marketPrice(e, at); const q = marketQuote({ sales: e.sales || [], listed: e.listed || [], cap: e.cap }, at); this.marketGuides = this.marketGuides || new Map(); this.marketGuides.set(String(e.itemId), { sales: e.sales || [], listed: e.listed || [], cap: Number(e.cap) || 0, at }); if (this.marketGuides.size > 300) this.marketGuides.delete(this.marketGuides.keys().next().value);
+        const p = marketPrice(e, at); const q = marketQuote({ sales: e.sales, listed: e.listed || [], cap: e.cap }, at); this.marketGuides = this.marketGuides || new Map(); this.marketGuides.set(String(e.itemId), { sales: e.sales || [], listed: e.listed || [], cap: Number(e.cap) || 0, at }); if (this.marketGuides.size > 300) this.marketGuides.delete(this.marketGuides.keys().next().value);
         out.push({ type: 'market', id: e.itemId, item: pretty(e.itemId), ...(p || { price: null }), q, t: at });
         break;
       }

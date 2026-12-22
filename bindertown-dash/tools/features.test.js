@@ -204,6 +204,9 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   for (const p of prices.values()) p.at = Date.now();
   const g = { accId: 1, data: { itemPrices: prices } };
   const A = (id) => HUB.guardRules(g, id).action;
+  assert(HUB.cheapForSalvage(g,'boots_t10|epic#cheap'));
+  assert(!HUB.cheapForSalvage(g,'axe_t12|rare#dear'));
+  assert(!HUB.cheapForSalvage(g,'missing'));
   assert.strictEqual(A('boots_t10|epic#cheap'), 'salvage', 'a real sale of 22k: salvaged'); assert.strictEqual(A('axe_t12|rare#dear'), 'list');
   assert.strictEqual(HUB.guardRules(g, 'axe_t12|rare#dear').price, 9900000, 'what it really sells for (the cheaper listing is not undercut upward)');
   { const ks = HUB.store; HUB.store = { data: { settings: {}, accounts: [{ id: 1, bdOnce: ['dear'] }] } };
@@ -212,7 +215,7 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
     assert.strictEqual(A('axe_t12|rare#dear'), 'wait', 'keep a returned multimillion piece for review'); HUB.store = ks; }
   assert.strictEqual(A('cape_t12|epic#thin'), 'wait', 'one sale is no market: kept, not listed at 18.6M (1.8.3) and not salvaged');
   assert.strictEqual(A('helm_t12|rare#old'), 'wait', 'no sales history yet: asked again, not listed');
-  assert.strictEqual(A('bell_t10|rare#mid'), 'list', '400k real sale is over the 100k default');
+  assert.strictEqual(A('bell_t10|rare#mid'), 'salvage', '400k is below the 1M default');
   assert.strictEqual(A('bow_t12|epic#troll'), 'salvage', 'an ask alone is no proof'); assert.strictEqual(A('belt_t10|rare#askonly'), 'salvage'); assert.strictEqual(A('amulet_t10|rare#undercut'), 'salvage');
   assert(HUB.noMarketValue(g,'robe_t12|epic#asked'));
   assert(!HUB.noMarketValue(g,'missing'));
@@ -389,7 +392,7 @@ t('store: the walking settings of before 16 Dec go, the junk threshold becomes t
     fs.writeFileSync(path.join(d, 'config.json'), JSON.stringify({ accounts: [{ id: 1, name: 'a' }], bossTowns: { a: 'b' }, settings: { bankTrip: true, bankAt: 95, junkSellAt: 70, autoSell: true, sellBelow: 1, bankBuyVault: true, goldKeep: 5, deathAutoMove: true, crowdSwitch: true, worldBossAuto: true, worldBossReturn: true, farmTrialMinutes: 10, listMin: 1000000, guardMode: 'full', guardSalvageAt: 90 } }));
     const st = new Store(d); const x = st.data.settings;
     for (const k of ['bankTrip', 'bankAt', 'junkSellAt', 'autoSell', 'sellBelow', 'bankBuyVault', 'goldKeep', 'deathAutoMove', 'crowdSwitch', 'worldBossAuto', 'worldBossReturn', 'farmTrialMinutes', 'guardSalvageAt']) assert.strictEqual(x[k], undefined, k);
-    assert.deepStrictEqual([x.bagAt, x.listMin, x.guardMode, x.bagAuto, x.autoSalvage, x.autoList, x.lootGearOff, x.simpleBag1, st.data.bossTowns], [70, 100000, 'lock', true, true, true, false, true, undefined]);
+    assert.deepStrictEqual([x.bagAt, x.listMin, x.guardMode, x.bagAuto, x.autoSalvage, x.autoList, x.lootGearOff, x.simpleBag1, st.data.bossTowns], [70, 1000000, 'lock', true, true, true, false, true, undefined]);
     st.save(); x.listMin = 2000000; st.save(); assert.strictEqual(new Store(d).data.settings.listMin, 2000000, 'once: the player\'s own value later stays');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
@@ -842,11 +845,13 @@ t('listings check: each listing judged on its kind\'s real sales; what will not 
   const DEAD = 'boots_t10|a:1:1'; const MARK = 'ring_t10+15|a:1:1';
   const inv = new Map();
   const g = { adapter: { marketGuides: new Map(), inv }, data: { stats: { name: 'T' }, log() {} },
-    myListings: { at: now, list: [{ id: 1, itemId: `${RID}#own1`, qty: 1, price: 249000, at: now - 3600000 }, { id: 2, itemId: `${RID}#own2`, qty: 1, price: 900000, at: now - 3600000 },
-      { id: 3, itemId: `${RID}#me3`, qty: 1, price: 900000, at: now - 3600000 }, { id: 4, itemId: `${RID}#own4`, qty: 1, price: 900000, at: now - 60000 },
+    myListings: { at: now, list: [{ id: 1, itemId: `${RID}#own1`, qty: 1, price: 2490000, at: now - 3600000 }, { id: 2, itemId: `${RID}#own2`, qty: 1, price: 9000000, at: now - 3600000 },
+      { id: 3, itemId: `${RID}#me3`, qty: 1, price: 9000000, at: now - 3600000 }, { id: 4, itemId: `${RID}#own4`, qty: 1, price: 9000000, at: now - 60000 },
       { id: 5, itemId: `${DEAD}#me5`, qty: 1, price: 40000000, at: now - 3600000 }, { id: 6, itemId: `${DEAD}#own6`, qty: 1, price: 40000000, at: now - 3600000 },
       { id: 7, itemId: `${MARK}#me7`, qty: 1, price: 90000000, at: now - 3600000 }] } };
-  const guideFor = (x) => (String(x).startsWith('boots') ? { sales: [], listed: [40000000, 40000000, 1000000], at: Date.now() } : { ...ring, listed: [...ring.listed, 900000, 900000, 900000, 90000000], at: Date.now() });
+  const guideFor = (x) => (String(x).startsWith('boots') ? { sales: [], listed: [40000000, 40000000, 1000000], at: Date.now() } : {
+    ...ring, sales: S(28, 2500000), listed: [...ring.listed.map((price) => price * 10), 9000000, 9000000, 9000000, 90000000], at: Date.now()
+  });
   Object.assign(HUB, { games: new Map([[1, g]]), sleep: async () => {}, isPremium: () => true, isOwnListing: (i, x) => /#own/.test(x), store: { data: { settings: {} }, save() {} },
     pretty: (x) => x, baseOf: (x) => String(x).split(/[|#+]/)[0], rarityOf: () => 'epic', marketMiss: (x) => missed.push(x), notify: () => {}, isKept: () => false, atWindow: () => false,
     bagLedger: () => ({ fees: 0 }), gameCommand: async (i, cmd, arg) => { listed.push({ cmd, ...arg }); inv.delete(arg.itemId); return { ok: true }; },
@@ -861,7 +866,7 @@ t('listings check: each listing judged on its kind\'s real sales; what will not 
     assert.strictEqual(sent.filter((m) => m.type === 'marketGuide').length, 2, 'one ask per kind + grade, not one per listing');
     assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id).sort(), [2, 3, 5, 6], 'over 30 minutes old, will not sell, no mark');
     assert.deepStrictEqual(listed.map((x) => x.itemId).sort(), [`${RID}#me3`, `${RID}#own2`], 'a real market: listed again at once');
-    for (const x of listed) { assert.strictEqual(x.cmd, 'marketList'); assert.ok(x.unitPrice >= 175000 && x.unitPrice < 250000, `at the market's price, not 900,000: ${x.unitPrice}`); }
+    for (const x of listed) { assert.strictEqual(x.cmd, 'marketList'); assert.ok(x.unitPrice >= 1750000 && x.unitPrice < 2500000, `expected the current market price, got ${x.unitPrice}`); }
     assert.deepStrictEqual(missed, [`${DEAD}#own6`], 'BinderDash\'s own with no market: down, the kind rests');
     assert.ok(!sent.some((m) => m.type === 'marketCancel' && m.id === 7), 'a +15 piece is never touched');
     assert.strictEqual(c.repriced, 2); assert.strictEqual(c.taken, 2); assert.strictEqual(c.sell, 1);
@@ -962,12 +967,20 @@ t('sure to sell: listed only when it goes within a day; a kind that came back un
   const keep = { store: HUB.store, baseOf: HUB.baseOf, rarityOf: HUB.rarityOf, pretty: HUB.pretty };
   HUB.baseOf = (id) => String(id).split(/[|#]/)[0]; HUB.rarityOf = () => 'epic'; HUB.pretty = (x) => x; HUB.store = { data: { settings: {} }, save() {} };
   try {
-    const g = { data: { itemPrices: new Map([['ring_t10|e#1', { price: 250000, basis: 'last', last: 250000, low: 247394, q: live }], ['ring_t10|e#2', { price: 250000, basis: 'last', last: 250000, q: live }], ['neck_t10|e#3', { price: 500000, basis: 'last', last: 500000, q: slow }]]) } };
+    const popular = HUB_Q({ sales: S(28, 2500000), listed: [2473940, 2600000, 24739400] });
+    const slowHigh = HUB_Q({ sales: S(2, 5000000, 2 * D), listed: [] });
+    const g = { data: { itemPrices: new Map([
+      ['ring_t10|e#1', { price: 2500000, basis: 'last', last: 2500000, low: 2473940, q: popular }],
+      ['ring_t10|e#2', { price: 2500000, basis: 'last', last: 2500000, q: popular }],
+      ['neck_t10|e#3', { price: 5000000, basis: 'last', last: 5000000, q: slowHigh }]
+    ]) } };
     for (const p of g.data.itemPrices.values()) p.at = Date.now();
     assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#1').action, 'list');
     assert.strictEqual(HUB.guardRules(g, 'neck_t10|e#3').action, 'wait', 'worth something but slow: kept, not listed');
     HUB.marketMiss('ring_t10|e#1'); assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#2').action, 'wait', 'the same kind just came back unsold');
-    assert.ok(/พัก 7 วัน/.test(HUB.guardRules(g, 'ring_t10|e#2').why[0]));
+    const kind = Object.keys(HUB.store.data.marketMiss)[0];
+    HUB.store.data.marketMiss[kind] = Date.now() - 7 * D - 1;
+    assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#2').action, 'list', 'listing becomes eligible after seven days');
   } finally { Object.assign(HUB, keep); }
 });
 t('16 Dec live: a Normal boot "sold" once at 500M is worth its cheapest listing; 400M listings are stopped and an own one taken down', () => {
