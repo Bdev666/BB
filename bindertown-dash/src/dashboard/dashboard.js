@@ -808,6 +808,139 @@ function renderHighValue() {
   });
 }
 
+// ---------- per-account play buttons, market sell, skill spam (these lived in lab.js until 2.1.6 removed it by mistake) ----------
+async function openMarketSell(opt = {}) {
+  const gear = tradableGear().filter((g) => !opt.only || opt.only.includes(g.id));
+  const minBox = el('input', { type: 'number', min: '0', step: '100000', value: String(opt.only ? 0 : (state && state.settings.valuableMinGold) || 1000000) });
+  const list = el('div', { class: 'gearlist mklist' });
+  const out = el('div', { class: 'results' });
+  const rows = gear.map((g) => {
+    const box = el('input', { type: 'checkbox' });
+    const price = el('input', { type: 'number', min: '1', step: '1000', class: 'mkprice', placeholder: 'ราคา' });
+    const info = el('small', { class: 'hint' }, 'กำลังถามราคาตลาด…');
+    const res = el('small', {});
+    const row = el('div', { class: 'mkrow' }, box, el('span', { class: 'rar r-' + (g.rarity || 'normal') }, (RARITIES.find((r) => r[0] === g.rarity) || RARITIES[0])[1]),
+      el('div', { class: 'bn' }, g.name, info, res), price, el('span', { class: 'hint' }, 'G'));
+    return { g, box, price, info, res, row, filled: false };
+  });
+  list.replaceChildren(...(rows.length ? rows.map((r) => r.row) : [el('p', {}, 'ไม่มีอุปกรณ์ที่ลงขายได้ (ของที่ล็อกหรือผูกตัวไม่แสดง)')]));
+  const G = (n) => num(n) + ' G';
+  const fill = () => {
+    const ip = (detail && detail.itemPrices) || {};
+    const min = Number(minBox.value) || 0;
+    for (const r of rows) {
+      const p = ip[r.g.id];
+      if (!p || r.filled) continue;
+      r.filled = true;
+      // the same quote the bag run lists at (game-adapter marketQuote): median of the real sales, 1% under a cheaper realistic listing
+      const q = p.q; const last = p.last || (p.basis === 'last' ? p.price : 0); const low = p.low || (p.basis === 'listed' ? p.price : 0);
+      const ask = q && q.ask ? Math.round(q.ask) : last && low ? Math.min(last, low) : last || (low ? low - 1 : 0);
+      r.info.textContent = q && q.fair
+        ? `ราคากลาง ${G(Math.round(q.fair))} (ขายจริง ${q.sold14 ?? '?'} ครั้ง/14 วัน)${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · ${q.sure ? `ขายออกชัวร์ · แนะนำตั้ง ${G(ask)}` : `⚠ ไม่ชัวร์ว่าขายออก: ${q.sureWhy || q.why || 'ไม่แน่ใจ'}`}`
+        : last || low ? `ตลาด: ${last ? `ขายล่าสุด ${G(last)}` : 'ยังไม่เคยขายออก'}${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · วางขาย ${p.stock || 0} · ขาย 7 วัน ${p.vol7 || 0}` : 'ยังไม่มีคนขายชนิด+เกรดนี้ในตลาด';
+      if (ask > 0) r.price.value = String(Math.max(1, ask));
+      r.box.checked = ask > 0 && ask >= min && !!(q && q.sure);
+    }
+  };
+  minBox.addEventListener('change', () => { for (const r of rows) r.filled = false; fill(); });
+  const go = el('button', { class: 'primary', onclick: async () => {
+    const pick = rows.filter((r) => r.box.checked);
+    if (!pick.length) { out.replaceChildren(el('p', {}, 'เลือกของที่จะลงขายก่อน')); return; }
+    const bad = pick.find((r) => !(Number(r.price.value) >= 1));
+    if (bad) { out.replaceChildren(el('p', {}, `ใส่ราคาให้ ${bad.g.name} ก่อน`)); return; }
+    const total = pick.reduce((t, r) => t + Number(r.price.value), 0);
+    // one confirm step for the whole list (approvals.js): every piece, its price and the market fee
+    for (const r of pick) r.res.textContent = ' · รอยืนยัน…';
+    const all = await approve('game', { id: selected, cmd: 'marketList', arg: { items: pick.map((r) => ({ itemId: r.g.id, qty: 1, unitPrice: Number(r.price.value) })) } });
+    if (!all.ok && !all.results) { for (const r of pick) r.res.textContent = ''; out.replaceChildren(el('p', {}, all.error || 'ไม่ได้ลงขาย')); return; }
+    for (const r of pick) {
+      const x = (all.results || []).find((y) => y.itemId === r.g.id) || { ok: false, error: 'ไม่ได้ลง (ของเปลี่ยนไป)' };
+      r.res.textContent = x && x.ok ? (x.unsure ? ' · ⏳ ส่งแล้ว รอตลาดยืนยัน (~5 นาที)' : ' · ✔ ส่งลงขายแล้ว ขึ้นตลาดใน ~5 นาที') : ` · ✖ ${(x && x.error) || 'ไม่สำเร็จ'}`;
+      r.res.className = x && x.ok ? 'res ok' : 'res bad';
+      r.box.checked = false;
+    }
+    out.replaceChildren(el('p', { class: 'hint' }, 'เสร็จแล้ว · ตลาดใช้เวลาราว 5 นาทีกว่าประกาศจะขึ้น โปรแกรมจะเช็ค "ประกาศของฉัน" ให้เองหลังครบเวลา ดูสถานะได้ในช่อง 💎 ของมีค่า'));
+  } }, 'ลงขายที่เลือก');
+  openModal('🏪 ลงขายตลาดกลาง', [
+    el('p', { class: 'hint' }, 'ราคาตลาดตามชนิด+เกรด (ถูกสุดตอนนี้ / ขายจริงล่าสุด) · ราคาตั้งต้น = ต่ำกว่าถูกสุด 1 G แก้ได้ · ติ๊กให้อัตโนมัติเมื่อมูลค่าตั้งแต่'),
+    el('label', {}, 'ติ๊กอัตโนมัติเมื่อราคาตลาด ≥ ', minBox, ' G'),
+    list, rows.length ? go : null, out,
+  ]);
+  if (rows.length) {
+    await dash.invoke('game-cmd', selected, 'priceAll', {});
+    for (let i = 0; i < 20 && rows.some((r) => !r.filled); i++) { await refreshDetail(); fill(); await new Promise((r) => setTimeout(r, 700)); } // eslint-disable-line no-await-in-loop
+    for (const r of rows) if (!r.filled) r.info.textContent = 'ตลาดไม่ตอบ ตั้งราคาเอง';
+  }
+}
+
+// skill spam: which hotbar keys to press over and over, and how often
+function openSpam(a) {
+  const cur = a.spam || { on: false, slots: [], everyMs: 300 };
+  const picks = new Set(cur.slots || []);
+  const chips = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
+    const b = el('button', { class: 'ctl spam-key' + (picks.has(n) ? ' on' : ''), title: n === 9 ? 'ช่อง 9 = Ultimate ของคลาส 2' : `ปุ่ม ${n} บนแถบสกิล` }, n === 9 ? '9 (Ult)' : String(n));
+    b.onclick = () => { if (picks.has(n)) picks.delete(n); else picks.add(n); b.classList.toggle('on', picks.has(n)); };
+    return b;
+  });
+  // the skill on each slot (read from the game's AUTO settings): "2 · Ice Lance"
+  dash.invoke('spam-slots', a.id).then((list) => {
+    for (const x of list || []) { const b = chips[x.slot - 1]; if (!b || !x.name) continue; b.textContent = `${x.slot} · ${x.name}${x.auto ? '' : ' (AUTO ไม่ใช้)'}`; b.title = x.auto ? 'AUTO ของเกมใช้สกิลนี้อยู่' : 'ปิดไว้ในตั้งค่า AUTO ของเกม: สแปมจะกดให้เอง'; }
+  }).catch(() => {});
+  const speed = el('select', {}, ...[[200, 'ถี่มาก (0.2 วิ)'], [300, 'ปกติ (0.3 วิ)'], [500, 'ช้า (0.5 วิ)'], [1000, 'ช้ามาก (1 วิ)']].map(([v, t]) => el('option', { value: String(v), selected: Number(cur.everyMs) === v ? '' : null }, t)));
+  const save = async (on) => { await dash.invoke('spam-set', a.id, { on, slots: [...picks], everyMs: +speed.value }); closeModal(); }; // the button on the account shows the new state
+  openModal(`⚡ สแปมสกิล · ${a.name}`, [
+    el('p', { class: 'hint' }, 'เลือกปุ่มบนแถบสกิลของเกมที่จะกดซ้ำๆ ให้ร่ายทันทีที่คูลดาวน์หมด (AUTO ของเกมยังเลือกเป้าและเดินเอง) · ปุ่มที่ไม่เลือก AUTO ใช้ตามปกติ'),
+    el('div', { class: 'ctl-row' }, ...chips),
+    el('label', {}, 'ความถี่ ', speed),
+    el('p', { class: 'hint' }, 'กดเฉพาะตอน AUTO เปิดและกำลังฟาร์ม/ตีบอส/ทำค่าหัว · หยุดเองตอนตาย พักจอ เดินทาง กลับจุดฟาร์ม หรือมีช่องพิมพ์แชทเปิดอยู่ · ตั้งต่อบัญชี จำไว้หลังปิดโปรแกรม'),
+    el('div', { class: 'ctl-row' },
+      el('button', { class: 'primary', onclick: () => save(true) }, picks.size || cur.on ? '✓ เปิด / บันทึก' : '✓ เปิด'),
+      el('button', { class: 'ctl', onclick: () => save(false) }, '■ ปิด')),
+  ]);
+}
+
+// the play buttons stay in view; "items & money" and "build" fold under one line (opened state remembered)
+let ctlMoreOpen = (() => { try { return localStorage.getItem('ctl-more') === '1'; } catch { return false; } })();
+function foldMore(nodes) {
+  const groups = nodes.filter((n) => n && n.classList && n.classList.contains('ctl-group'));
+  if (groups.length < 2) return nodes;
+  const more = el('details', { class: 'ctl-more', ...(ctlMoreOpen ? { open: '' } : {}) }, el('summary', {}, '💰 ของและเงิน'), ...groups.slice(1));
+  more.addEventListener('toggle', () => { ctlMoreOpen = more.open; try { localStorage.setItem('ctl-more', ctlMoreOpen ? '1' : ''); } catch { /* */ } });
+  return nodes.filter((n) => !groups.slice(1).includes(n)).flatMap((n) => (n === groups[0] ? [n, more] : [n]));
+}
+function renderControls(a) {
+  const s = (detail && detail.stats) || {};
+  const live = a.status === 'online';
+  const etc = ((detail && detail.bag) || []).filter((it) => it.ids && it.ids.some((x) => /^drop_/.test(x.id)));
+  const etcQty = etc.reduce((t, it) => t + it.qty, 0);
+  const key = JSON.stringify([a.id, live, s.auto, s.sleeping, s.dead, etcQty, !!s.premium, gearCount(), tradableGear().length, a.autoRespawn, a.bounty, a.deaths && a.deaths.perHour, a.driver, a.spam, a.premium, a.premiumMode, a.premiumGame, a.turbo && [a.turbo.running, a.turbo.level]]);
+  rebuild($('#d-controls'), key, () => foldMore(live ? [
+    el('div', { class: 'ctl-group' }, el('div', { class: 'ctl-gh' }, '▶ การเล่น'), el('div', { class: 'ctl-row' },
+      el('button', { class: 'ctl' + (s.auto ? ' on' : ''), title: 'เปิด/ปิด AUTO ของเกม (เหมือนกดปุ่ม AUTO ในเกม)', onclick: () => cmd('auto') }, s.auto ? '■ AUTO เปิดอยู่' : '▶ AUTO ปิดอยู่'),
+      el('button', { class: 'ctl', title: 'โหมดพักจอของเกม: จอมืด ประหยัดเครื่อง AUTO ทำงานต่อ (กลับมาได้ที่หน้าเกม กดค้าง 3 วิ)', onclick: () => cmd('sleep') }, s.sleeping ? '☾ พักจออยู่' : '☾ พักจอ'),
+      s.dead ? el('button', { class: 'ctl danger', title: 'กดปุ่มฟื้นในหน้าเกม', onclick: () => cmd('respawn') }, '✚ ฟื้นคืนชีพ') : null,
+      el('button', { class: 'ctl' + (a.premium ? ' on' : ''), title: 'Premium ของบัญชีนี้: ใช้ตัดสินใจหลายระบบ (เกิดที่เดิม วาร์ปฟรี ซื้อ/ขายผ่าน HUD วาร์ปเข้าเมืองก่อนบอสโลก) · กดเพื่อสลับ: อัตโนมัติ (ตามที่เกมบอก) → มี → ไม่มี',
+        onclick: () => dash.invoke('account-premium', a.id, a.premiumMode === 'auto' || !a.premiumMode ? 'yes' : a.premiumMode === 'yes' ? 'no' : 'auto') },
+        `👑 Premium: ${a.premiumMode === 'yes' ? 'มี (ตั้งเอง)' : a.premiumMode === 'no' ? 'ไม่มี (ตั้งเอง)' : `อัตโนมัติ · ${a.premiumGame === true ? 'มี' : a.premiumGame === false ? 'ไม่มี' : 'ยังไม่รู้ = ถือว่ามี'}`}`),
+      el('button', { class: 'ctl' + (a.spam && a.spam.on ? ' on' : ''), title: 'กดปุ่มสกิลที่เลือก (1–9) ซ้ำๆ ให้ร่ายทันทีที่พร้อม ระหว่างที่ AUTO ตีอยู่' + (a.spam && a.spam.on && a.spam.state ? ` · ตอนนี้: ${a.spam.state}` : ''), onclick: () => openSpam(a) },
+        a.spam && a.spam.on ? `⚡ สแปมสกิล ${a.spam.slots.join(' ')}${a.spam.state && a.spam.state !== 'กดอยู่' ? ' · ' + a.spam.state : ''}` : '⚡ สแปมสกิล'),
+      a.autoRespawn ? el('span', { class: 'ctl-chip' + (a.autoRespawn.on ? ' on' : ''), title: a.autoRespawn.on ? 'ตัวเลือก "เกิดที่เดิมอัตโนมัติ" ของเกมเปิดอยู่ · ตายตอน AUTO ในแมพฟิลด์ = ลุกที่เดิม' : 'เปิดตัวเลือกของเกมไม่ได้' }, a.autoRespawn.on ? `↺ เกิดที่เดิม: เปิด${a.autoRespawn.count ? ` (${a.autoRespawn.count} ครั้ง)` : ''}` : (a.autoRespawn.why === 'premium' ? '↺ เกิดที่เดิม: ต้อง Premium' : '↺ เกิดที่เดิม: -')) : null,
+      el('button', { class: 'ctl' + (a.bounty && a.bounty.on ? ' on' : ''), title: 'ทำค่าหัวรายวันเอง: เดินทางไปแมพของแต่ละใบ (ปุ่มเดินทางของเกม) ยืนข้างมอนแล้วเปิด AUTO ครบ 40 ตัวรับรางวัลแล้วไปใบต่อไป · ข้ามใบที่มอนเลเวลสูงกว่าตัวละคร', onclick: () => dash.invoke('bounty', a.id, !(a.bounty && a.bounty.on)) }, a.bounty && a.bounty.on ? '■ หยุดทำค่าหัว' : '📜 ทำค่าหัวอัตโนมัติ'),
+      el('button', { class: 'ctl', title: 'กำไรต่อชั่วโมงของทุกแมพที่ตัวละครนี้เคยฟาร์ม (ใกล้เลเวลตอนนี้) · ย้ายแมพเองในเกม', onclick: () => openFarmMaps(a.id) }, '📊 แมพที่เคยฟาร์ม'),
+      el('button', { class: 'ctl', title: 'รับของในจดหมาย ภารกิจรายวัน/รายสัปดาห์ของ Pass และรางวัล Tier ของ Pass ที่พร้อมรับ (เหมือนกดปุ่มรับในเกม)', onclick: async (e) => { e.target.disabled = true; const r = await dash.invoke('claim-rewards', a.id); showBanner(r && r.ok ? `🎁 รับแล้ว: จดหมาย ${r.mail} · ภารกิจ ${r.daily + r.weekly} · Tier ของ Pass` : (r && r.error) || 'รับของไม่สำเร็จ'); setTimeout(() => { $('#banner').hidden = true; }, 3000); e.target.disabled = false; } }, '🎁 รับของทั้งหมด'))),
+    el('div', { class: 'ctl-group' }, el('div', { class: 'ctl-gh' }, '💰 ของและเงิน'), el('div', { class: 'ctl-row' },
+      el('button', { class: 'ctl', disabled: canSell() ? null : '', title: canSell() ? 'ซื้อยา HP/MP จากร้าน NPC โดยไม่ต้องเปิดหน้าเกม' : SELL_RULE, onclick: () => openBuy() }, '🧪 ซื้อยา'),
+      el('button', { class: 'ctl' + (a.turbo && a.turbo.running ? ' on' : ''), title: 'ตีบวกชิ้นที่เลือกรัวๆ ทันทีที่เซิร์ฟตอบ จนถึงเป้า', onclick: () => openTurbo(a) }, a.turbo && a.turbo.running ? `🔨 ตีรัว +${a.turbo.level}/${a.turbo.target}` : '🔨 ตีบวกรัว'),
+      el('button', { class: 'ctl', disabled: tradableGear().length ? null : '', title: 'ลงขายอุปกรณ์ในตลาดกลาง ดูราคาตลาดตามชนิด+เกรดก่อน', onclick: () => openMarketSell() }, `🏪 ลงขายตลาดกลาง (${tradableGear().length})`),
+      el('button', { class: 'ctl', disabled: gearCount() ? null : '', title: 'แยกชิ้นอุปกรณ์ในกระเป๋า (ของที่ล็อกไว้ในเกมจะไม่ถูกย่อย)', onclick: () => openSalvage() }, `🔨 ย่อยของ (${gearCount()})`),
+      el('button', { class: 'ctl', disabled: etcQty && canSell() ? null : '', title: canSell() ? 'ขายของดรอปจากมอน (ETC) ทั้งหมดให้ NPC' : SELL_RULE, onclick: () => {
+      cmd('sellEtc', {}); // the confirm step lists every stack
+    } }, `🪙 ขาย ETC ทั้งหมด (${num(etcQty)})`),
+      el('button', { class: 'ctl', disabled: gearCount() && canSell() ? null : '', title: canSell() ? 'เลือกอุปกรณ์ที่ล้นกระเป๋าขายให้ NPC (ชื่อไทย มี +ตีบวก และออฟชั่นบอกว่าชิ้นไหน · ของล็อกไม่แสดง · ของแพงไม่ติ๊กให้)' : SELL_RULE, onclick: () => openNpcSell() }, `🪙 ขายอุปกรณ์ให้ NPC (${gearCount()})`))),
+    a.driver || (a.deaths && a.deaths.perHour >= 5) || (a.bounty && (a.bounty.on || a.bounty.note)) ? el('div', { class: 'ctl-status' }, a.driver ? el('span', { class: 'ctl-chip on', title: 'ระบบที่กำลังคุมตัวละครนี้อยู่ ระบบอื่นที่สำคัญน้อยกว่าจะรอ: Raid > ค่าหัว > ตีบวก > แก้ AUTO ค้าง/คืนแรม' }, `🎮 กำลัง${a.driver}`) : null, a.deaths && a.deaths.perHour >= 5 ? el('span', { class: 'ctl-chip' + (a.deaths.feePerHour > a.deaths.silverPerHour * 0.1 ? ' warn' : ''), title: 'ตายบ่อยในแมพนี้: ทุกครั้งที่ตายเสียเวลาตี และเกิดที่เดิมในแมพฟิลด์เสีย 5,000 G ต่อครั้ง · ถ้าค่าเกิดเกิน 10% ของรายได้ ลองเพิ่ม HP/VIT หรือย้ายไปแมพที่มอนเบาลง' }, `☠ ตาย ${a.deaths.perHour}/ชม. · ค่าเกิด ~${num(a.deaths.feePerHour)} G/ชม.${a.deaths.silverPerHour ? ` (${Math.round(a.deaths.feePerHour / a.deaths.silverPerHour * 100)}% ของรายได้)` : ''}`) : null, a.bounty && (a.bounty.on || a.bounty.note) ? el('span', { class: 'ctl-chip' + (a.bounty.on ? ' on' : ''), title: 'ค่าหัวรายวัน' }, `📜 ${a.bounty.note || a.bounty.phase}${a.bounty.done ? ` · รับแล้ว ${a.bounty.done}` : ''}`) : null) : null,
+  ] : [el('span', { class: 'hint' }, a.status === 'closed' ? 'เปิดเกมเพื่อใช้ปุ่มควบคุม' : 'ปุ่มควบคุมใช้ได้เมื่อเข้าเกมแล้ว')]));
+}
+
 // ---------- top level ----------
 // Draw at most once per animation frame, whatever triggered it
 let renderQueued = false;
