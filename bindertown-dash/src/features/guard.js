@@ -6,7 +6,7 @@ const HUB = require('../core/hub');
 //   🔒 lock     only what the player put work into: refined +7 or more, Soul Seal, a Binder Star row, Masterwork, a Pact. Locked = the
 //               game's own auto-sell and every sale / salvage here leave it alone. (16 Dec: the market watch list is a price feed by base
 //               + grade, and "on the watch list" locked every piece of that base, any grade: every white boots_t12 for one watched Epic.)
-//   🏷 list     a real market sale (not just an ask) at listMin (1,000,000 G: the market has only 40 slots) or more, and it is SURE to sell (marketQuote): the central market at that price (Premium)
+//   🏷 list     a fresh sales guide shows a reliable high price or steady sales, or actual value for lower-grade Mini Boss/Elite gear.
 //   🔨 salvage  everything else: Gold + a chance of Essence (materials) per affix row, an Inscription goes into the Codex
 //   ⏳ wait     not asked on the market yet (Rare / Epic / marked / Tier 8+): asked first, then list or salvage
 // Prices: `last` = the last real sale, `low` = the cheapest listing. A listing alone can be a troll ask (bow_t12 epic "1,000,000,000",
@@ -43,7 +43,7 @@ HUB.cheapForSalvage = (g, id) => {
   const p = g.data?.itemPrices?.get(id);
   const limit = Math.min(1000000, HUB.store.data.settings.listMin ?? 1000000);
   return HUB.freshSales(p) && p.q.sold14 > 0 && !p.q.capped && p.q.fair > 0 &&
-    Math.max(p.q.fair, p.q.ask || 0, p.last || 0) < limit;
+    Math.max(p.q.fair, p.q.ask || 0, p.last || 0) < limit && HUB.guardRules(g, id).action === 'salvage';
 };
 // How long a piece has been waiting on "not sure to sell yet": kept in store.data.waitSince (stats.json) as { since, seen } per account:item.
 // Waiting for ever fills the bag (21 Dec, the owner). Past settings.waitMaxHours AND with the bag at its clearing level, the piece is listed once
@@ -55,6 +55,22 @@ HUB.staleWait = (g, id) => {
   const hours = (now - e.since) / 36e5;
   const filling = Number(g.data?.stats?.weightPct) >= (s.bagAt ?? 60);
   return { hours, maxH, expired: maxH > 0 && hours >= maxH && filling };
+};
+// A piece the market never answers for must not sit in the bag for ever (the bag fills, nothing can be salvaged). After waiting past
+// `waitMaxHours` with the bag filling up: plain gear of a low grade (Normal / Magic / Rare, no mark, no refine) is salvaged (it pays
+// materials, and a piece nobody has sold in 14 days is not worth a listing slot); anything dearer (Epic and up, Tidebound / Inscription)
+// is never salvaged blind: it stays "wait" with `stuck: true` and the player is told (guardTick) and can salvage it by hand.
+const BLIND_OK = new Set(['normal', 'magic', 'rare']);
+HUB.staleUnknown = (g, id, ctx) => {
+  const age = HUB.staleWait(g, id);
+  if (!age.expired) return null;
+  // a piece that really sold for a lot (last sale >= 70% of the listing floor) is never salvaged blind, however old the answer is:
+  // it stays "wait" and the market is asked again
+  if (ctx.valued) return { stuck: true, hours: Math.floor(age.hours), valued: ctx.valued };
+  if (BLIND_OK.has(ctx.rar) && !ctx.special && !ctx.refine) {
+    return { action: 'salvage', why: [`รอราคาตลาดมา ${Math.floor(age.hours)} ชม. ตลาดไม่ตอบและกระเป๋าเริ่มเต็ม → ย่อย (ชิ้นเกรดต่ำ ไม่มีของติด)`], tier: ctx.tier, price: 0, stale: true };
+  }
+  return { stuck: true, hours: Math.floor(age.hours) };
 };
 HUB.waitSweep = () => { // forget pieces not seen waiting for 3 days (sold, salvaged, or the verdict changed)
   const w = HUB.store.data.waitSince; if (!w) return; const now = Date.now(); let n = 0;
@@ -90,30 +106,39 @@ HUB.guardRules = function guardRules(g, id) {
   if (g.adapter?.bound?.has(id) || g.adapter?.locks?.has(id) || HUB.listingPending?.(g, id))
     return { action: 'wait', why: ['ล็อก ผูกตัว หรือรอตลาดยืนยัน'], tier, price: null };
   const listMin = s.listMin ?? 1000000;
-  // Keep a returned high-value piece for review before spending another listing fee.
-  const quote = v.q;
-  if (HUB.freshSales(g.data?.itemPrices?.get(id)) && quote.sellable && quote.sure && !quote.capped &&
-      quote.ask >= Math.max(1000000, listMin) && quote.fair >= 1000000) {
-    if (HUB.missedKind?.(id) || HUB.unsoldReturn?.(g.accId, id)) return { action:'wait', why:['ของหลักล้านเคยขายไม่ออก เก็บไว้ตรวจราคา'], tier, price:quote.ask };
-    return { action: 'list', why: ['มีประวัติขายจริง ตั้งขาย ' + G(quote.ask) + ' G'], tier, price: quote.ask };
-  }
   // Only a verified automatic return after the listing deadline qualifies.
   if (HUB.unsoldReturn?.(g.accId, id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
-  const low = (rar === 'normal' || rar === 'magic') && tier < TIER_JUNK && !special && !refine;
-  if (rawP && (!HUB.priceFresh(rawP) || (!low && !HUB.freshSales(rawP)))) return { action: 'wait', why: ['รอราคาตลาดล่าสุด'], unknown: true, tier, price: null };
+  const bossMarket = HUB.bossMarketGear?.(g, id);
+  const freshSales = HUB.freshSales(rawP);
   const q = v.q;
-  // listed only when it is SURE to sell within a day (game-adapter marketQuote q.sure) and its kind did not just fail to sell
-  if (q && q.sure && q.src === 'sales' && q.ask >= listMin && !(HUB.missedKind && HUB.missedKind(id))) {
-    // sold for real, again and again, lately: listed at what it sells for (worth listing stays "list" even with listing off: kept, never salvaged)
-    return { action: 'list', why: [`ขายออกชัวร์: ~${q.perDay} ชิ้น/วัน คาดขายออกใน ~${Math.max(1, Math.round(q.days * 24))} ชม. · ขายจริง ${q.sold14} ครั้งใน 14 วัน (7 วัน ${q.sold7}) · ราคากลาง ${G(q.fair)} G${q.lowest && q.lowest < q.fair ? ` · ถูกสุดในตลาด ${G(q.lowest)} G` : ''}${q.outliers ? ` · ตัดราคาผิดปกติ ${q.outliers} ครั้ง` : ''} · ตั้งขาย ${G(q.ask)} G`], tier, price: q.ask };
+  if (bossMarket && !freshSales) return { action: 'wait', why: ['รอประวัติขายจริงของดรอป Mini Boss / Elite'], unknown: true, tier, price: null };
+  if (freshSales && !q.capped && q.ask > 0 && q.fair > 0 && q.sold14 > 0) {
+    const highValue = q.fair >= listMin && q.sold14 >= 2 && q.ask >= q.fair * 0.7;
+    if (q.sure || highValue || (bossMarket && q.ask >= q.fair * 0.7)) {
+      if (HUB.missedKind?.(id)) return { action: 'wait', why: ['ชนิด+เกรดนี้เพิ่งลงแล้วขายไม่ออก (พัก 7 วัน)'], tier, price: q.fair };
+      const basis = q.sure ? 'ขายออกสม่ำเสมอ' : highValue ? 'ราคาขายจริงถึงเกณฑ์' : 'ดรอป Mini Boss / Elite ที่มีราคาขายจริง';
+      return { action: 'list', why: [`${basis} · ตั้งขาย ${G(q.ask)} G`], tier, price: q.ask };
+    }
+  }
+  if (bossMarket && (q?.soldAny > 0 || q?.sold14 > 0) && !q.capped) {
+    return { action: 'wait', why: ['เคยขายได้ รอราคาที่เหมาะสม'], tier, price: q.fair || null };
+  }
+  const low = (rar === 'normal' || rar === 'magic') && tier < TIER_JUNK && !special && !refine;
+  if (rawP && (!HUB.priceFresh(rawP) || (!low && !HUB.freshSales(rawP)))) {
+    if (q?.src === 'sales' && !q.capped && q.sold14 > 0 && (q.fair >= listMin || q.sure)) {
+      return { action: 'wait', why: ['ราคาเดิมมีมูลค่าหรือขายออกสม่ำเสมอ รอข้อมูลตลาดล่าสุด'], unknown: true, tier, price: q.fair };
+    }
+    const st = HUB.staleUnknown(g, id, { rar, special, refine, tier, valued: v.known && v.last >= listMin * 0.7 ? v.last : 0 });
+    if (st && st.action) return st;
+    return { action: 'wait', why: [st ? (st.valued ? `เคยขายได้ ${G(st.valued)} G รอข้อมูลตลาดล่าสุด ไม่ย่อยเอง (รอมา ${st.hours} ชม.)` : `รอราคาตลาดมา ${st.hours} ชม. ของแพงไม่ย่อยเอง: ตรวจแล้วกดย่อยเองหรือลงขายเอง`) : 'รอราคาตลาดล่าสุด'], unknown: true, stuck: !!st, tier, price: st && st.valued ? st.valued : null };
   }
   // one "sale" the market's own listings contradict (boots_t10 Normal: 500M once, listed at 200k): no market at all - like a listing alone
   if (q && q.capped) return { action: 'salvage', why: [`ขายจริงแค่ครั้งเดียวที่ ${G(q.saleSaid)} G ไม่ตรงกับตลาด (ชิ้นถูกสุดตั้งไว้ ${G(q.lowest || q.fair)} G ยังไม่มีคนซื้อ) = ยังไม่มีตลาดจริง`], tier, price: 0 };
   if (q && q.fair >= listMin) {
     // waited too long with the bag filling up: one listing at the price the market takes, then the old rule (salvage if it comes back)
     const age = HUB.staleWait(g, id);
-    if (age.expired && q.sellable && q.src === 'sales' && q.ask > 0 && !(HUB.missedKind && HUB.missedKind(id))) {
+    if (age.expired && q.sellable && freshSales && q.ask >= q.fair * 0.7 && !HUB.missedKind?.(id)) {
       return { action: 'list', why: [`รอมา ${Math.floor(age.hours)} ชม. กระเป๋าเริ่มเต็ม → ลงครั้งเดียวที่ราคาที่ขายได้ ${G(q.ask)} G (ราคากลาง ${G(q.fair)} G) ถ้าขายไม่ออกใน 24 ชม. จะย่อย`], tier, price: q.ask };
     }
     // worth something but it would not sell now: kept and asked again later (never salvaged, never listed at a dream price)
@@ -127,7 +152,11 @@ HUB.guardRules = function guardRules(g, id) {
   // the rest goes to salvage, where it stands: half the shop price in Gold + a 25% chance of an Essence per affix row (materials with a
   // market price) + a 5% repair kit, and an Inscription is kept in the Smith's Codex for good (game code, build 20261212). The NPC shop
   // pays almost nothing for gear (wiki: boots_t12 115 G, robe_t10 147 G) and the bank only filled up with it.
-  if (!rawP && !low) return { action: 'wait', why: ['รอถามราคาตลาดก่อน'], unknown: true, tier, price: null };
+  if (!rawP && !low) {
+    const st = HUB.staleUnknown(g, id, { rar, special, refine, tier, valued: v.known && v.last >= listMin * 0.7 ? v.last : 0 });
+    if (st && st.action) return st;
+    return { action: 'wait', why: [st ? `ตลาดไม่ตอบมา ${st.hours} ชม. ของแพงไม่ย่อยเอง: ตรวจแล้วกดย่อยเองหรือลงขายเอง` : 'รอถามราคาตลาดก่อน'], unknown: true, stuck: !!st, tier, price: null };
+  }
   if (q && q.fair) return { action: 'salvage', why: [`ราคาที่ขายได้จริง ~${G(q.fair)} G (ต่ำกว่า ${G(listMin)})`], tier, price: q.fair };
   if (q && !q.fair && (v.low || q.lowest)) return { action: 'salvage', why: [`มีแต่ราคาตั้งขาย ${G(v.low || q.lowest)} G ไม่มีใครซื้อใน ${q.src === 'sales' ? 14 : 7} วัน`], tier, price: 0 };
   if (v.known) return { action: 'salvage', why: [v.last ? `ขายจริงล่าสุด ${G(v.last)} G (ต่ำกว่า ${G(listMin)})` : `มีแต่ราคาตั้งขาย ${G(v.low)} G ยังไม่เคยขายออก`], tier, price: v.last || 0 };
@@ -210,6 +239,16 @@ HUB.guardTick = function guardTick() {
       const dir = HUB.path.join(HUB.log.dir(), 'guard'); HUB.fs.mkdirSync(dir, { recursive: true });
       HUB.fs.appendFileSync(HUB.path.join(dir, `guard-${day}.jsonl`), JSON.stringify({ t: new Date().toISOString(), accounts: rep.accounts.map((a) => ({ acc: a.id, gear: a.gear, locked: a.locked, lock: a.lock, list: a.list, salvage: a.salvage, wait: a.wait, rules: a.rules, sample: a.items.filter((x) => x.action !== 'wait').slice(0, 10).map((x) => [x.label, x.rarity, x.action, x.why[0]]) })) }) + '\n');
     } catch { /* numbers only: a failed write changes nothing */ }
+    // pieces the market does not answer for that the program will not salvage blind: told to the player, once per 6 h per account
+    try {
+      const n = HUB.stuckNotified || (HUB.stuckNotified = {});
+      for (const a of rep.accounts) {
+        const stuck = a.items.filter((x) => x.stuck);
+        if (!stuck.length || Date.now() - (n[a.id] || 0) < 6 * 3600000) continue;
+        n[a.id] = Date.now();
+        HUB.notify(a.id, 'bagStuck', `🎒 ${a.name}: ${stuck.length} ชิ้นรอราคาตลาดนานเกิน (ของแพง ไม่ย่อยเอง) เช่น ${stuck.slice(0, 3).map((x) => x.label).join(', ')} → เปิด 🔨 ย่อยของ แล้วติ๊กเองหรือลงขายเอง`);
+      }
+    } catch { /* a failed notice changes nothing */ }
   }).finally(() => { HUB.guardBusy = false; });
 };
 // the morning summary (once a day at the set hour): numbers per account and a few examples of each, as a notification / Telegram

@@ -697,27 +697,49 @@ async function openNpcSell() {
 }
 
 async function openSalvage() {
+  const accountId = selected;
   const gear = gearList();
   const list = el('div', { class: 'gearlist' });
   const out = el('div', {});
   let verdicts = null; // id -> { salvage, why, price, vol7 }
   const rows = gear.map((g) => {
-    const box = el('input', { type: 'checkbox', value: g.id, 'data-rarity': g.rarity || 'normal' });
+    const box = el('input', { type: 'checkbox', value: g.id, disabled: '', 'aria-label': `เลือกย่อย ${g.name}`, 'data-rarity': g.rarity || 'normal' });
     const why = el('small', { class: 'hint' }, ' · กำลังเช็คราคา…');
     return { g, box, why, row: el('label', { class: 'gear' }, box, el('span', { class: 'rar r-' + (g.rarity || 'normal') }, (RARITIES.find((r) => r[0] === g.rarity) || RARITIES[0])[1]), ` ${g.name}`, why) };
   });
   list.replaceChildren(...(rows.length ? rows.map((r) => r.row) : [el('p', {}, 'ไม่มีอุปกรณ์ในกระเป๋าที่ย่อยได้')]));
   // the verdict per piece comes from the program (guard rule: the same one the bag run and Telegram use)
-  const judge = (g) => (verdicts && verdicts[g.id]) || { salvage: false, why: 'กำลังเช็คราคา…' };
-  const refresh = () => {
-    for (const r of rows) { const j = judge(r.g); r.why.textContent = ' · ' + (j.salvage ? '✔ ย่อยได้' : '✖ เก็บไว้') + (j.why ? ': ' + j.why : ''); r.row.classList.toggle('keep', !j.salvage); r.box.checked = j.salvage; r.box.disabled = !j.salvage; }
+  const judge = (g) => (verdicts && verdicts[g.id]) || { salvage: false, why: verdicts ? 'ยังไม่มีผลตรวจ' : 'กำลังเช็คราคา…' };
+  let busy = false;
+  const updateSelection = () => {
+    const count = rows.filter((r) => !r.box.disabled && r.box.checked).length;
+    go.disabled = busy || !count;
+    go.textContent = busy ? 'กำลังตรวจรายการ…' : `ตรวจรายการย่อย (${count})`;
   };
-  const go = el('button', { class: 'primary', onclick: async () => {
-    const ids = rows.filter((r) => r.box.checked).map((r) => r.g.id);
-    if (!ids.length) { showBanner('เลือกของที่จะย่อยก่อน'); return; }
-    const r = await cmd('salvage', { itemIds: ids }); // the confirm step lists every piece
-    if (r && r.ok) closeModal();
-  } }, 'ย่อยที่เลือก');
+  const refresh = () => {
+    for (const r of rows) {
+      const j = judge(r.g);
+      r.why.textContent = ' · ' + (j.salvage ? 'ย่อยได้' : j.manual ? 'ต้องเลือกเอง' : 'เก็บไว้') + (j.why ? ` · ${j.why}` : '');
+      r.row.classList.toggle('keep', !j.salvage);
+      r.box.checked = !!j.salvage;
+      r.box.disabled = !j.salvage && !j.manual;
+    }
+    updateSelection();
+  };
+  const go = el('button', { class: 'primary', disabled: '', onclick: async () => {
+    const ids = rows.filter((r) => !r.box.disabled && r.box.checked).map((r) => r.g.id);
+    if (busy || !ids.length) return;
+    busy = true;
+    updateSelection();
+    try {
+      const r = await approve('game', { id: accountId, cmd: 'salvage', arg: { itemIds: ids } });
+      if (!r.cancelled) showBanner(r.text || r.error || 'ทำไม่สำเร็จ');
+      if ((r.ok || r.status === 'partial') && list.isConnected) closeModal();
+      if (selected === accountId) await refreshDetail();
+    } catch (e) { showBanner(e.message); }
+    finally { busy = false; updateSelection(); }
+  } }, 'ตรวจรายการย่อย (0)');
+  for (const r of rows) r.box.addEventListener('change', updateSelection);
   // pick by grade, like the game's salvage window (only pieces the rule allows)
   const byRarity = el('div', { class: 'quick' }, el('span', { class: 'hint' }, 'เลือกทั้งเกรด: '), RARITIES.map(([r, label]) => {
     const n = gear.filter((g) => (g.rarity || 'normal') === r).length;
@@ -725,9 +747,10 @@ async function openSalvage() {
       const these = rows.filter((x) => (x.g.rarity || 'normal') === r && judge(x.g).salvage).map((x) => x.box);
       const all = these.length && these.every((x) => x.checked);
       these.forEach((x) => { x.checked = !all; });
+      updateSelection();
     } }, `${label} (${n})`);
   }));
-  openModal('🔨 ย่อยของ', [
+  openModal(`🔨 ย่อยของ · ${state?.accounts?.find((a) => a.id === accountId)?.name || `บัญชี ${accountId}`}`, [
     el('p', { class: 'hint' }, 'แยกชิ้นอุปกรณ์ในกระเป๋าเป็นวัตถุดิบ · ใช้กฎเดียวกับระบบกระเป๋า: ของล็อก ของมีของติด (Inscription / Set / ตีบวก / Tidebound) และของที่ขายได้จริงจะไม่ถูกย่อย'),
     gear.length ? byRarity : null,
     list, out,
@@ -736,9 +759,10 @@ async function openSalvage() {
   if (!rows.length) return;
   out.replaceChildren(el('p', { class: 'hint' }, 'กำลังเช็คราคาตลาดกลางของทุกชิ้น…'));
   try {
-    const v = await dash.invoke('salvage-verdicts', selected);
+    const v = await dash.invoke('salvage-verdicts', accountId);
+    if (!list.isConnected) return;
     verdicts = v ? Object.fromEntries(v.items.map((x) => [x.id, x])) : {};
-    out.replaceChildren(el('p', { class: 'hint' }, `เช็คราคาแล้ว · ย่อยได้ ${rows.filter((r) => judge(r.g).salvage).length} ชิ้น · เก็บไว้ ${rows.filter((r) => !judge(r.g).salvage).length} ชิ้น`));
+    out.replaceChildren(el('p', { class: 'hint' }, `เช็คราคาแล้ว · ย่อยได้ ${rows.filter((r) => judge(r.g).salvage).length} ชิ้น · ติ๊กย่อยเองได้ ${rows.filter((r) => !judge(r.g).salvage && judge(r.g).manual).length} ชิ้น (รอราคา/ไม่ชัวร์ว่าขายออก ตรวจชื่อและราคาก่อนติ๊ก) · เก็บไว้ ${rows.filter((r) => !judge(r.g).salvage && !judge(r.g).manual).length} ชิ้น`));
   } catch (e) { out.replaceChildren(el('p', {}, '✖ ' + e.message)); verdicts = {}; }
   refresh();
 }
@@ -810,66 +834,106 @@ function renderHighValue() {
 
 // ---------- per-account play buttons, market sell, skill spam (these lived in lab.js until 2.1.6 removed it by mistake) ----------
 async function openMarketSell(opt = {}) {
+  const accountId = selected;
   const gear = tradableGear().filter((g) => !opt.only || opt.only.includes(g.id));
-  const minBox = el('input', { type: 'number', min: '0', step: '100000', value: String(opt.only ? 0 : (state && state.settings.valuableMinGold) || 1000000) });
+  const minBox = el('input', { type: 'number', min: '0', step: '100000', value: String(state?.settings?.listMin ?? 1000000) });
   const list = el('div', { class: 'gearlist mklist' });
   const out = el('div', { class: 'results' });
   const rows = gear.map((g) => {
-    const box = el('input', { type: 'checkbox' });
-    const price = el('input', { type: 'number', min: '1', step: '1000', class: 'mkprice', placeholder: 'ราคา' });
+    const box = el('input', { type: 'checkbox', 'aria-label': `เลือกลงขาย ${g.name}` });
+    const price = el('input', { type: 'number', min: '1', step: '1', class: 'mkprice', placeholder: 'ราคา', 'aria-label': `ราคาลงขาย ${g.name}` });
     const info = el('small', { class: 'hint' }, 'กำลังถามราคาตลาด…');
     const res = el('small', {});
     const row = el('div', { class: 'mkrow' }, box, el('span', { class: 'rar r-' + (g.rarity || 'normal') }, (RARITIES.find((r) => r[0] === g.rarity) || RARITIES[0])[1]),
       el('div', { class: 'bn' }, g.name, info, res), price, el('span', { class: 'hint' }, 'G'));
-    return { g, box, price, info, res, row, filled: false };
+    return { g, box, price, info, res, row, filled: false, edited: false, picked: false };
   });
   list.replaceChildren(...(rows.length ? rows.map((r) => r.row) : [el('p', {}, 'ไม่มีอุปกรณ์ที่ลงขายได้ (ของที่ล็อกหรือผูกตัวไม่แสดง)')]));
   const G = (n) => num(n) + ' G';
+  let prices = detail?.itemPrices || {}, busy = false;
+  const summary = el('p', { class: 'hint' });
+  const updateSelection = () => {
+    const chosen = rows.filter((r) => r.box.checked && !r.box.disabled);
+    const total = chosen.reduce((sum, r) => sum + (Number(r.price.value) || 0), 0);
+    summary.textContent = `เลือก ${chosen.length} รายการ · ยอดตั้งขาย ${G(total)}`;
+    go.disabled = busy || !chosen.length;
+  };
   const fill = () => {
-    const ip = (detail && detail.itemPrices) || {};
     const min = Number(minBox.value) || 0;
     for (const r of rows) {
-      const p = ip[r.g.id];
-      if (!p || r.filled) continue;
-      r.filled = true;
+      const p = prices[r.g.id];
+      if (!p || r.box.disabled) continue;
       // the same quote the bag run lists at (game-adapter marketQuote): median of the real sales, 1% under a cheaper realistic listing
       const q = p.q; const last = p.last || (p.basis === 'last' ? p.price : 0); const low = p.low || (p.basis === 'listed' ? p.price : 0);
       const ask = q && q.ask ? Math.round(q.ask) : last && low ? Math.min(last, low) : last || (low ? low - 1 : 0);
-      r.info.textContent = q && q.fair
-        ? `ราคากลาง ${G(Math.round(q.fair))} (ขายจริง ${q.sold14 ?? '?'} ครั้ง/14 วัน)${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · ${q.sure ? `ขายออกชัวร์ · แนะนำตั้ง ${G(ask)}` : `⚠ ไม่ชัวร์ว่าขายออก: ${q.sureWhy || q.why || 'ไม่แน่ใจ'}`}`
-        : last || low ? `ตลาด: ${last ? `ขายล่าสุด ${G(last)}` : 'ยังไม่เคยขายออก'}${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · วางขาย ${p.stock || 0} · ขาย 7 วัน ${p.vol7 || 0}` : 'ยังไม่มีคนขายชนิด+เกรดนี้ในตลาด';
-      if (ask > 0) r.price.value = String(Math.max(1, ask));
-      r.box.checked = ask > 0 && ask >= min && !!(q && q.sure);
+      const quoteAt = p.qAt ?? p.at;
+      const now = Date.now();
+      const freshSales = q?.src === 'sales' && Number.isFinite(quoteAt) && quoteAt <= now && now - quoteAt < 30 * 60000;
+      r.filled = freshSales;
+      r.info.textContent = (q && !freshSales ? 'ข้อมูลยังไม่ยืนยันหรือราคาเก่า · ' : '') + (q && q.fair
+        ? `ราคากลาง ${G(Math.round(q.fair))} (ขายจริง ${q.sold14 ?? '?'} ครั้ง/14 วัน)${low ? ` · ถูกสุดตามข้อมูล ${G(low)}` : ''}${!freshSales ? '' : q.sure ? ` · แนะนำตั้ง ${G(ask)}` : ` · ขายไม่แน่นอน: ${q.sureWhy || q.why || 'รอดูตลาด'}`}`
+        : last || low ? `ตลาด: ${last ? `ขายล่าสุด ${G(last)}` : 'ยังไม่เคยขายออก'}${low ? ` · ถูกสุดตอนนี้ ${G(low)}` : ''} · ขาย 7 วัน ${p.vol7 || 0}` : 'ยังไม่มีข้อมูลซื้อขายสำหรับชนิดและเกรดนี้');
+      if (!r.edited) r.price.value = freshSales && ask > 0 ? String(ask) : '';
+      if (!r.picked) r.box.checked = freshSales && !!q.sure && ask > 0 && ask >= min;
     }
+    updateSelection();
   };
-  minBox.addEventListener('change', () => { for (const r of rows) r.filled = false; fill(); });
-  const go = el('button', { class: 'primary', onclick: async () => {
-    const pick = rows.filter((r) => r.box.checked);
-    if (!pick.length) { out.replaceChildren(el('p', {}, 'เลือกของที่จะลงขายก่อน')); return; }
-    const bad = pick.find((r) => !(Number(r.price.value) >= 1));
+  minBox.addEventListener('change', fill);
+  const go = el('button', { class: 'primary', disabled: '', onclick: async () => {
+    if (busy) return;
+    fill();
+    const pick = rows.filter((r) => r.box.checked && !r.box.disabled);
+    if (!pick.length) return;
+    const bad = pick.find((r) => !Number.isSafeInteger(Number(r.price.value)) || Number(r.price.value) < 1);
     if (bad) { out.replaceChildren(el('p', {}, `ใส่ราคาให้ ${bad.g.name} ก่อน`)); return; }
-    const total = pick.reduce((t, r) => t + Number(r.price.value), 0);
     // one confirm step for the whole list (approvals.js): every piece, its price and the market fee
     for (const r of pick) r.res.textContent = ' · รอยืนยัน…';
-    const all = await approve('game', { id: selected, cmd: 'marketList', arg: { items: pick.map((r) => ({ itemId: r.g.id, qty: 1, unitPrice: Number(r.price.value) })) } });
+    busy = true;
+    updateSelection();
+    let all;
+    try {
+      all = await approve('game', { id: accountId, cmd: 'marketList', arg: { items: pick.map((r) => ({ itemId: r.g.id, qty: 1, unitPrice: Number(r.price.value) })) } });
+    } catch (e) { all = { ok: false, error: e.message }; }
+    finally { busy = false; updateSelection(); }
     if (!all.ok && !all.results) { for (const r of pick) r.res.textContent = ''; out.replaceChildren(el('p', {}, all.error || 'ไม่ได้ลงขาย')); return; }
     for (const r of pick) {
       const x = (all.results || []).find((y) => y.itemId === r.g.id) || { ok: false, error: 'ไม่ได้ลง (ของเปลี่ยนไป)' };
-      r.res.textContent = x && x.ok ? (x.unsure ? ' · ⏳ ส่งแล้ว รอตลาดยืนยัน (~5 นาที)' : ' · ✔ ส่งลงขายแล้ว ขึ้นตลาดใน ~5 นาที') : ` · ✖ ${(x && x.error) || 'ไม่สำเร็จ'}`;
-      r.res.className = x && x.ok ? 'res ok' : 'res bad';
+      const pending = x.unsure || (!x.ok && x.pending);
+      r.res.textContent = pending ? ' · ⏳ รอตลาดยืนยัน' : x.ok ? ' · ✔ เกมรับคำสั่งตั้งขายแล้ว' : ` · ✖ ${x.error || 'ไม่สำเร็จ'}`;
+      r.res.className = pending ? 'res hint' : x.ok ? 'res ok' : 'res bad';
       r.box.checked = false;
+      r.picked = true;
+      if (pending || x.ok) { r.box.disabled = true; r.price.disabled = true; }
     }
-    out.replaceChildren(el('p', { class: 'hint' }, 'เสร็จแล้ว · ตลาดใช้เวลาราว 5 นาทีกว่าประกาศจะขึ้น โปรแกรมจะเช็ค "ประกาศของฉัน" ให้เองหลังครบเวลา ดูสถานะได้ในช่อง 💎 ของมีค่า'));
-  } }, 'ลงขายที่เลือก');
-  openModal('🏪 ลงขายตลาดกลาง', [
-    el('p', { class: 'hint' }, 'ราคาตลาดตามชนิด+เกรด (ถูกสุดตอนนี้ / ขายจริงล่าสุด) · ราคาตั้งต้น = ต่ำกว่าถูกสุด 1 G แก้ได้ · ติ๊กให้อัตโนมัติเมื่อมูลค่าตั้งแต่'),
+    out.replaceChildren(el('p', { class: 'hint' }, all.text || 'ดูผลของแต่ละรายการด้านบน'));
+    updateSelection();
+  } }, 'ตรวจรายการลงขาย');
+  for (const r of rows) {
+    r.box.addEventListener('change', () => { r.picked = true; updateSelection(); });
+    r.price.addEventListener('input', () => { r.edited = true; updateSelection(); });
+  }
+  openModal(`🏪 ลงขายตลาดกลาง · ${state?.accounts?.find((a) => a.id === accountId)?.name || `บัญชี ${accountId}`}`, [
+    el('p', { class: 'hint' }, 'โปรแกรมแนะนำราคาและเลือกเฉพาะชิ้นที่มีประวัติขายล่าสุดและมีแนวโน้มขายออก ราคาที่พิมพ์เองจะแสดงให้ตรวจอีกครั้งก่อนส่ง'),
     el('label', {}, 'ติ๊กอัตโนมัติเมื่อราคาตลาด ≥ ', minBox, ' G'),
-    list, rows.length ? go : null, out,
+    list, rows.length ? summary : null, rows.length ? go : null, out,
   ]);
   if (rows.length) {
-    await dash.invoke('game-cmd', selected, 'priceAll', {});
-    for (let i = 0; i < 20 && rows.some((r) => !r.filled); i++) { await refreshDetail(); fill(); await new Promise((r) => setTimeout(r, 700)); } // eslint-disable-line no-await-in-loop
-    for (const r of rows) if (!r.filled) r.info.textContent = 'ตลาดไม่ตอบ ตั้งราคาเอง';
+    fill();
+    const itemIds = rows.filter((r) => !r.filled).map((r) => r.g.id);
+    if (!itemIds.length) return;
+    try {
+      await dash.invoke('game-cmd', accountId, 'priceAll', { itemIds });
+      for (let i = 0; i < 20 && list.isConnected && !$('#modal').hidden && rows.some((r) => !r.filled && !r.box.disabled); i++) {
+        const snapshot = await dash.invoke('detail', accountId); // eslint-disable-line no-await-in-loop
+        if (!list.isConnected || $('#modal').hidden) return;
+        prices = snapshot?.itemPrices || {};
+        if (!busy) fill();
+        if (rows.every((r) => r.filled || r.box.disabled)) break;
+        await new Promise((resolve) => setTimeout(resolve, 700)); // eslint-disable-line no-await-in-loop
+      }
+      if (!list.isConnected || $('#modal').hidden) return;
+      for (const r of rows) if (!r.filled && !prices[r.g.id]) r.info.textContent = 'ยังไม่มีราคาล่าสุดจากตลาด';
+    } catch (e) { if (list.isConnected) out.replaceChildren(el('p', { class: 'hint' }, e.message)); }
   }
 }
 

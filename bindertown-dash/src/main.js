@@ -144,13 +144,13 @@ HUB.pushState = function pushState() {
 HUB.notify = function notify(id, kind, text) {
   const s = HUB.store.data.settings;
   if (HUB.botSay && !/^(🛡|🔎|🏷|🙋 ผู้เฝ้าจอ|👁)/.test(String(text))) HUB.botSay('game', text, id); // the watcher's timeline sees what the game said
-  const group = kind.startsWith('item:') ? 'itemLow' : kind.startsWith('potion:') ? 'potion' : kind === 'weightFull' ? 'weight' : kind;
+  const group = kind.startsWith('item:') ? 'itemLow' : kind.startsWith('potion:') ? 'potion' : (kind === 'weightFull' || kind === 'bagBlocked') ? 'weight' : kind;
   if (s.notify[group] === false) return;
   // id null = about the game world (bosses), not one account
   const g = id == null ? null : HUB.rt(id);
   if (g && g.demo) return; // demo data never notifies
   // don't interrupt the account you're looking at right now
-  if (g && g.win && !g.win.isDestroyed() && g.win.isVisible() && g.win.isFocused()) return;
+  if (kind === 'bagBlocked' ? HUB.atWindow(g) : g && g.win && !g.win.isDestroyed() && g.win.isVisible() && g.win.isFocused()) return;
   HUB.log.info(`notify ${id == null ? 'world' : 'acc ' + id} ${kind}`);
   const a = id == null ? null : HUB.account(id);
   const title = a ? (g.data.stats.name ? `${a.name} · ${g.data.stats.name}` : a.name) : 'BinderDash';
@@ -501,6 +501,7 @@ function handleEvents(id, events) {
   HUB.trackBossLoot(g, events);
   HUB.trackWishes(g, events);
   for (const ev of events) {
+    const previousWeight = ev.type === 'self' ? g.data.stats.weightPct : undefined;
     g.data.ingest(ev);
     HUB.farmEvent(id, g, ev);
     // "สรุปเมื่อคืน": Gold that really came in (a kill's own Gold, the NPC shop's answer, the game's auto-sell), never the balance
@@ -529,6 +530,7 @@ function handleEvents(id, events) {
         if (typeof ev.weightPct === 'number') {
           // two steps: nearly full (default 90%) and full (default 95%: AUTO stops picking up loot)
           const w = ev.weightPct;
+          HUB.bagOnWeight(id, g, previousWeight);
           if (w >= s.weightCriticalPct && !g.alerts.has('weightFull')) {
             HUB.setAlert(id, 'weightFull', true, `🎒 กระเป๋าเต็ม ${Math.round(w)}% · เก็บของไม่ได้แล้ว ขาย/ย่อย/ฝากของด่วน`);
           } else if (w >= s.weightFullPct && w < s.weightCriticalPct && !g.alerts.has('weight')) {
@@ -653,6 +655,7 @@ function handleEvents(id, events) {
         // prices are the same for every account on the server
         for (const [, other] of HUB.games) if (other !== g) other.data.ingest(ev);
         HUB.marketShare(ev); // the market bot: one answer for every piece of this kind + grade in every bag
+        HUB.bagKickAll?.(); // a new price: bags that wait for one look at them now (debounced, per account)
         HUB.marketWatchSeen(ev);
         const wKey = g.valuableWait.has(ev.id) ? ev.id : askedId;
         const wait = g.valuableWait.get(wKey);
@@ -1605,14 +1608,14 @@ app.whenReady().then(() => {
     ['alerts, idle, RAM', tick, 15000],
     ['boss clocks', HUB.bossTick, 15000],
     ['market listings', HUB.marketTick, 15000],
-    ['market bot: one ask per kind + grade for all bags, list what really sells', () => HUB.marketBotTick(), 2 * 60000, 90000],
+    ['market bot: one ask per kind + grade for all bags, list what really sells', () => HUB.marketBotTick(), 60000, 45000],
     ['character keeper: learned farm rate, steps in when it goes wrong', detach(() => HUB.keeperTick()), 60000, 120000],
     ['program reviewer: what BinderDash did, checked', HUB.auditReviewTick, 10 * 60000, 5 * 60000],
     ['watcher: the market looked at like a person at the board, every bot\'s word in one timeline', () => HUB.watcherTick(), 60000, 150000],
     ['respawn in place', HUB.autoRespawnTick, 15000],
     ['farm: ledger, stuck AUTO, town / death notes', HUB.farmTick, 15000],
     ['bounties', HUB.bountyTick, 20000],
-    ['bag: junk / salvage / market where it stands', detach(() => HUB.bagTick()), 60000, 75000],
+    ['bag: junk / salvage / market where it stands', detach(() => HUB.bagTick()), 15000, 15000],
     ['loot: AUTO never picks up Normal / Magic gear', detach(() => HUB.lootTick()), 5 * 60000, 90000],
     ['market: collect sale Gold, take down undercut listings', detach(() => HUB.marketUpkeepTick()), 10 * 60000, 120000],
     ['save the farm ledger', HUB.farmSaveTick, 5 * 60000],

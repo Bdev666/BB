@@ -89,8 +89,7 @@ function reviewAsk(p, changed) {
     if (a.note && !a.items.length) { rows.push(el('p', { class: 'muted' }, a.note)); continue; }
     if (a.items.length) {
       rows.push(el('table', { class: 'rv-table' }, el('thead', {}, el('tr', {}, el('th', {}, 'รายการ'), el('th', {}, 'จำนวน'), el('th', {}, 'ราคา'))),
-        el('tbody', {}, ...a.items.slice(0, 40).map((i) => el('tr', {}, el('td', {}, `${i.act ? `${ACT[i.act] || i.act} · ` : ''}${i.label}`), el('td', {}, i.loose ? `≤ ${num(i.qty)}` : num(i.qty)), el('td', {}, i.price ? `${num(i.price)} G${i.qty > 1 ? '/ชิ้น' : ''}` : '–'))))));
-      if (a.items.length > 40) rows.push(el('p', { class: 'muted' }, `… อีก ${a.items.length - 40} รายการ`));
+        el('tbody', {}, ...a.items.map((i) => el('tr', {}, el('td', {}, `${i.act ? `${ACT[i.act] || i.act} · ` : ''}${i.label}`), el('td', {}, i.loose ? `≤ ${num(i.qty)}` : num(i.qty)), el('td', {}, i.price ? `${num(i.price)} G${i.qty > 1 ? '/ชิ้น' : ''}` : '–'))))));
     }
     if (a.skipN) rows.push(el('p', { class: 'muted' }, `ไม่แตะ ${a.skipN} ชิ้น: ${a.skip.join(' · ')}`));
   }

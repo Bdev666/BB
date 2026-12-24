@@ -191,12 +191,12 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   HUB.mwList = () => [{ itemId: 'ring_t6|epic', base: 'ring_t6' }, { itemId: 'boots_t12|epic', base: 'boots_t12' }]; HUB.pretty = (x) => x;
   HUB.store = { data: { settings: {} } };
   const prices = new Map([
-    ['boots_t10|epic#cheap', { price: 22275, basis: 'last', last: 22275, low: 30000, q: Q(22275, 22275) }], // an Epic that really sells for 22k
+    ['boots_t10|epic#cheap', { price: 22275, basis: 'last', last: 22275, low: 30000, q: { ...Q(22275, 22275), sure: false } }],
     ['axe_t12|rare#dear', { price: 9900000, basis: 'last', last: 9900000, low: 12000000, q: Q(9900000, 9900000) }],
     ['bow_t12|epic#troll', { price: 1000000000, basis: 'listed', low: 1000000000, q: HUB_Q({ sales: [], listed: [1e9] }) }], // only a troll ask: never sold
     ['bell_t10|rare#mid', { price: 400000, basis: 'last', last: 400000, q: Q(400000, 400000) }],
     ['belt_t10|rare#askonly', { price: 50000, basis: 'listed', low: 50000, q: HUB_Q({ sales: [], listed: [50000] }) }],
-    ['amulet_t10|rare#undercut', { price: 45000, basis: 'last', last: 45000, low: 900000, q: Q(45000, 45000) }], // sells cheap, listed far higher
+    ['amulet_t10|rare#undercut', { price: 45000, basis: 'last', last: 45000, low: 900000, q: { ...Q(45000, 45000), sure: false } }],
     ['cape_t12|epic#thin', { price: 18600000, basis: 'last', last: 18600000, q: HUB_Q({ sales: [{ t: Date.now() - 864e5, unit: 18600000 }], listed: [] }) }], // one sale only
     ['helm_t12|rare#old', { price: 3000000, basis: 'last', last: 3000000 }], // an old answer without the sales behind it
     ['robe_t12|epic#asked', { price: 0, basis: '', last: 0, low: 0, q: HUB_Q({ sales: [], listed: [] }) }], // asked: the market has nothing
@@ -212,10 +212,20 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   { const ks = HUB.store; HUB.store = { data: { settings: {}, accounts: [{ id: 1, bdOnce: ['dear'] }] } };
     assert.strictEqual(A('axe_t12|rare#dear'), 'list', 'listing history alone does not prove the sale failed');
     HUB.store.data.accounts[0].bdUnsold = ['axe_t12|rare#dear'];
-    assert.strictEqual(A('axe_t12|rare#dear'), 'wait', 'keep a returned multimillion piece for review'); HUB.store = ks; }
+    assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'a confirmed unsold return is not listed again'); HUB.store = ks; }
   assert.strictEqual(A('cape_t12|epic#thin'), 'wait', 'one sale is no market: kept, not listed at 18.6M (1.8.3) and not salvaged');
   assert.strictEqual(A('helm_t12|rare#old'), 'wait', 'no sales history yet: asked again, not listed');
-  assert.strictEqual(A('bell_t10|rare#mid'), 'salvage', '400k is below the 1M default');
+  {
+    const item = 'axe_t12|rare#dear';
+    const price = prices.get(item);
+    price.at -= 31 * 60000;
+    g.data.stats = { weightPct: 96 };
+    HUB.store.data.waitSince = { [`1:${item}`]: { since: Date.now() - 25 * 3600000, seen: Date.now() } };
+    assert.strictEqual(A(item), 'wait', 'expired quotes never make known valuable gear a blind salvage candidate');
+    price.at = Date.now();
+  }
+  assert.strictEqual(A('bell_t10|rare#mid'), 'list', 'steady sales qualify below one million');
+  assert(!HUB.cheapForSalvage(g, 'bell_t10|rare#mid'), 'instant salvage cannot bypass the steady-sale rule');
   assert.strictEqual(A('bow_t12|epic#troll'), 'salvage', 'an ask alone is no proof'); assert.strictEqual(A('belt_t10|rare#askonly'), 'salvage'); assert.strictEqual(A('amulet_t10|rare#undercut'), 'salvage');
   assert(HUB.noMarketValue(g,'robe_t12|epic#asked'));
   assert(!HUB.noMarketValue(g,'missing'));
@@ -235,7 +245,7 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
     const slow = HUB_Q({ sales: [{ t: t0 - 6 * day, unit: 2500000 }, { t: t0 - 10 * day, unit: 2500000 }], listed: [] });
     assert(slow.sellable && !slow.sure, 'two sales in 14 days, the last 6 days ago: sellable but not sure');
     const gSlow = { accId: 1, data: { itemPrices: new Map([['ring_t12|epic#slow', { price: 2500000, basis: 'last', last: 2500000, q: slow, at: t0 }]]) } };
-    assert.notStrictEqual(HUB.guardRules(gSlow, 'ring_t12|epic#slow').action, 'list', 'a slow 2.5M piece is not listed by the new 1M rule');
+    assert.strictEqual(HUB.guardRules(gSlow, 'ring_t12|epic#slow').action, 'list', 'reliable sales above one million qualify even when slower');
     const busy = HUB_Q({ sales: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ t: t0 - i * day / 2, unit: 2500000 })), listed: [] });
     const gBusy = { accId: 1, data: { itemPrices: new Map([['ring_t12|epic#busy', { price: 2500000, basis: 'last', last: 2500000, q: busy, at: t0 }]]) } };
     assert.strictEqual(HUB.guardRules(gBusy, 'ring_t12|epic#busy').action, 'list', 'a busy 2.5M piece is');
@@ -282,7 +292,7 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   HUB.mwList = () => []; HUB.pretty = (x) => x; HUB.sleep = async () => {}; HUB.farmDirty = () => {}; HUB.mapOf = () => 'valebrook'; HUB.inRaid = () => false; keep.priceGear = HUB.priceGear; HUB.priceGear = async () => 0;
   const inv = new Map([['drop_fang', 120], ['drop_hide', 30], ['sword_t3#a', 1], ['bow_t2#b', 1], ['axe_t12|epic#dear', 1], ['robe_t12|epic#new', 1], ['ring_t8&3#s', 1], ['iron_ore', 400], ['potion', 50], ['helm_t2#bound', 1], ['shield_t10_tide#tb', 1], ['staff_t4^ins_x#in', 1]]);
   const prices = new Map([['axe_t12|epic#dear', { price: 5000000, basis: 'last', last: 5000000, low: 6000000, q: { fair: 5000000, ask: 5000000, src: 'sales', sellable: true, sure: true, perDay: 2, days: 0.5, sold14: 14, sold7: 14, lowest: 6000000 }, at: Date.now() }]]);
-  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new Set(['ring_t8&3#s']), bound: new Set(['helm_t2#bound']) }, data: { stats: { weightPct: 80, dead: false }, itemPrices: prices, log: () => {} } };
+  const g = { inGame: true, demo: false, status: 'online', win: { isDestroyed: () => false, isFocused: () => false }, adapter: { inv, locks: new Set(['ring_t8&3#s']), bound: new Set(['helm_t2#bound']) }, data: { stats: { weightPct: 75, dead: false }, itemPrices: prices, log: () => {} } };
   HUB.games = new Map([[1, g]]); HUB.openGames = () => [[1, g]]; HUB.isPremium = () => true; HUB.isTidebound = (x) => /_tide#/.test(x);
   const sold = []; const salv = []; const listed = []; const walked = [];
   HUB.sendInput = async (id, m) => { if (m.type === 'sell') { sold.push([m.itemId, m.qty]); inv.delete(m.itemId); } else walked.push(m.type); return true; };
@@ -303,8 +313,8 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   assert.ok(inv.has('robe_t12|epic#new') && inv.has('ring_t8&3#s') && inv.has('iron_ore') && inv.has('potion') && inv.has('helm_t2#bound'), 'unpriced Epic, locked, materials, potions, bound stay');
   assert.deepStrictEqual(walked, [], 'no moveTo / warp / bank / NPC talk');
   assert.ok(g.sysBag && g.sysBag.ok);
-  // under bagAt nothing runs; a second run waits 10 minutes
-  inv.set('drop_x', 5); await HUB.bagTick(); assert.strictEqual(sold.length, 2, 'not again within 10 minutes');
+  // Under bagAt nothing runs; an ordinary repeat waits three minutes.
+  inv.set('drop_x', 5); await HUB.bagTick(); assert.strictEqual(sold.length, 2, 'no immediate repeat');
   g.bagNextAt = 0; g.data.stats.weightPct = 30; await HUB.bagTick(); assert.strictEqual(sold.length, 2, 'under bagAt: nothing');
   // Weight can jump during the normal cooldown. Exercise the timer without sleeping.
   g.bagNextAt = Date.now() + 8 * 60000;
@@ -325,6 +335,62 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   const r = await HUB.bagRun(1, 'telegram');
   assert.ok(r.ok && r.salvaged === 1 && r.junk === 0, JSON.stringify(r)); assert.ok(inv.has('drop_x'));
   HUB.store.data.settings.bagAuto = false; g.bagNextAt = 0; inv.set('sword_t1#d', 1); await HUB.bagTick(); assert.ok(inv.has('sword_t1#d'), 'switched off');
+  HUB.store.data.settings.bagAuto = true;
+  g.bagNextAt = Date.now() + 3 * 60000;
+  g.bagUrgentAt = 0;
+  g.data.stats.weightPct = 81;
+  g._job_bagwork = Date.now();
+  await HUB.bagOnWeight(1, g, 79);
+  assert.equal(g.bagUrgentAt, 0, 'a blocked account does not spend its cooldown');
+  delete g._job_bagwork;
+  let clearedBeforePricing = false;
+  HUB.priceGear = async () => { clearedBeforePricing = !inv.has('sword_t1#d'); };
+  await HUB.bagOnWeight(1, g, 79);
+  assert(clearedBeforePricing, 'crossing 80% salvages eligible gear before waiting for market prices');
+  assert(inv.has('robe_t12|epic#new') && inv.has('ring_t8&3#s'), 'the urgent round still keeps protected gear');
+  assert(g.bagUrgentAt > Date.now() && g.bagUrgentAt <= Date.now() + 60000);
+  const notify = HUB.notify;
+  const notices = [];
+  HUB.notify = (id, kind, message) => notices.push([id, kind, message]);
+  try {
+    g.data.stats.weightPct = 96;
+    g.bagUrgentAt = 0;
+    await HUB.bagOnWeight(1, g, 79);
+    g.bagUrgentAt = 0;
+    await HUB.bagTick();
+    assert.equal(notices.length, 1, 'the blocked bag alerts once rather than on every retry');
+    assert.match(notices[0][2], /Premium/);
+    assert.equal(notices[0][1], 'bagBlocked');
+
+    const materialBank = HUB.materialBank;
+    let finishBank;
+    const depositing = new Promise((resolve) => { finishBank = resolve; });
+    HUB.materialBank = async () => { await depositing; g.data.stats.weightPct = 58; };
+    HUB.store.data.settings.materialBank = true;
+    g.bagBlockedNoticeAt = 0;
+    g.bagUrgentAt = 0;
+    try {
+      const run = HUB.bagTick();
+      await new Promise(setImmediate);
+      assert.equal(notices.length, 1, 'the enabled deposit has not finished');
+      finishBank();
+      await run;
+      assert.equal(notices.length, 1, 'a successful deposit removed the critical weight');
+    } finally {
+      finishBank();
+      HUB.materialBank = materialBank;
+      HUB.store.data.settings.materialBank = false;
+    }
+
+    const unpriced = 'robe_t12|epic#new';
+    const priced = { at: Date.now(), q: { src: 'sales', fair: 0, ask: 0, sold14: 0, soldAny: 0 } };
+    g.data.stats.weightPct = 85;
+    g.bagUrgentAt = 0;
+    HUB.priceGear = async () => { g.data.itemPrices.set(unpriced, priced); g.humanCheck = true; };
+    await HUB.bagTick();
+    assert(inv.has(unpriced), 'a game verification that arrives while pricing stops the pending salvage');
+    g.humanCheck = false;
+  } finally { HUB.notify = notify; }
   Object.assign(HUB, keep);
 });
 // ---- 17 Dec, the player: never touch what is locked (the guard, the bag run and Telegram never unlock anything) ----
@@ -976,7 +1042,7 @@ t('sure to sell: listed only when it goes within a day; a kind that came back un
     ]) } };
     for (const p of g.data.itemPrices.values()) p.at = Date.now();
     assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#1').action, 'list');
-    assert.strictEqual(HUB.guardRules(g, 'neck_t10|e#3').action, 'wait', 'worth something but slow: kept, not listed');
+    assert.strictEqual(HUB.guardRules(g, 'neck_t10|e#3').action, 'list', 'verified high price qualifies on its own');
     HUB.marketMiss('ring_t10|e#1'); assert.strictEqual(HUB.guardRules(g, 'ring_t10|e#2').action, 'wait', 'the same kind just came back unsold');
     const kind = Object.keys(HUB.store.data.marketMiss)[0];
     HUB.store.data.marketMiss[kind] = Date.now() - 7 * D - 1;

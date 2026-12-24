@@ -80,11 +80,12 @@ async function sellOne(id, g, itemId, qty) {
 
 // 1) all junk stacks, where it stands (a Premium-only refusal stops remote tries for 6 h)
 // only = Map(itemId -> qty) from an approved preview (approvals.js): nothing else, never more than shown
-async function sellJunk(id, g, only) {
+async function sellJunk(id, g, only, allowed = () => true) {
   const junk = HUB.junkStacks(g).filter((x) => !only || only.has(x.id)); if (!junk.length) return { n: 0, gold: 0 };
   if (g.junkRemoteNoUntil && Date.now() < g.junkRemoteNoUntil) return { n: 0, gold: 0, why: 'ไม่มี Premium: เกมให้ขายที่ร้านในเมืองเท่านั้น' };
   g.soldSilver = 0; let n = 0; let kinds = 0; let why = '';
   for (const it of junk) {
+    if (!allowed()) break;
     const qty = Math.min(g.adapter.inv.get(it.id) || 0, only ? only.get(it.id) || 0 : Infinity); if (!(qty > 0)) continue;
     if (!free(g, it.id) || HUB.isKept?.(it.id, g)) continue; // recheck after the preview
     const r = await sellOne(id, g, it.id, qty); // eslint-disable-line no-await-in-loop
@@ -98,9 +99,10 @@ async function sellJunk(id, g, only) {
   return { n, gold, why, kinds };
 }
 // 2) salvage, cheapest first, up to cap pieces a run (10 at a time, the bag answers in between): all of it, the weight is for materials
-async function salvageGear(id, g, cap, only) {
+async function salvageGear(id, g, cap, only, allowed = () => true) {
   const todo = HUB.salvageCandidates(g).filter((x) => !only || only.has(x.id)); const done = []; const today = HUB.guardDoneToday(id);
   for (let i = 0; i < todo.length && done.length < cap; i += 10) {
+    if (!allowed()) break;
     const batch = todo.slice(i, i + 10).filter((x) => free(g, x.id) && HUB.safeToSalvage(x.id) && HUB.guardRules(g, x.id).action === 'salvage').slice(0, cap - done.length);
     if (!batch.length) continue;
     // the game answers a salvage with a notice of what it gave, so gameCommand's "a notice came = refused" does not apply: what counts
@@ -108,7 +110,7 @@ async function salvageGear(id, g, cap, only) {
     const snap = () => { const o = { gold: Number(g.data.stats.silver) || 0, items: {} }; for (const [k, q] of g.adapter.inv || []) if (/^essence_/.test(k) || k === 'repair_kit') o.items[k] = q; return o; };
     const before = snap(); const seq0 = g.earnSeq || 0;
     const adapter = g.adapter;
-    const sent = await HUB.runCommand(id, 'salvage', { itemIds: batch.map((x) => x.id), automatic: true }); // eslint-disable-line no-await-in-loop
+    const sent = await HUB.runCommand(id, 'salvage', { itemIds: batch.map((x) => x.id), automatic: true }, allowed); // eslint-disable-line no-await-in-loop
     await HUB.sleep(2500); // eslint-disable-line no-await-in-loop
     if (g.adapter !== adapter || !adapter.inv || !g.inGame || g.status !== 'online') break;
     const gone = batch.filter(x => sent?.ok && (!sent.sent || sent.sent.includes(x.id)) && !adapter.inv.has(x.id));
@@ -129,13 +131,14 @@ async function salvageGear(id, g, cap, only) {
 }
 // 3) the market, up to 5 a run and never past 40 listings (the game's own limit)
 // only = Map(itemId -> approved unit price): a piece whose fresh price moved more than 5% from it is left in the bag
-async function listGear(id, g, only, minimum = 0) {
+async function listGear(id, g, only, minimum = 0, allowed = () => true) {
   const out = []; const skipped = []; const mine = g.myListings && g.myListings.list ? g.myListings.list.length : null;
   let room = Math.min(5, mine == null ? 3 : Math.max(0, 40 - mine));
   // a fresh look at the market first (board + each sale): a price from an hour ago is not what it sells for now
   const first = HUB.listCandidates(g).filter((x) => !only || only.has(x.id));
   if (first.length) { try { await HUB.priceGear(id, first.slice(0, 8).map((x) => x.id)); } catch { /* the old answers stand */ } }
   for (const it of HUB.listCandidates(g)) {
+    if (!allowed()) break;
     if (it.price < minimum || (only && !only.has(it.id))) continue;
     if (only && Math.abs(it.price - only.get(it.id)) > only.get(it.id) * 0.05) { skipped.push(`${it.label} (ราคาเปลี่ยน)`); continue; }
     const p = g.data.itemPrices.get(it.id);
@@ -280,6 +283,11 @@ HUB.marketUpkeepTick = async function marketUpkeepTick() {
   await Promise.all(jobs);
 };
 
+const bagStartAt = (s) => s.bagAt ?? 60;
+const bagUrgentAt = (s) => Math.max(bagStartAt(s), Math.min(80, s.weightFullPct ?? 90));
+const canAutoBag = (id, g, s) => s.bagAuto !== false && HUB.games.get(id) === g && HUB.playing(g) &&
+  !g.data.stats.dead && !g.humanCheck && !HUB.inEvent(g) && !HUB.atWindow(g);
+
 // one run for one account; why = 'auto' | 'telegram' | 'ปุ่ม'
 // plan (the player's approved preview, approvals.js): { junk: Map(id -> qty), list: Map(id -> price), salvage: Set(id) } - only those
 HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
@@ -289,20 +297,41 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
   g.bagBusy = true;
   const w0 = Number(g.data.stats.weightPct);
   const premium = HUB.isPremium(id, g);
+  const automatic = why === 'auto' && !plan;
+  const adapter = g.adapter;
+  const allowed = () => !automatic || (g.adapter === adapter && canAutoBag(id, g, HUB.store.data.settings));
   try {
     // one simple rule (16 Dec, the player): junk -> NPC, a piece that really sells -> the market, the rest -> salvaged.
     // Locked / marked / invested pieces are never touched.
-    const junk = (plan ? plan.junk.size : s.autoJunk !== false) && premium ? await sellJunk(id, g, plan && plan.junk) : { n: 0, gold: 0 };
+    const junk = (plan ? plan.junk.size : s.autoJunk !== false) && premium ? await sellJunk(id, g, plan && plan.junk, allowed) : { n: 0, gold: 0 };
+    const salvageCap = plan ? plan.salvage.size : s.autoSalvage === false ? 0 : Math.max(1, Math.min(100, s.bagSalvageCap ?? 40));
+    const known = automatic && salvageCap ? new Set(HUB.salvageCandidates(g).map((item) => item.id)) : null;
+    // Do known work before pricing so a bag that crosses the urgent threshold mid-run has already made room.
+    const salv = known?.size ? await salvageGear(id, g, salvageCap, known, allowed) : [];
     // the plain pieces the market was never asked about (Rare / Epic / Tier 8+): asked now, so each gets its verdict this run
     const ask = byVerdict(g, 'wait').filter((x) => HUB.safeToSalvage(x.id) && !HUB.freshSales(g.data.itemPrices.get(x.id))).slice(0, 15).map((x) => x.id);
-    if (!plan && ask.length && HUB.priceGear) { try { await HUB.priceGear(id, ask); } catch { /* left for the next run */ } }
-    const listed = (plan ? plan.list.size : s.autoList !== false) && premium ? await listGear(id, g, plan && plan.list) : [];
-    const salv = (plan ? plan.salvage.size : s.autoSalvage !== false) ? await salvageGear(id, g, plan ? plan.salvage.size : Math.max(1, Math.min(100, s.bagSalvageCap ?? 40)), plan && plan.salvage) : [];
+    // List what already has a fresh price BEFORE waiting for other pieces' prices: a slow answer for one piece must not hold back
+    // the listing of another (a full bag cannot wait). The pieces priced by the ask below get their own pass afterwards.
+    const listOn = (plan ? plan.list.size : s.autoList !== false) && premium;
+    let listed = listOn && allowed() ? await listGear(id, g, plan && plan.list, 0, allowed) : [];
+    if (!plan && ask.length && HUB.priceGear && allowed()) { try { await HUB.priceGear(id, ask); } catch { /* left for the next run */ } }
+    if (!plan && ask.length && listOn && allowed()) {
+      const more = await listGear(id, g, null, 0, allowed);
+      listed = Object.assign([...listed, ...more], { skipped: [...(listed.skipped || []), ...(more.skipped || [])] });
+    }
+    const remaining = salvageCap - salv.length;
+    if (remaining && allowed() && (!known?.size || ask.length)) {
+      const only = known?.size ? new Set(HUB.salvageCandidates(g).filter((item) => !known.has(item.id)).map((item) => item.id)) : plan && plan.salvage;
+      salv.push(...await salvageGear(id, g, remaining, only, allowed));
+    }
     const w1 = Number(g.data.stats.weightPct); const pct = (w) => (Number.isFinite(w) ? Math.round(w) : '?');
     const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`, listed.skipped && listed.skipped.length && `ไม่ได้ลง ${listed.skipped.length} ชิ้น: ${listed.skipped.slice(0, 3).join(', ')}`].filter(Boolean);
-    const note = !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: นำขยะไปขายที่ร้านในเมืองเอง ลงตลาดจากที่ยืนไม่ได้' : junk.why || '';
-    HUB.log.info(`acc ${id}: bag (${why}) junk ${junk.n} (${junk.gold} G) · salvaged ${salv.length}${salv.length ? ' [' + salv.slice(0, 5).join(', ') + ']' : ''} · listed ${listed.length}${listed.length ? ' [' + listed.slice(0, 3).join(', ') + ']' : ''} · weight ${pct(w0)}% -> ${pct(w1)}%${note ? ' · ' + note : ''}`);
     const acted = !!(junk.n || salv.length || listed.length);
+    const note = !allowed() ? 'พักจัดกระเป๋าเพราะสถานะเกมเปลี่ยนหรือผู้เล่นกลับมา'
+      : !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: นำขยะไปขายที่ร้านในเมืองเอง ลงตลาดจากที่ยืนไม่ได้'
+      : junk.why || (!acted && (listed.skipped?.length ? listed.skipped.slice(0, 3).join(' · ')
+        : g.myListings?.list?.length >= 40 ? 'ช่องตลาดเต็ม' : ask.length ? 'ยังมีอุปกรณ์ที่ต้องรอประวัติขายจากตลาด' : '')) || '';
+    HUB.log.info(`acc ${id}: bag (${why}) junk ${junk.n} (${junk.gold} G) · salvaged ${salv.length}${salv.length ? ' [' + salv.slice(0, 5).join(', ') + ']' : ''} · listed ${listed.length}${listed.length ? ' [' + listed.slice(0, 3).join(', ') + ']' : ''} · weight ${pct(w0)}% -> ${pct(w1)}%${note ? ' · ' + note : ''}`);
     g.sysBag = { ok: acted, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีของที่จัดได้ตามกฎและการตั้งค่า ลองฝากของเอง', at: Date.now() };
     if (parts.length && note) g.sysBag.why += ' · ' + note;
     if (parts.length) g.data.log('other', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
@@ -311,34 +340,116 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
   } finally { g.bagBusy = false; HUB.pushState(); }
 };
 
-// every minute: an account at bagAt % or more clears its bag where it stands (normally every 10 minutes, sooner near full); never in a world-boss arena or
-// a Raid room, never with the player at the game window
-HUB.bagTick = async function bagTick() {
-  const jobs = [];
-  try { HUB.waitSweep?.(); } catch (e) { HUB.log.warn('wait sweep: ' + e.message); }
-  const s = HUB.store.data.settings; if (s.bagAuto === false) return;
-  const now = Date.now();
-  for (const [id, g] of HUB.openGames()) {
-    if (!g.inGame || g.demo || g.status !== 'online' || g.bagBusy || g.data.stats.dead) continue;
-    const w = Number(g.data.stats.weightPct); if (!Number.isFinite(w) || w < (s.bagAt ?? 60)) continue;
-    const urgent = w >= (s.weightFullPct ?? 90);
-    if (now < (urgent ? g.bagUrgentAt : g.bagNextAt)) {
-      if (!urgent && w >= 80 && s.materialBank) HUB.materialBank(id, g).catch(e => HUB.log.warn('material preview: ' + e.message));
-      continue;
+function bagRunWeight(id, g, s) {
+  if (g?.bagBusy || !canAutoBag(id, g, s)) return null;
+  const w = Number(g.data.stats.weightPct);
+  if (!Number.isFinite(w) || w < bagStartAt(s)) return null;
+  return w;
+}
+// mode: undefined = the normal run · 'rising' = the weight climbs steadily (the urgent cooldown) · 'fact' = new facts came (a price, a free
+// market slot): no cooldown at all, the per-account lock (perAccount 'bagwork') and bagRunWeight (the player's start level) still apply
+function queueBagRun(id, g, s, mode) {
+  const weight = bagRunWeight(id, g, s);
+  if (weight === null) return;
+  if (mode !== 'fact' && Date.now() < (weight >= bagUrgentAt(s) || mode === 'rising' ? g.bagUrgentAt : g.bagNextAt)) return;
+  const started = HUB.perAccount('bag', id, g, async () => {
+    const settings = HUB.store.data.settings;
+    const startWeight = bagRunWeight(id, g, settings);
+    if (startWeight === null) return;
+    const result = await HUB.bagRun(id, 'auto');
+    const beforeBank = Number(g.data.stats.weightPct);
+    if (result && settings.materialBank) await HUB.materialBank(id, g).catch(e => HUB.log.warn('material bank: ' + e.message));
+    if (HUB.games.get(id) !== g || !HUB.playing(g)) return;
+    const weightNow = Number(g.data.stats.weightPct);
+    const urgent = startWeight >= bagUrgentAt(settings) || weightNow >= bagUrgentAt(settings) || !!g.bagRising;
+    const finished = Date.now();
+    const cleared = result?.junk || result?.listed || result?.salvaged || weightNow < beforeBank;
+    const critical = weightNow >= (settings.weightCriticalPct ?? 95);
+    g.bagCriticalRounds = critical ? (g.bagCriticalRounds || 0) + 1 : 0;
+    g.bagNextAt = finished + 3 * 60000;
+    if (urgent) g.bagUrgentAt = finished + (cleared ? 60000 : 3 * 60000);
+    // Stuck (nothing more can be cleared by the rules): the farm goes on, the player is told which account and why. A new cause is told at
+    // once (at least 2 min after the last notice); the same cause again at most every 30 min. When it frees up the cause resets.
+    // the latest cause that was confirmed in this round: the bank's own answer (vault full, not allowed...) comes after the bag's
+    const why = (result && settings.materialBank && g.sysBag?.why) || result?.error || g.sysBag?.why || 'ตรวจของที่กันไว้และช่องตลาด';
+    const cause = String(why).replace(/[\d,.%]+/g, 'N').slice(0, 80);
+    if (!critical) g.bagBlockedCause = null;
+    const sinceNotice = g.bagBlockedNoticeAt ? finished - g.bagBlockedNoticeAt : Infinity;
+    const causeChanged = g.bagBlockedCause !== cause;
+    if (critical && (!cleared || g.bagCriticalRounds >= 2) && !HUB.atWindow(g) &&
+        (causeChanged ? sinceNotice >= 2 * 60000 : sinceNotice >= 30 * 60000)) {
+      g.bagBlockedNoticeAt = finished; g.bagBlockedCause = cause;
+      HUB.notify(id, 'bagBlocked', `🎒 ${g.data.stats.name || 'บัญชี ' + id}: หลังจัดกระเป๋ายังหนัก ${Math.round(weightNow)}% · ${why} · ฟาร์มทำต่อ ถ้าเต็มจริงเกมอาจเก็บดรอปเพิ่มไม่ได้`);
     }
-    if (HUB.WORLD_ARENAS.has(HUB.mapOf(g)) || HUB.inRaid(g)) continue;
-    if (HUB.atWindow(g)) continue; // the player is at the game: maybe sorting by hand
-    g.bagNextAt = now + 10 * 60000;
-    g.bagUrgentAt = now + 3 * 60000;
-    // A round trip can take minutes: it runs on its own for this account and the loop moves on to the next one.
-    jobs.push(HUB.perAccount('bag', id, g, async () => {
-      const result = await HUB.bagRun(id, 'auto');
-      if (result && s.materialBank) HUB.materialBank(id, g).catch(e => HUB.log.warn('material bank: ' + e.message));
-      // A skipped listing alone does not free space. Back off if an urgent run made no progress.
-      if (!urgent || result?.junk || result?.listed || result?.salvaged) g.bagUrgentAt = Date.now() + 60000;
-    }, 'bagwork'));
+  }, 'bagwork');
+  // an event that came while the job ran was kept: look again now that the lock is free
+  if (started) started.then(() => { if (g.bagKickPending) { g.bagKickPending = false; HUB.bagKick(id, g); } });
+  return started;
+}
+// A steady climb (a farm that drops more than the bag clears) is a reason to start early, before the normal cooldown ends: the weight
+// samples of the last 10 minutes; if the rate would carry it past the urgent level before the next normal run, run now (only above the
+// player's start level: queueBagRun checks it). A jump of more than 10 points in one step (reconnect, partial data, a sale) and the first
+// 2 minutes in the game are not a trend: they empty the samples.
+const RISE_JUMP = 10; const RISE_MIN_SAMPLES = 4; const RISE_MIN_MS = 3 * 60000; const RISE_MIN_GAIN = 3;
+function weightRising(id, g, s, previous, weight, now = Date.now()) {
+  const log = g.bagWeightLog || (g.bagWeightLog = []);
+  if (!Number.isFinite(previous) || Math.abs(weight - previous) > RISE_JUMP || (g.inGameAt && now - g.inGameAt < 120000)) { log.length = 0; g.bagRising = false; return false; }
+  if (weight !== previous) log.push({ t: now, w: weight });
+  while (log.length && now - log[0].t > 10 * 60000) log.shift();
+  const first = log[0]; const last = log[log.length - 1];
+  const rising = !!first && log.length >= RISE_MIN_SAMPLES && last.t - first.t >= RISE_MIN_MS && last.w - first.w >= RISE_MIN_GAIN && log.every((x, i) => i === 0 || x.w >= log[i - 1].w - 1);
+  if (!rising) { g.bagRising = false; return false; }
+  const perMin = (last.w - first.w) / ((last.t - first.t) / 60000);
+  const waitMin = Math.max(3, ((g.bagNextAt || now) - now) / 60000); // until the next normal run
+  g.bagRising = weight + perMin * waitMin >= bagUrgentAt(s);
+  return g.bagRising;
+}
+HUB.weightRising = weightRising;
+HUB.bagOnWeight = function bagOnWeight(id, g, previous) {
+  const s = HUB.store.data.settings;
+  const weight = Number(g.data.stats.weightPct);
+  if (weight < (s.weightCriticalPct ?? 95)) g.bagCriticalRounds = 0;
+  const before = Number.isFinite(previous) ? previous : 0;
+  const rising = weightRising(id, g, s, previous, weight);
+  if ([bagStartAt(s), bagUrgentAt(s)].some((level) => before < level && weight >= level) || rising) return queueBagRun(id, g, s, rising ? 'rising' : undefined);
+};
+// New facts (a price answer came, a market slot opened) are a reason to look at the account's bag now, not when the cooldown ends.
+// Debounced 2 s (answers arrive in a burst), at most one look per 30 s per account, never while a run is going (g.bagBusy / the perAccount
+// lock), only above the player's start level, and only when there is something that could be done with a fresh price.
+const KICK_GAP_MS = 30000; const KICK_DEBOUNCE_MS = 2000;
+// An event inside the 30 s gap is not dropped: one timer waits until the gap is over (events in between are the same timer), and the
+// state is read again when it fires: the account, the market slots, the lock, and whether anything could be done with a fresh price.
+HUB.bagKick = function bagKick(id, g) {
+  const s = HUB.store.data.settings;
+  g = g || HUB.games.get(id);
+  if (s.bagAuto === false || !g) return;
+  if (g.bagBusy || g._job_bagwork) { g.bagKickPending = true; return; } // a run is going: kept, looked at when it ends (not sent twice)
+  if (g.bagKickTimer) return; // already waiting: this event is part of that look
+  const gapLeft = g.bagKickAt ? KICK_GAP_MS - (Date.now() - g.bagKickAt) : 0;
+  g.bagKickTimer = setTimeout(() => {
+    g.bagKickTimer = null;
+    try {
+      if (HUB.games.get(id) !== g) return;
+      if (g.bagBusy || g._job_bagwork) { g.bagKickPending = true; return; }
+      const slots = g.myListings && g.myListings.list ? g.myListings.list.length : null;
+      const canList = (slots == null || slots < 40) && HUB.listCandidates(g).some((c) => HUB.freshSales(g.data.itemPrices.get(c.id)));
+      if (!canList && !HUB.salvageCandidates(g).length) return;
+      if (queueBagRun(id, g, HUB.store.data.settings, 'fact')) g.bagKickAt = Date.now(); // the time counts only when a run really started
+    } catch (e) { HUB.log.warn(`acc ${id}: bag kick: ${e.message}`); }
+  }, Math.max(KICK_DEBOUNCE_MS, gapLeft + 100));
+};
+HUB.bagKickAll = function bagKickAll() { for (const [id, g] of HUB.openGames()) HUB.bagKick(id, g); };
+// Poll as a fallback after a blocked account, a cooldown, or a missed weight event.
+let nextWaitSweepAt = 0;
+HUB.bagTick = async function bagTick() {
+  const now = Date.now();
+  if (now >= nextWaitSweepAt) {
+    nextWaitSweepAt = now + 60000;
+    try { HUB.waitSweep?.(); } catch (e) { HUB.log.warn('wait sweep: ' + e.message); }
   }
-  await Promise.all(jobs);
+  const s = HUB.store.data.settings;
+  if (s.bagAuto === false) return;
+  await Promise.all(HUB.openGames().map(([id, g]) => queueBagRun(id, g, s)));
 };
 
 // the player asked (Telegram /junk): the junk alone, where it stands (Premium)

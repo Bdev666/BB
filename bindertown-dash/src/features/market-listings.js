@@ -14,7 +14,9 @@ HUB.addPending = function addPending(g, itemId, qty, unit, confirmed) {
 };
 HUB.onMyListings = function onMyListings(id, list, ev = {}) {
   const g = HUB.rt(id);
+  const wasFull = g.myListings && g.myListings.list && g.myListings.list.length >= 40;
   g.myListings = { list, at: Date.now(), pending: ev.pending || 0, soldToday: ev.soldToday || 0 };
+  if (wasFull && list.length < 40 && HUB.bagKick) HUB.bagKick(id, g); // a market slot opened: list what waits
   // Some board pages carry only the IDs of our other listings.
   const visible = new Set(list.filter(m => m.itemId).map(m => m.id));
   const complete = Array.isArray(ev.ids) && ev.ids.every(key => visible.has(key));
@@ -61,7 +63,10 @@ HUB.salvageVerdict = function salvageVerdict(g, id) {
   const why = blockedWhy(g, id);
   if (why) return { salvage: false, why };
   const v = HUB.guardRules(g, id);
-  return { salvage: v.action === 'salvage', action: v.action, why: (v.why || []).join(' · '), price: v.price || 0 };
+  // manual: the rule says "wait" only because the price is missing / the piece would not sell for sure: the player may still choose to
+  // salvage it by hand (never for a piece that is locked, bound, kept by name, held for a boss or waiting for the market)
+  const hard = v.action !== 'wait' || HUB.bossHeld?.(g, id) || (HUB.isKept && HUB.isKept(id, g)) || g.adapter?.bound?.has(id) || g.adapter?.locks?.has(id) || HUB.listingPending?.(g, id);
+  return { salvage: v.action === 'salvage', action: v.action, why: (v.why || []).join(' · '), price: v.price || 0, manual: !hard };
 };
 // salvage plan for one account: price what has no fresh answer first, then split into go / keep
 HUB.salvagePlan = async function salvagePlan(id, rarities) {

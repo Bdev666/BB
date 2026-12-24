@@ -78,7 +78,7 @@ HUB.gameCommand = async function gameCommand(id, cmd, arg) {
   return r;
 };
 
-HUB.runCommand = async function runCommand(id, cmd, arg) {
+HUB.runCommand = async function runCommand(id, cmd, arg, canContinue = () => true) {
   const g = HUB.rt(id);
   if (!g.win || g.win.isDestroyed()) return { ok: false, error: 'เปิดเกมบัญชีนี้ก่อน' };
   if (!g.inGame) return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
@@ -140,7 +140,8 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
     case 'price': ok = await HUB.requestPrice(id, arg.itemId, true); break;
     case 'priceAll': {
       // ask the market about every tradable gear piece in the bag (one after another, like browsing)
-      const ids = HUB.tradableGear(g);
+      const requested = Array.isArray(arg.itemIds) ? new Set(arg.itemIds) : null;
+      const ids = HUB.tradableGear(g).filter((itemId) => !requested || requested.has(itemId));
       for (const itemId of ids) {
         // eslint-disable-next-line no-await-in-loop
         await HUB.requestPrice(id, itemId, true);
@@ -237,7 +238,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg) {
       const adapter = g.adapter;
       const sent = [];
       for (const itemId of new Set(ids)) {
-        if (!g.inGame || g.adapter !== adapter || HUB.rt(id) !== g) break;
+        if (!canContinue() || !g.inGame || g.adapter !== adapter || HUB.rt(id) !== g) break;
         if (blockedWhy(g, itemId)) continue;
         if (arg.onlyWorthless && !HUB.noMarketValue(g, itemId) && !HUB.cheapForSalvage(g, itemId)) continue;
         if (arg.automatic && HUB.guardRules(g, itemId).action !== 'salvage') continue;

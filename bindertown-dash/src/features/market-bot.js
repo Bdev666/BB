@@ -13,7 +13,17 @@ const HUB = require('../core/hub');
 
 const FRESH_MS = 5 * 60000;   // an answer this young is used as it is
 const FLIGHT_MS = 4000;       // an ask on its way (the market answers in ~1 s): the answer will come, do not ask again
-const ASK_PER_TICK = 4;       // kinds asked per bot round (each ask = the board + the sell guide, like opening one item)
+const ASK_PER_TICK = 4;       // kinds asked per bot round when the market is slow to answer (each ask = the board + the sell guide, like opening one item)
+const ASK_BACKLOG_MAX = 12;   // kinds asked per round while the market answers well and many kinds wait: a full bag is priced in 1-2 rounds, not 8
+// The gap between asks (1.5 s) is unchanged: the market sees the same pace, only for longer. If it starts skipping asks (less than half of
+// the kinds asked in the last 4 minutes were answered) the round shrinks back to ASK_PER_TICK.
+const askBudget = (backlog) => {
+  const now = Date.now(); let asked = 0; let answered = 0;
+  for (const k of kinds.values()) if (k.askedAt && now - k.askedAt < 4 * 60000 && now - k.askedAt > 8000) { asked++; if (k.at && k.at >= k.askedAt) answered++; }
+  const slow = asked >= 3 && answered < asked / 2;
+  stats.slow = slow;
+  return slow ? ASK_PER_TICK : Math.max(ASK_PER_TICK, Math.min(ASK_BACKLOG_MAX, backlog));
+};
 const LIST_EVERY_MS = 5 * 60000; // listing at most every 5 minutes per account
 
 const kinds = new Map(); // kind + grade -> { guide: last sell-guide answer, at, askedAt }
@@ -79,7 +89,7 @@ HUB.marketBotTick = async function marketBotTick() {
   // Missing replies for early inventory slots must not starve the remaining kinds.
   const todo = [...want.entries()]
     .sort(([a], [b]) => (kinds.get(a)?.askedAt || 0) - (kinds.get(b)?.askedAt || 0))
-    .slice(0, ASK_PER_TICK).map(([, request]) => request);
+    .slice(0, askBudget(want.size)).map(([, request]) => request);
   for (const [id, x] of todo) {
     await HUB.requestPrice(id, x, true); // eslint-disable-line no-await-in-loop
     await HUB.sleep(1500); // eslint-disable-line no-await-in-loop

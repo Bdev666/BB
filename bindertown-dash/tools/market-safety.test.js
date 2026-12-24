@@ -9,7 +9,7 @@ const fresh = () => ({ at:Date.now(), last:listingPrice, q:{ src:'sales', fair:l
 function reset() {
   let captures = 0;
   const g = {accId:1, inGame:true, status:'online', pending:[], win:{
-    isDestroyed:()=>false, webContents:{capturePage:()=>{ captures++; assert.fail('market pricing must not capture the game window'); }}
+    isDestroyed:()=>false, isFocused:()=>false, webContents:{capturePage:()=>{ captures++; assert.fail('market pricing must not capture the game window'); }}
   },
     adapter:{inv:new Map([[key,1]]),bound:new Set(),locks:new Set()},
     data:{stats:{weightPct:91},log(){},itemPrices:new Map([[key,fresh()]])}};
@@ -73,7 +73,7 @@ function reset() {
     assert.equal(H.guardRules(g,key).action,'list','manual recall is not a failed sale');
     H.account(1).bdUnsold = [key];
     assert.equal(H.guardRules({...g,accId:2},key).action,'list');
-    assert.equal(H.guardRules(g,key).action,'wait','an unsold item above the market floor is kept for review');
+    assert.equal(H.guardRules(g,key).action,'salvage','a verified unsold return is salvaged instead of listed again');
   }
   {
     const {g,sent} = reset();

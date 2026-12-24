@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const H = require('../src/core/hub');
 const adapter = require('../src/game-adapter');
 for (const f of ['boss-loot', 'guard', 'bag', 'market-listings', 'auditor', 'material-bank', 'by-name']) require('../src/features/' + f);
-const gear = 'axe_t1|normal#unique';
+const gear = 'axe_t1|a:1,b:1,c:1#unique';
 const junk = 'drop_frost_fang';
 const part = 'drop_abyss_angler';
 const material = 'old_relic';
@@ -53,7 +53,7 @@ for (const type of ['sell','marketList','salvage']) {
   assert.match(H.auditCheck(1,{type,itemId:gear}).why,/บอส/);
 }
 H.store.data = JSON.parse(JSON.stringify(H.store.data));
-assert(H.bossHeld(game(1),'axe_t1+3|normal#unique'));
+assert(H.bossHeld(game(1),'axe_t1+3|a:1,b:1,c:1#unique'));
 const row = item => H.bossReview(1).rows.find(r => r.item === item);
 const first = row(part);
 H.trackBossLoot(g,[loot(part)]);
@@ -116,4 +116,29 @@ H.trackBossLoot(transfer,[{type:'inventoryGain',id:part,qty:1}],now-10000);
 H.trackBossLoot(transfer,[loot(gear)],now-5000);
 assert(H.bossHeld(transfer,part));
 assert(!H.bossHeld(transfer,gear));
+// Below Rare, confirmed Mini Boss/Elite gear follows the market rather than the hold.
+for (const [offset, mob] of ['abyss_angler', 'ammonite_crawler'].entries()) {
+  const id = 5 + offset;
+  const low = 'axe_t1|a:1#boss-low';
+  const rare = 'axe_t1|a:1,b:1,c:1#boss-rare';
+  const acc = game(id);
+  H.store.data.accounts.push({ id });
+  acc.adapter.inv = new Map([[low, 1], [rare, 1]]);
+  acc.data.itemPrices = new Map();
+  H.trackBossLoot(acc, [loot(low), loot(rare), { type: 'mobDeath', mob }], now);
+  assert.equal(H.bossHeld(acc, low), false);
+  assert.equal(H.guardRules(acc, low).action, 'wait', 'no reply is not proof of no price');
+  assert.equal(H.bossHeld(acc, rare), true);
+  const prices = (sales) => ({ q: adapter.marketQuote({ sales }, now), at: now });
+  const occasionalSale = prices([{ t: now, unit: 250000 }]);
+  acc.data.itemPrices.set(low, occasionalSale);
+  acc.data.itemPrices.set(rare, occasionalSale);
+  assert.equal(H.guardRules(acc, low).action, 'list', 'a real price below one million can list boss Magic gear');
+  assert.deepEqual(H.listCandidates(acc).map((item) => item.id), [low]);
+  assert.equal(H.guardRules(acc, rare).action, 'wait');
+  assert(!H.salvageVerdict(acc, rare).manual);
+  acc.data.itemPrices.set(low, prices([]));
+  assert.equal(H.guardRules(acc, low).action, 'salvage');
+  assert.deepEqual(H.salvageCandidates(acc).map((item) => item.id), [low]);
+}
 console.log('Boss loot protection passed');

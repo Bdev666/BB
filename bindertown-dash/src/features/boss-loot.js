@@ -2,15 +2,26 @@
 const HUB = require('../core/hub');
 const { MOBS } = require('../mob-table');
 const { randomUUID } = require('node:crypto');
-const { isBossMob: special } = require('../game-adapter');
+const { isBossMob: special, rarityOf } = require('../game-adapter');
 const keyOf = id => id.includes('#') ? id.slice(id.lastIndexOf('#')) : 'stack:' + id;
 function source(id) {
   const mob = /^(?:drop_|spirit_card(?:\+\d+)?\|)([a-z0-9_]+)/.exec(id)?.[1];
   return special(mob) ? mob : '';
 }
-function held(g, id) {
+function originOf(g, id) {
   const key = keyOf(id);
   return HUB.account(g.accId)?.bossLoot?.[key] || (!g.bossReleased?.has(key) && source(id));
+}
+function marketGear(id, origin) {
+  if (!id.includes('#')) return false;
+  const role = MOBS[origin]?.[0];
+  if (role !== 'mini-boss' && role !== 'elite') return false;
+  return ['normal', 'magic'].includes(rarityOf(id));
+}
+HUB.bossMarketGear = (g, id) => !!(g && id && marketGear(id, originOf(g, id)));
+function held(g, id) {
+  const origin = originOf(g, id);
+  return origin && !marketGear(id, origin) ? origin : '';
 }
 HUB.bossHeld = (g, id) => !!(g && id && (held(g, id) || g.recentLoot?.get(id) > Date.now()));
 
