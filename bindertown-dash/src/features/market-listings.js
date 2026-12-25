@@ -12,11 +12,24 @@ HUB.addPending = function addPending(g, itemId, qty, unit, confirmed) {
   g.pending = g.pending.filter((p) => p.itemId !== itemId);
   g.pending.push({ itemId, name: HUB.pretty(HUB.baseOf(itemId)), rarity: HUB.rarityOf(itemId), qty, unit, at: Date.now(), confirmed, state: 'waiting' });
 };
+// the board is the whole board only when its pages are all there (ev.ids lists the others' ids): never clean up from a partial page
+const complete0 = (list, ev) => !Array.isArray(ev.ids) || ev.ids.every((key) => list.some((m) => m.id === key));
 HUB.onMyListings = function onMyListings(id, list, ev = {}) {
   const g = HUB.rt(id);
   const wasFull = g.myListings && g.myListings.list && g.myListings.list.length >= 40;
   g.myListings = { list, at: Date.now(), pending: ev.pending || 0, soldToday: ev.soldToday || 0 };
   if (wasFull && list.length < 40 && HUB.bagKick) HUB.bagKick(id, g); // a market slot opened: list what waits
+  // 2.1.9: a piece BinderDash listed once that is now in the bag and on no listing is no longer BinderDash's own. Without this, a piece that
+  // came back and was then listed by the player by hand was taken for BinderDash's own and was taken down and salvaged after 24 h.
+  try {
+    const acc = HUB.account(id); const inv = g.adapter && g.adapter.inv;
+    if (acc && Array.isArray(acc.bdListed) && acc.bdListed.length && inv && complete0(list, ev)) {
+      const onBoard = new Set(list.map((m) => String(m.itemId).split('#').pop()));
+      const home = new Set([...inv.keys()].map((k) => String(k).split('#').pop()));
+      const keep = acc.bdListed.filter((u) => onBoard.has(u) || !home.has(u));
+      if (keep.length !== acc.bdListed.length) { acc.bdListed = keep; HUB.store.save(); }
+    }
+  } catch (e) { HUB.log.warn('own listings cleanup: ' + e.message); }
   // Some board pages carry only the IDs of our other listings.
   const visible = new Set(list.filter(m => m.itemId).map(m => m.id));
   const complete = Array.isArray(ev.ids) && ev.ids.every(key => visible.has(key));

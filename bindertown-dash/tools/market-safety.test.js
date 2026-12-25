@@ -73,7 +73,7 @@ function reset() {
     assert.equal(H.guardRules(g,key).action,'list','manual recall is not a failed sale');
     H.account(1).bdUnsold = [key];
     assert.equal(H.guardRules({...g,accId:2},key).action,'list');
-    assert.equal(H.guardRules(g,key).action,'salvage','a verified unsold return is salvaged instead of listed again');
+    assert.equal(H.guardRules(g,key).action,'wait','a verified unsold return worth 1.25M is kept, not listed again and not salvaged (2.1.9)');
   }
   {
     const {g,sent} = reset();
