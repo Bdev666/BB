@@ -56,6 +56,7 @@ HUB.auditCheck = function auditCheck(id, obj) {
   if (!ITEM_TYPES.has(type)) return { ok: true };
   const g = HUB.games.get(id); const locks = g && g.adapter && g.adapter.locks; const item = String(obj.itemId || '');
   const locked = !!(item && locks && locks.has(item));
+  if (type === 'marketList' && HUB.worldBossItem?.(g, item)) return { ok: false, why: HUB.WORLD_LOOT_WHY };
   if (['sell', 'salvage', 'marketList'].includes(type) && HUB.bossHeld?.(g, item))
     return { ok: false, why: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' };
   if (['sell', 'salvage', 'marketList'].includes(type) &&

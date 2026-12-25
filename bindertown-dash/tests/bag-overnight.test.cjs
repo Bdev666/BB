@@ -107,7 +107,7 @@ function setup(t) {
 
 test('three accounts keep space for eight virtual hours of drops', async t => {
   const { game, drop, advance, commands, warnings } = setup(t);
-  const slow = game(1, 79);
+  const slow = game(1, 75);
   const full = game(2, 78);
   const normal = game(3, 56);
   const unpriced = 'robe_t12|epic#slow';
@@ -117,14 +117,19 @@ test('three accounts keep space for eight virtual hours of drops', async t => {
   await drop(normal, heldLoot, 1);
   full.myListings.list = board(40);
   full.data.itemPrices.set(waiting, quote());
+  await drop(slow, unpriced, 3);
   let reply;
   const slowReply = new Promise(resolve => { reply = resolve; });
-  HUB.priceGear = async (_, ids) => { if (ids.includes(unpriced)) await slowReply; };
-  const first = drop(slow, unpriced, 3);
+  const sendInput = HUB.sendInput;
+  HUB.sendInput = async (id, message) => {
+    if (id === 1 && message.type === 'sell') await slowReply;
+    return sendInput(id, message);
+  };
+  const first = drop(slow, 'drop_fang', 3, 3);
   drop(full, waiting, 5);
   for (let elapsed = 0; elapsed < 8 * 60; elapsed++) {
     if (elapsed === 1) {
-      assert.ok(slow.bagBusy, 'the slow account is waiting on a market response');
+      assert.ok(slow.bagBusy, 'the slow account is waiting on a junk sale');
       assert.ok(commands.some(c => c.id === 3 && c.type === 'sell'), 'another account frees space while it waits');
       slow.data.itemPrices.set(unpriced, quote());
       reply();
@@ -140,13 +145,13 @@ test('three accounts keep space for eight virtual hours of drops', async t => {
   t.diagnostic('Maximum weight for accounts 1–3: ' + peaks.join('%, ') + '%');
   assert.ok(peaks.every(peak => peak < 100), 'no account reaches full weight');
   assert.ok(normal.adapter.inv.has(heldLoot), 'protected Boss gear stays in the bag');
-  for (const itemId of [unpriced, waiting]) {
-    assert.equal(commands.filter(c => c.type === 'marketList' && c.itemId === itemId).length, 1);
-  }
+  assert.ok(slow.adapter.inv.has(unpriced));
+  assert.ok(full.adapter.inv.has(waiting));
+  assert.equal(commands.filter(c => ['marketList', 'marketCancel', 'salvage'].includes(c.type)).length, 0);
   assert.deepEqual(warnings, []);
 });
 
-test('opening a market slot wakes a cooling-down account without duplicate listings', async t => {
+test('opening a market slot leaves eligible equipment in the bag', async t => {
   const { game, drop, advance, commands } = setup(t);
   const g = game(1, 79);
   const itemId = 'axe_t12|rare#wake';
@@ -158,10 +163,11 @@ test('opening a market slot wakes a cooling-down account without duplicate listi
   HUB.bagKickAll();
   HUB.bagKickAll();
   await advance(2 * second);
-  assert.equal(commands.filter(c => c.type === 'marketList' && c.itemId === itemId).length, 1);
+  assert.equal(commands.filter(c => c.type === 'marketList' && c.itemId === itemId).length, 0);
+  assert.ok(g.adapter.inv.has(itemId));
 });
 
-test('a sale guide arriving after an unproductive bag run wakes the account', async t => {
+test('a new sale guide does not consent to list an item', async t => {
   const { game, drop, advance, commands } = setup(t);
   const g = game(1, 79);
   const itemId = 'axe_t12|rare#new-guide';
@@ -170,10 +176,11 @@ test('a sale guide arriving after an unproductive bag run wakes the account', as
   g.data.itemPrices.set(itemId, quote());
   HUB.bagKickAll();
   await advance(2 * second);
-  assert.equal(commands.filter(c => c.type === 'marketList' && c.itemId === itemId).length, 1);
+  assert.equal(commands.filter(c => c.type === 'marketList' && c.itemId === itemId).length, 0);
+  assert.ok(g.adapter.inv.has(itemId));
 });
 
-test('a second market opening during the debounce window is processed when the window ends', async t => {
+test('repeated market openings do not send listings during or after the debounce window', async t => {
   const { game, drop, advance, commands } = setup(t);
   const g = game(1, 79);
   g.myListings.list = board(40);
@@ -183,11 +190,12 @@ test('a second market opening during the debounce window is processed when the w
   }
   HUB.onMyListings(1, board(39));
   await advance(2 * second);
-  assert.equal(commands.filter(c => c.type === 'marketList').length, 1);
+  assert.equal(commands.filter(c => c.type === 'marketList').length, 0);
   HUB.onMyListings(1, board(39));
   await advance(30 * second);
   await advance(2 * second);
-  assert.equal(new Set(commands.filter(c => c.type === 'marketList').map(c => c.itemId)).size, 2);
+  assert.equal(commands.filter(c => c.type === 'marketList').length, 0);
+  assert.equal(g.adapter.inv.size, 2);
 });
 
 test('steady weight growth qualifies for an early run, but a one-off jump does not', async t => {

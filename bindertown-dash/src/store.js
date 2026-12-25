@@ -25,9 +25,8 @@ const DEFAULTS = {
     bagAuto: true, bagAt: 60, lootGearOff: false, // lootGearOff: the game's AUTO loot filter skips Normal / Magic gear (off: pick up everything)
     materialBank: false, materialWalk: true,
     autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)
-    autoSalvage: true, bagSalvageCap: 40, // ... gear that is not locked and not worth listing: salvaged (Gold + Essence materials)
     marketFloor216: true,
-    autoList: true, listMin: 1000000, waitMaxHours: 24,     // ... gear with a real market sale at or over this: the central market (Premium)
+    listMin: 1000000, waitMaxHours: 24,     // ... gear with a real market sale at or over this: the central market (Premium)
     autoReprice: true,       // ... a listing that will not sell (the player's own too): taken down and listed again at the market's real price
     // the in-app bots (the 🤖 panel): each can be switched off; the program reviewer's gate (diamonds, locks, prices) is always on
     watcher: true, watcherHourly: false, marketBot: true, keeper: true, keeperRespawn: true, keeperKick: true, keeperTell: true, auditReview: true,
@@ -146,14 +145,15 @@ class Store {
         if ([10000, 100000].includes(st.listMin)) st.listMin = 1000000;
         st.listFloor1m = true;
       }
-      if (!this.data.settings.safeBag1) { const st = this.data.settings; st.autoSalvage = false; st.autoList = false; st.safeBag1 = true; }
       // 16 Dec, the player: "pick up everything, salvage it or sell it - skipping the pickup loses income, keep it simple". One rule:
       // locked / marked / invested = never touched; sells for real = the market; the rest = salvaged. Pickup of everything back on.
-      if (!this.data.settings.simpleBag1) { const st = this.data.settings; st.lootGearOff = false; st.autoSalvage = true; st.autoList = true; st.simpleBag1 = true; }
+      if (!this.data.settings.simpleBag1) { const st = this.data.settings; st.lootGearOff = false; st.simpleBag1 = true; }
       // 1.9.1: one salvage rule (the guard's verdict) for the bag run, the buttons and Telegram: the old price-limit settings and the
       // per-account salvage sets were a second, different rule (salvage under 1,000,000 G) and are gone
       for (const k of ['salvageByPrice', 'salvageMaxPrice', 'salvageKeepVol', 'salvageUnknownOk', 'salvageKeepTide']) delete this.data.settings[k];
       for (const a of this.data.accounts || []) delete a.salvage;
+      // 2.1.11: salvage and market listing are by hand only; the old switches are dropped whatever they said
+      for (const k of ['autoSalvage', 'autoList', 'autoReprice', 'bagSalvageCap']) delete this.data.settings[k];
     } catch { /* keep defaults */ }
     { const tg = this.data.settings.telegram; const C = Store.secretCodec;
       if (tg.tokenEnc) { let t = null; try { t = C ? C.dec(tg.tokenEnc) : null; } catch { t = null; } if (t) tg.token = t; else if (!tg.token) this.tokenLost = true; }

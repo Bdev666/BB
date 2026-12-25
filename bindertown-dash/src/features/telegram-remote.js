@@ -54,8 +54,7 @@ const SWITCH = {
   ตั้งราคาใหม่: ['autoReprice', 'ประกาศที่ขายไม่ออก: ถอนแล้วตั้งใหม่ตามราคาตลาด (รวมที่ลงเอง)'], บอทตลาด: ['marketBot', 'บอทตลาด: ถามราคา/แชร์ราคาแทนทุกบัญชี'], ผู้คุม: ['keeper', 'ผู้คุมตัวละคร (ทั้งหมด)'],
   ผู้คุมเกิด: ['keeperRespawn', 'ผู้คุม: กดเกิดเมื่อตายค้าง'], ผู้คุมรีเซ็ต: ['keeperKick', 'ผู้คุม: รีเซ็ต AUTO เมื่อฟาร์มช้า'],
   ผู้คุมแจ้ง: ['keeperTell', 'ผู้คุม: แจ้งเตือน'], ตรวจย้อน: ['auditReview', 'ผู้ตรวจ: ตรวจย้อนทุก 10 นาที'],
-  จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'], แยกชิ้น: ['autoSalvage', 'ย่อยอุปกรณ์ที่ขายไม่ได้'], ตลาด: ['autoList', 'ลงตลาดอุปกรณ์ที่ขายออกจริง'],
-  ลงตลาด: ['autoList', 'ลงตลาดของที่ขายออกชัวร์อัตโนมัติ (Premium)'], ย่อย: ['autoSalvage', 'ย่อยอุปกรณ์ไร้ค่าอัตโนมัติ'],
+  จัดกระเป๋า: ['bagAuto', 'จัดกระเป๋าตรงจุดที่ยืนเมื่อกระเป๋าหนัก'], ไม่เก็บอุปกรณ์ขาว: ['lootGearOff', 'AUTO ไม่เก็บอุปกรณ์ Normal / Magic'], ขายขยะ: ['autoJunk', 'ขายขยะมอนให้ร้าน NPC (Premium)'],
   ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
   เปิดต่อ: ['autoResume', 'เปิด AUTO ให้เองหลังเกิด/ต่อใหม่'], วนตาย: ['deathLoopGuard', 'กันตายวนซ้ำ'], รับค่าหัว: ['bountyAutoClaim', 'รับรางวัลค่าหัวที่ทำเสร็จเอง'],
   ตีเฉพาะเป้า: ['bountyOnlyTarget', 'ทำค่าหัวแล้วตีเฉพาะมอนเป้าหมาย'], ซื้อยา: ['autoBuy', 'ซื้อยาเองตอนใกล้หมด'],
@@ -64,7 +63,7 @@ const SWITCH = {
 };
 // /set with a number: [setting, what it is, unit]
 const NUMS = {
-  ลงตลาดตั้งแต่: ['listMin', 'ลงตลาดเมื่อเคยขายจริงตั้งแต่', 'G'], จัดกระเป๋าที่: ['bagAt', 'จัดกระเป๋าเมื่อหนักถึง', '%'], แยกชิ้นครั้งละ: ['bagSalvageCap', 'แยกชิ้นอย่างมากต่อรอบ', 'ชิ้น'],
+  ลงตลาดตั้งแต่: ['listMin', 'แนะนำลงตลาดเมื่อเคยขายจริงตั้งแต่', 'G'], จัดกระเป๋าที่: ['bagAt', 'จัดกระเป๋าเมื่อหนักถึง', '%'],
   ค้างนาที: ['idleMinutes', 'AUTO ไม่ทำงานกี่นาทีถึงเตือน', 'นาที'],
   ต่อใหม่นาที: ['reconnectMinutes', 'หลุดแล้วรอกี่นาทีก่อนต่อใหม่', 'นาที'], แรมสูงสุด: ['ramLimitMB', 'หน้าเกมกินแรมเกินเท่านี้แล้วคืนแรม', 'MB'], ยาเหลือ: ['potionMinutes', 'เตือนเมื่อยาเหลือใช้ไม่ถึง', 'นาที'],
   บอสล่วงหน้า: ['bossLeadMinutes', 'เตือนบอสล่วงหน้า', 'นาที'],
@@ -106,7 +105,7 @@ const HELP = [
   '🎮 สั่งงาน',
   '/auto on|off [1 2|all] — เปิด/ปิด AUTO',
   '/sleep [all] — พักจอ',
-  '/clean 1 — จัดกระเป๋าตรงที่ยืนตอนนี้ (ขายขยะ/แยกชิ้น/ลงตลาด · ดูรายการก่อน แล้วยืนยัน)',
+  '/clean 1 — จัดกระเป๋าตรงที่ยืนตอนนี้ (ขายขยะมอน · ดูรายการก่อน แล้วยืนยัน)',
   '/maps 1 — แมพที่เคยฟาร์ม (เรียงตามเงิน)',
   '/claim all — รับของ Pass / จดหมาย',
   '/junk 1 — ขายขยะมอนให้ NPC ตอนนี้ (Premium · ดูรายการก่อน แล้วยืนยัน)',
@@ -572,12 +571,12 @@ async function remoteCommand(text, ctx = {}) {
         const junk = HUB.junkStacks(g).reduce((t, x) => t + x.qty, 0); const salv = HUB.salvageCandidates(g); const lst = HUB.listCandidates(g);
         const last = g.sysBag ? `\n   ล่าสุด ${clock(g.sysBag.at)}: ${g.sysBag.why}` : '';
         const ml = g.myListings; const mk = ml ? `\n   ในตลาด ${ml.list.length} ชิ้น${ml.pending ? ` · เงินรอรับ ${ml.pending.toLocaleString('en-US')} G` : ''}` : '';
-        return `🎒 ${name}: กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%\n   ขยะมอน ${junk} ชิ้น · รอแยกชิ้น ${salv.length} · รอลงตลาด ${lst.length}${mk}${last}\n   📒 วันนี้: ${HUB.ledgerText(HUB.bagLedger(id))}`;
+        return `🎒 ${name}: กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%\n   ขยะมอน ${junk} ชิ้น · แนะนำย่อย ${salv.length} · แนะนำลงตลาด ${lst.length} (สั่งเอง)${mk}${last}\n   📒 วันนี้: ${HUB.ledgerText(HUB.bagLedger(id))}`;
       }).join('\n') || 'ไม่มีบัญชีที่เลือก';
     }
     case '/bank':
     case '/clean': {
-      // junk -> NPC, a piece that sells -> the market, the rest -> salvaged, where it stands. Preview, then "ยืนยัน <code>"
+      // monster junk -> NPC, where it stands (gear is chosen by hand). Preview, then "ยืนยัน <code>"
       const who = riskyAccounts(arg); if (who.error) return who.error;
       return ask(ctx, 'clean', { accounts: who.ids });
     }
@@ -617,6 +616,8 @@ async function remoteCommand(text, ctx = {}) {
       const st = HUB.store.data.settings;
       const isOn = (prop) => (prop === 'autoBuy' ? !!(st.autoBuy && st.autoBuy.on) : !(st[prop] === false || (st[prop] == null && ['autoRespawnHere'].includes(prop))));
       const [k, v] = arg.split(/\s+/);
+      // 2.1.11: there is no automatic salvage / listing to switch any more, whatever is typed
+      if (['แยกชิ้น', 'ย่อย', 'ตลาด', 'ลงตลาด', 'แยกชิ้นครั้งละ', 'autoSalvage', 'autoList', 'bagSalvageCap'].includes(k)) return '✋ ย่อยและลงตลาดเมื่อคุณสั่งเองเท่านั้น ไม่มีโหมดอัตโนมัติ · เลือกที่หน้าบัญชีแล้วยืนยัน';
       const sw = SWITCH[k] ? k : Object.keys(SWITCH).find((x) => SWITCH[x][0] === k);
       const nm = NUMS[k] ? k : Object.keys(NUMS).find((x) => NUMS[x][0] === k);
       if (!k || (!sw && !nm)) return `⚙ สวิตช์ (เปลี่ยน: /set ชื่อ on|off)\n${Object.entries(SWITCH).map(([n, [prop, th]]) => `${isOn(prop) ? '✅' : '⬜'} ${n} — ${th}`).join('\n')}\n\n🔢 ตัวเลข (เปลี่ยน: /set ชื่อ ค่า เช่น /set ขายต่ำกว่า 150k)\n${Object.entries(NUMS).map(([n, [prop, th, u]]) => `${n} = ${st[prop] != null ? (u === 'G' ? shortNum(st[prop]) : st[prop]) : '-'} ${u} — ${th}`).join('\n')}`;

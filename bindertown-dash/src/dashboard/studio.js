@@ -255,7 +255,7 @@ function renderSetup() {
         go('chat', 'ตั้งค่าแจ้งเตือน', 'เลือกเหตุการณ์ เสียง และเวลาเงียบ', () => dash.invoke('open-settings', 'notify')),
         go('chat', 'Telegram', 'เชื่อมต่อ ทดสอบ และคำสั่งระยะไกล', () => dash.invoke('open-settings', 'telegram'))),
       el('section', { class: 'rsection' }, el('h2', {}, 'โปรแกรม อัปเดต และข้อมูล'),
-        go('sliders', 'ทั่วไป', 'เปิดพร้อมเครื่อง กระเป๋า ขาย/ย่อยอัตโนมัติ และตัวเลือกเสริม', () => dash.invoke('open-settings', 'general')),
+        go('sliders', 'ทั่วไป', 'เปิดพร้อมเครื่อง กระเป๋า ขายขยะ และตัวเลือกเสริม', () => dash.invoke('open-settings', 'general')),
         go('up', 'เวอร์ชันและอัปเดต', `เวอร์ชันนี้ ${(state && state.update && state.update.current) || ''} · ดูว่ามีรุ่นใหม่ไหม`, () => dash.invoke('open-settings', 'about')),
         go('book', 'ข้อมูลในเครื่องและรายงานปัญหา', 'เปิดโฟลเดอร์ข้อมูล ส่งรายงานปัญหา (ไม่มี KEY ในรายงาน)', () => dash.invoke('open-settings', 'data')))),
     el('div', {},

@@ -78,10 +78,9 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
     const why = (p.accounts || []).map((a) => (a.note ? `• ${a.name}: ${a.note}` : a.skip && a.skip.length ? `• ${a.name}: ไม่แตะ ${a.skip.length} ชิ้น (${[...new Set(a.skip)].join(' · ')})` : '')).filter(Boolean);
     return { ok: false, empty: true, text: [p.emptyText || 'ไม่มีอะไรต้องทำ', ...why].join('\n') };
   }
-  const action = ['salvage','scrap'].includes(kind) ? 'salvage' :
-    ['sellname','junk'].includes(kind) ? 'sellNpc' :
-    kind === 'game' && ['salvage','sell','sellNpc','sellEtc'].includes(args.cmd) ?
-      (args.cmd === 'salvage' ? 'salvage' : 'sellNpc') : null;
+  // only the NPC sale of worthless things may skip the code; salvage and market listing are always shown and confirmed first
+  const action = ['sellname','junk'].includes(kind) ||
+    (kind === 'game' && ['sell','sellNpc','sellEtc'].includes(args.cmd)) ? 'sellNpc' : null;
   if (action && HUB.noMarketValue && !opts.reviewOnly) {
     const reports = [];
     let held = 0, complete = true;
@@ -94,25 +93,17 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
       if (busy) { held += account.items.length; complete = false; reports.push(account.name + ' · รอก่อน ' + busy + ' (ยังไม่ได้ทำ ' + account.items.length + ' รายการ)'); continue; }
       g.immediateBusy = true;
       try {
-      const list = new Map(), cheap = [];
+      const cheap = [];
       for (const item of account.items) {
         if (blockedWhy(g, item.key)) continue;
         const verdict = item.key.includes('#') && HUB.guardRules(g, item.key);
-        if (verdict.action === 'list' && verdict.price >= 1000000) list.set(item.key, verdict.price);
-        else if ((HUB.noMarketValue(g, item.key) || (action === 'salvage' && HUB.cheapForSalvage?.(g,item.key))) && (!verdict || verdict.action === 'salvage')) cheap.push(item);
+        if (HUB.noMarketValue(g, item.key) && (!verdict || verdict.action === 'salvage')) cheap.push(item);
         else held++;
       }
-      if (list.size) {
-        const r = await HUB.listNow(account.id, list, 1000000);
-        if (r.listed?.length !== list.size) complete = false;
-        reports.push(account.name + ' · ลงตลาด ' + (r.listed?.length || 0) + '/' + list.size + (r.skipped?.length ? ' · รอตลาดตอบหรือข้าม ' + r.skipped.length + ' (ยังไม่นับว่าลงสำเร็จ)' : '') + (r.error ? ' · ' + r.error : ''));
-      }
       if (cheap.length) {
-        const r = await HUB.gameCommand(account.id, action, { onlyWorthless:true, automatic:action === 'salvage',
-          items:cheap.map(i => ({itemId:i.key,qty:i.qty})), itemIds:cheap.map(i=>i.key) });
-        const n = action === 'salvage' ? r.confirmed?.length : r.n;
-        if (n !== cheap.length) complete = false;
-        reports.push(account.name + (action === 'salvage' ? ' · ย่อย ' : ' · ขาย NPC ') + (n || 0) + '/' + cheap.length + (r.error ? ' · ' + r.error : ''));
+        const r = await HUB.gameCommand(account.id, action, { onlyWorthless:true, items:cheap.map(i => ({itemId:i.key,qty:i.qty})) });
+        if (r.n !== cheap.length) complete = false;
+        reports.push(account.name + ' · ขาย NPC ' + (r.n || 0) + '/' + cheap.length + (r.error ? ' · ' + r.error : ''));
       }
       } finally { g.immediateBusy = false; }
     }
@@ -125,7 +116,7 @@ HUB.approvalAsk = async function approvalAsk(channel, kind, args = {}, opts = {}
         if (held) reports.push('เก็บรายการที่เหลือไว้ ' + held + ' รายการ (ไม่ทำโดยไม่ถามรหัส)');
         return { ok:complete && held === 0, completed:true, text:reports.join('\n') };
       }
-      p = rest; lead = '✅ ทำแล้วโดยไม่ต้องยืนยัน (ไม่มีราคาตลาด / ตั้งขายได้ตั้งแต่ 1,000,000 G):\n' + reports.join('\n') + '\n\nที่เหลือ ' + held + ' รายการต้องยืนยัน:\n\n';
+      p = rest; lead = '✅ ทำแล้ว · ขาย NPC ของที่ไม่มีราคาตลาด:\n' + reports.join('\n') + '\n\nที่เหลือ ' + held + ' รายการต้องยืนยัน:\n\n';
     }
   }
   sweep();
@@ -293,40 +284,26 @@ KINDS.junk = {
     return res(a.name, st, `${st === 'ok' ? '🪙' : st === 'partial' ? '⚠' : '✖'} ${a.name}: ${r.n ? `ขายขยะ ${r.n} ชิ้น ได้ ${G(r.gold)} G` : ''}${r.error ? `${r.n ? ' · หยุด: ' : ''}${r.error}` : ''}${st === 'partial' && !r.error ? ` · ขายได้ ${kinds}/${want} ชนิด` : ''}`);
   }),
 };
-// the whole bag run, shown first: junk -> NPC, a piece that sells -> the market, the rest -> salvaged
+// the bag run on request, shown first: monster junk -> NPC. Gear is chosen by the player (salvage / market screens).
 KINDS.clean = {
   async preview({ accounts }) {
     const bad = needAccounts(accounts); if (bad) return bad;
-    const s = HUB.store.data.settings; let fee = 0;
     const rows = accounts.map((id) => {
       const g = HUB.games.get(id); const r = accRow(id, g);
       if (!ready(g)) { r.note = 'ไม่ได้อยู่ในเกม'; return r; }
-      const premium = HUB.isPremium(id, g);
-      if (premium && s.autoJunk !== false) { junkRows(g, r); for (const i of r.items) i.act = 'junk'; }
-      if (premium && s.autoList !== false) {
-        for (const x of HUB.listCandidates(g).slice(0, 5)) {
-          const why = blockedWhy(g, x.id); if (why) { r.skip.push(why); continue; }
-          r.items.push({ key: x.id, label: x.label, qty: x.qty || 1, price: Math.round(x.price), act: 'list' }); fee += HUB.listingFee(Math.round(x.price) * (x.qty || 1));
-        }
-      }
-      if (s.autoSalvage !== false) {
-        for (const x of HUB.salvageCandidates(g).slice(0, Math.max(1, Math.min(100, s.bagSalvageCap ?? 40)))) {
-          const why = blockedWhy(g, x.id); if (why) r.skip.push(why); else r.items.push({ key: x.id, label: x.label, qty: 1, act: 'salvage' });
-        }
-      }
-      if (!premium && !r.items.length) r.note = 'ไม่มี Premium: ขายขยะ/ลงตลาดจากที่ยืนไม่ได้ และไม่มีของให้แยกชิ้น';
+      if (!HUB.isPremium(id, g)) r.note = 'ไม่มี Premium: ขายขยะจากที่ยืนไม่ได้';
+      else { junkRows(g, r); for (const i of r.items) i.act = 'junk'; }
       return r;
     });
-    return strip({ ok: true, title: '🎒 จัดกระเป๋าตอนนี้ (ตรงที่ยืน ไม่เดินไปไหน)', verb: 'ทำตามรายการ', accounts: rows, fee, emptyText: 'ไม่มีขยะมอน/อุปกรณ์ที่ควรแยกชิ้นหรือลงตลาด',
-      footer: 'ลงตลาดเฉพาะชิ้นที่ราคาตอนลงห่างจากที่แสดงไม่เกิน 5% · แยกชิ้นแล้วเอาคืนไม่ได้' });
+    return strip({ ok: true, title: '🎒 จัดกระเป๋าตอนนี้ (ขายขยะมอน ตรงที่ยืน)', verb: 'ทำตามรายการ', accounts: rows, emptyText: 'ไม่มีขยะมอนให้ขาย',
+      footer: 'ย่อยหรือลงตลาดอุปกรณ์: เลือกเองที่หน้าบัญชีแล้วกดยืนยัน' });
   },
   run: (p) => runEach(p, async (a) => {
-    const plan = { junk: new Map(), list: new Map(), salvage: new Set() };
-    for (const i of a.items) if (i.act === 'junk') plan.junk.set(i.key, i.qty); else if (i.act === 'list') plan.list.set(i.key, i.price); else plan.salvage.add(i.key);
+    const plan = { junk: new Map(a.items.map((i) => [i.key, i.qty])) };
     const r = await HUB.bagRun(a.id, 'ยืนยัน', plan);
     const g = HUB.games.get(a.id);
     if (!r.ok) return res(a.name, 'failed', `✖ ${a.name}: ${r.error}`);
-    const want = plan.junk.size + plan.list.size + plan.salvage.size; const got = (r.junkKinds ?? (r.junk ? plan.junk.size : 0)) + (r.listed || 0) + (r.salvaged || 0);
+    const want = plan.junk.size; const got = r.junkKinds ?? (r.junk ? want : 0);
     const st = byCount(got, want);
     return res(a.name, st, `${st === 'ok' ? '✔' : '⚠'} ${a.name}: ${g && g.sysBag ? g.sysBag.why : 'เสร็จ'}${st !== 'ok' ? ` · ทำได้ ${got}/${want} รายการ` : ''}`);
   }),
@@ -374,7 +351,7 @@ KINDS.game = {
         : cmd === 'sellNpc' || (cmd === 'marketList' && arg.items) ? (arg.items || []) : [{ itemId: arg.itemId, qty: arg.qty, unitPrice: arg.unitPrice }];
       for (const w of want) {
         const k = String(w.itemId || ''); const have = g.adapter.inv.get(k) || 0;
-        const why = blockedWhy(g, k);
+        const why = (cmd === 'marketList' && HUB.worldBossItem?.(g, k) && HUB.WORLD_LOOT_WHY) || blockedWhy(g, k);
         if (why) { r.skip.push(why); continue; }
         const qty = Math.max(1, Math.min(have, Math.floor(Number(w.qty) || 1)));
         const price = cmd === 'marketList' ? Math.floor(Number(w.unitPrice) || 0) : cmd === 'salvage' ? 0 : npcUnit(k);
@@ -427,7 +404,7 @@ KINDS.gameAll = {
     }
     return strip({ ok: true, title: `🔨 ย่อยของทุกบัญชี (${(arg.rarities || []).join(' + ')})`, verb: 'ย่อย', accounts: rows, emptyText: 'ไม่มีอุปกรณ์ที่ควรย่อย', footer: 'กฎเดียวกับระบบกระเป๋า: ไม่ย่อยของล็อก ของมีของติด และของที่ขายได้จริง · ย่อยแล้วเอาคืนไม่ได้' });
   },
-  run: (p, { cmd }) => (cmd === 'sellEtc' ? KINDS.junk.run(p) : runEach(p, (a) => salvageItems(a.id, a.items, 'กดย่อยทุกบัญชี', true))),
+  run: (p, { cmd }) => (cmd === 'sellEtc' ? KINDS.junk.run(p) : runEach(p, (a) => salvageItems(a.id, a.items, 'กดย่อยทุกบัญชี'))),
 };
 HUB.approvalKinds = KINDS;
 HUB.approvalReset = () => { waiting.clear(); byChannel.clear(); }; // the tests

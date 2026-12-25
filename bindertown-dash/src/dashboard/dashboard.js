@@ -490,7 +490,7 @@ async function openAll() {
       el('button', { onclick: async () => {
         const rarities = [...document.querySelectorAll('#salv-r input:checked')].map((x) => x.value);
         if (!rarities.length) { out.replaceChildren(el('p', {}, 'เลือกเกรดที่จะย่อยก่อน')); return; }
-        out.replaceChildren(el('p', { class: 'hint' }, 'กำลังเช็คราคาตลาดกลางของอุปกรณ์ทุกบัญชี…'));
+        out.replaceChildren(el('p', { class: 'hint' }, 'กำลังรวบรวมรายการ…'));
         await runApproved('salvageAll', { rarities }); // the confirm step lists every piece of every account
       } }, '🔨 ย่อยของทุกบัญชี')),
     el('div', { class: 'quick', id: 'salv-r' }, el('span', { class: 'hint' }, 'เกรดที่จะย่อย: '),
@@ -701,15 +701,15 @@ async function openSalvage() {
   const gear = gearList();
   const list = el('div', { class: 'gearlist' });
   const out = el('div', {});
-  let verdicts = null; // id -> { salvage, why, price, vol7 }
+  let verdicts = null; // id -> { blocked, price }
   const rows = gear.map((g) => {
     const box = el('input', { type: 'checkbox', value: g.id, disabled: '', 'aria-label': `เลือกย่อย ${g.name}`, 'data-rarity': g.rarity || 'normal' });
-    const why = el('small', { class: 'hint' }, ' · กำลังเช็คราคา…');
+    const why = el('small', { class: 'hint' }, ' · กำลังอ่านกระเป๋า…');
     return { g, box, why, row: el('label', { class: 'gear' }, box, el('span', { class: 'rar r-' + (g.rarity || 'normal') }, (RARITIES.find((r) => r[0] === g.rarity) || RARITIES[0])[1]), ` ${g.name}`, why) };
   });
   list.replaceChildren(...(rows.length ? rows.map((r) => r.row) : [el('p', {}, 'ไม่มีอุปกรณ์ในกระเป๋าที่ย่อยได้')]));
-  // the verdict per piece comes from the program (guard rule: the same one the bag run and Telegram use)
-  const judge = (g) => (verdicts && verdicts[g.id]) || { salvage: false, why: verdicts ? 'ยังไม่มีผลตรวจ' : 'กำลังเช็คราคา…' };
+  // what may be chosen comes from the program's protection rules; the price is only what is already known
+  const judge = (g) => (verdicts && verdicts[g.id]) || { blocked: verdicts ? 'ยังไม่มีผลตรวจ' : 'กำลังอ่านกระเป๋า…', price: 0 };
   let busy = false;
   const updateSelection = () => {
     const count = rows.filter((r) => !r.box.disabled && r.box.checked).length;
@@ -719,10 +719,10 @@ async function openSalvage() {
   const refresh = () => {
     for (const r of rows) {
       const j = judge(r.g);
-      r.why.textContent = ' · ' + (j.salvage ? 'ย่อยได้' : j.manual ? 'ต้องเลือกเอง' : 'เก็บไว้') + (j.why ? ` · ${j.why}` : '');
-      r.row.classList.toggle('keep', !j.salvage);
-      r.box.checked = !!j.salvage;
-      r.box.disabled = !j.salvage && !j.manual;
+      r.why.textContent = ' · ' + (j.blocked ? 'เก็บไว้ · ' + j.blocked : j.price ? `ราคาที่มี ~${Math.round(j.price).toLocaleString('en-US')} G` : 'ยังไม่มีราคายืนยัน');
+      r.row.classList.toggle('keep', !!j.blocked);
+      r.box.checked = false; // nothing is chosen for the player
+      r.box.disabled = !!j.blocked;
     }
     updateSelection();
   };
@@ -740,29 +740,27 @@ async function openSalvage() {
     finally { busy = false; updateSelection(); }
   } }, 'ตรวจรายการย่อย (0)');
   for (const r of rows) r.box.addEventListener('change', updateSelection);
-  // pick by grade, like the game's salvage window (only pieces the rule allows)
+  // pick by grade, like the game's salvage window (only pieces that are not protected)
   const byRarity = el('div', { class: 'quick' }, el('span', { class: 'hint' }, 'เลือกทั้งเกรด: '), RARITIES.map(([r, label]) => {
     const n = gear.filter((g) => (g.rarity || 'normal') === r).length;
     return el('button', { class: 'tiny', disabled: n ? null : '', onclick: () => {
-      const these = rows.filter((x) => (x.g.rarity || 'normal') === r && judge(x.g).salvage).map((x) => x.box);
+      const these = rows.filter((x) => (x.g.rarity || 'normal') === r && !judge(x.g).blocked).map((x) => x.box);
       const all = these.length && these.every((x) => x.checked);
       these.forEach((x) => { x.checked = !all; });
       updateSelection();
     } }, `${label} (${n})`);
   }));
   openModal(`🔨 ย่อยของ · ${state?.accounts?.find((a) => a.id === accountId)?.name || `บัญชี ${accountId}`}`, [
-    el('p', { class: 'hint' }, 'แยกชิ้นอุปกรณ์ในกระเป๋าเป็นวัตถุดิบ · ใช้กฎเดียวกับระบบกระเป๋า: ของล็อก ของมีของติด (Inscription / Set / ตีบวก / Tidebound) และของที่ขายได้จริงจะไม่ถูกย่อย'),
+    el('p', { class: 'hint' }, 'เลือกชิ้นที่จะย่อยเอง แล้วยืนยันก่อนส่ง · ของล็อก ผูกตัว ของสั่งเก็บ ของบอส และของมีของติด (Inscription / Set / ตีบวก / Tidebound) ย่อยไม่ได้ · ย่อยแล้วกู้คืนไม่ได้'),
     gear.length ? byRarity : null,
     list, out,
     gear.length ? go : null,
   ]);
   if (!rows.length) return;
-  out.replaceChildren(el('p', { class: 'hint' }, 'กำลังเช็คราคาตลาดกลางของทุกชิ้น…'));
   try {
     const v = await dash.invoke('salvage-verdicts', accountId);
     if (!list.isConnected) return;
     verdicts = v ? Object.fromEntries(v.items.map((x) => [x.id, x])) : {};
-    out.replaceChildren(el('p', { class: 'hint' }, `เช็คราคาแล้ว · ย่อยได้ ${rows.filter((r) => judge(r.g).salvage).length} ชิ้น · ติ๊กย่อยเองได้ ${rows.filter((r) => !judge(r.g).salvage && judge(r.g).manual).length} ชิ้น (รอราคา/ไม่ชัวร์ว่าขายออก ตรวจชื่อและราคาก่อนติ๊ก) · เก็บไว้ ${rows.filter((r) => !judge(r.g).salvage && !judge(r.g).manual).length} ชิ้น`));
   } catch (e) { out.replaceChildren(el('p', {}, '✖ ' + e.message)); verdicts = {}; }
   refresh();
 }
@@ -897,7 +895,7 @@ async function openMarketSell(opt = {}) {
     finally { busy = false; updateSelection(); }
     if (!all.ok && !all.results) { for (const r of pick) r.res.textContent = ''; out.replaceChildren(el('p', {}, all.error || 'ไม่ได้ลงขาย')); return; }
     for (const r of pick) {
-      const x = (all.results || []).find((y) => y.itemId === r.g.id) || { ok: false, error: 'ไม่ได้ลง (ของเปลี่ยนไป)' };
+      const x = (all.results || []).find((y) => y.itemId === r.g.id) || { ok: false, error: 'ไม่ได้ลง (ของเปลี่ยนไปหรือลงขายไม่ได้ ดูเหตุผลในหน้ายืนยัน)' };
       const pending = x.unsure || (!x.ok && x.pending);
       r.res.textContent = pending ? ' · ⏳ รอตลาดยืนยัน' : x.ok ? ' · ✔ เกมรับคำสั่งตั้งขายแล้ว' : ` · ✖ ${x.error || 'ไม่สำเร็จ'}`;
       r.res.className = pending ? 'res hint' : x.ok ? 'res ok' : 'res bad';

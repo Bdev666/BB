@@ -1,12 +1,11 @@
 const HUB = require('../core/hub');
 
 require('./material-bank');
-// Sales and salvage stay in place. A separate opt-in material trip may follow an automatic run.
+// Gear is never salvaged or listed by the program. A separate opt-in material trip may follow an automatic run.
 // 16 Dec, the player: the bank trips filled the vaults with worthless gear and pulled the characters off their farm spot; the bag should
 // keep its weight for the materials, which are worth something. So, from where it farms, with AUTO fighting on:
 //   1) monster junk (drop_*, the kills' Gold since 10 Dec) -> the NPC shop through the game's HUD sell (Premium)
-//   2) gear the guard says 'salvage' -> salvaged (Gold + a chance of Essence per affix row; game code, build 20261212)
-//   3) gear the guard says 'list' (a real sale at listMin+) -> the central market at that price (Premium)
+//   2) gear is left in the bag: the player chooses, confirms, and only then is it salvaged or listed (approvals.js)
 // Locked, bound and worn pieces, potions, cards and materials are never touched.
 // Game code / live checks: { type: 'sell', itemId, qty } answered by 'sold' (from anywhere: Premium only, "ซื้อ/ขายผ่าน HUD ได้เฉพาะ
 // Premium"); { type: 'salvage', itemId } from the bag's own menu, anywhere; marketList through commands.js.
@@ -98,70 +97,6 @@ async function sellJunk(id, g, only, allowed = () => true) {
   else if (why) g.sysJunk = { ok: false, why, at: Date.now() };
   return { n, gold, why, kinds };
 }
-// 2) salvage, cheapest first, up to cap pieces a run (10 at a time, the bag answers in between): all of it, the weight is for materials
-async function salvageGear(id, g, cap, only, allowed = () => true) {
-  const todo = HUB.salvageCandidates(g).filter((x) => !only || only.has(x.id)); const done = []; const today = HUB.guardDoneToday(id);
-  for (let i = 0; i < todo.length && done.length < cap; i += 10) {
-    if (!allowed()) break;
-    const batch = todo.slice(i, i + 10).filter((x) => free(g, x.id) && HUB.safeToSalvage(x.id) && HUB.guardPolicy(g, x.id).action === 'salvage').slice(0, cap - done.length);
-    if (!batch.length) continue;
-    // the game answers a salvage with a notice of what it gave, so gameCommand's "a notice came = refused" does not apply: what counts
-    // is the piece leaving the bag (live, 16 Dec)
-    const snap = () => { const o = { gold: Number(g.data.stats.silver) || 0, items: {} }; for (const [k, q] of g.adapter.inv || []) if (/^essence_/.test(k) || k === 'repair_kit') o.items[k] = q; return o; };
-    const before = snap(); const seq0 = g.earnSeq || 0;
-    const adapter = g.adapter;
-    const sent = await HUB.runCommand(id, 'salvage', { itemIds: batch.map((x) => x.id), automatic: true }, allowed); // eslint-disable-line no-await-in-loop
-    await HUB.sleep(2500); // eslint-disable-line no-await-in-loop
-    if (g.adapter !== adapter || !adapter.inv || !g.inGame || g.status !== 'online') break;
-    const gone = batch.filter(x => sent?.ok && (!sent.sent || sent.sent.includes(x.id)) && !adapter.inv.has(x.id));
-    if (gone.length) {
-      // what the salvage gave: the bag and the Gold before / after (the game's notice text is not read)
-      const after = snap(); const L = HUB.bagLedger(id); L.salvN += gone.length;
-      // the Gold the salvage gave = the balance before / after, but only when nothing else paid in between (a kill, the game's
-      // auto-sell): then it cannot be told apart and it is kept as "ยังยืนยันยอดไม่ได้", not as salvage income
-      const dg = after.gold - before.gold;
-      if (dg > 0 && dg < 5000000) { if ((g.earnSeq || 0) === seq0) { L.salvGold += dg; earn(g, 'salvage', dg); } else earn(g, 'unconfirmed', dg); }
-      for (const [k, q] of Object.entries(after.items)) { const d = q - (before.items[k] || 0); if (d > 0) { if (k === 'repair_kit') L.kits += d; else L.ess[k] = (L.ess[k] || 0) + d; } }
-    }
-    for (const x of gone) { done.push(x.label); today.salvaged.push(`${x.label} (${x.why[0]})`); }
-    if (gone.length && HUB.farmDirty) HUB.farmDirty(g); // the salvage Gold is not this minute's farming
-    if (!gone.length) { HUB.log.info(`acc ${id}: salvage: the game kept ${batch.length} piece(s)${g.lastNotice ? ` (${g.lastNotice.text})` : ''} -> stop this run`); break; }
-  }
-  return done;
-}
-// 3) the market, up to 5 a run and never past 40 listings (the game's own limit)
-// only = Map(itemId -> approved unit price): a piece whose fresh price moved more than 5% from it is left in the bag
-async function listGear(id, g, only, minimum = 0, allowed = () => true) {
-  const out = []; const skipped = []; const mine = g.myListings && g.myListings.list ? g.myListings.list.length : null;
-  let room = Math.min(5, mine == null ? 3 : Math.max(0, 40 - mine));
-  // a fresh look at the market first (board + each sale): a price from an hour ago is not what it sells for now
-  const first = HUB.listCandidates(g).filter((x) => !only || only.has(x.id));
-  if (first.length) { try { await HUB.priceGear(id, first.slice(0, 8).map((x) => x.id)); } catch { /* the old answers stand */ } }
-  for (const it of HUB.listCandidates(g)) {
-    if (!allowed()) break;
-    if (it.price < minimum || (only && !only.has(it.id))) continue;
-    if (only && Math.abs(it.price - only.get(it.id)) > only.get(it.id) * 0.05) { skipped.push(`${it.label} (ราคาเปลี่ยน)`); continue; }
-    const p = g.data.itemPrices.get(it.id);
-    if (!HUB.freshSales(p)) { if (only) skipped.push(`${it.label} (ไม่มีประวัติขายที่ยังสด)`); continue; }
-    if (room <= 0) break;
-    const current = HUB.guardPolicy(g, it.id);
-    if (!free(g, it.id) || current.action !== 'list' || current.price !== it.price) continue;
-    const r = await HUB.gameCommand(id, 'marketList', { itemId: it.id, qty: it.qty, unitPrice: Math.round(it.price) }); // eslint-disable-line no-await-in-loop
-    if (r?.unsure) {
-      const pending = g.pending?.find(p => p.itemId === it.id && p.state === 'waiting');
-      if (pending) pending.autoListing = true;
-      skipped.push(it.label + ' (รอตลาดยืนยัน)');
-      break;
-    }
-    if (!r || !r.ok) { HUB.log.info(`acc ${id}: market list ${it.label}: ${(r && r.error) || 'refused'} -> stop listing this run`); break; }
-    out.push(`${it.label} ${Math.round(it.price).toLocaleString('en-US')}`); room--;
-    HUB.recordBagListing(id, g, it.id, it.qty, Math.round(it.price));
-    await HUB.sleep(600); // eslint-disable-line no-await-in-loop
-  }
-  out.skipped = skipped;
-  return out;
-}
-
 // the pieces BinderDash itself put on the market (by the '#uuid'): only those are ever taken down again, never the player's own listings
 const uuidOf = (x) => String(x).split('#').pop();
 HUB.recordBagListing = function recordBagListing(id, g, itemId, qty, unit) {
@@ -185,11 +120,9 @@ HUB.isOwnListing = (id, itemId) => { const a = HUB.account(id) || {}; return Str
 
 // ---------- the market upkeep (Premium: the market works from the HUD), every 10 minutes ----------
 //   a) Gold from sales waits in the market until "รับเงิน" (marketCollect): it is collected (it was never collected before 1.8.4)
-//   b) a piece BinderDash listed more than 24 h ago that someone now undercuts is taken down (marketCancel, it comes back to the bag);
-//      the next bag run lists it again at the new price, or salvages it when that is under listMin. A listing lives 3 days, then the game
-//      mails it back (game code 20261212); the 1% listing fee is paid again on a relist, so at most once a day per piece.
+//   b) listings are only read and reported; unsold pieces come back by the game's own 3-day mail.
 HUB.STALE_LISTING_MS = 24 * 3600000;
-// one chance (16 Dec, the player): a piece BinderDash listed that did not sell in 24 h comes back and is salvaged, never relisted
+// BinderDash's own listings older than 24 h (shown in the health panel only)
 HUB.staleListings = function staleListings(id, g, now = Date.now()) {
   const mine = (g.myListings && g.myListings.list) || [];
   return mine.filter((m) => !HUB.bossHeld?.(g, m.itemId) && !HUB.isKept?.(m.itemId, g) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
@@ -211,28 +144,7 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     HUB.log.info(`acc ${id}: market: collected ${r.confirmed} G from sales (confirmed by the market)${r.unconfirmed ? `, ${r.unconfirmed} G not confirmed` : ''} (${m.soldToday || 0} sold today)`);
     if (r.confirmed > 0) g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${r.confirmed.toLocaleString('en-US')} G`);
   }
-  const gone = new Set();
-  // 2.1.10 hotfix: the program never takes a listing down by itself (it could not tell the player's listing from its own after a relist
-  // and salvaged ~1 billion G of the player's gear). Unsold pieces come back by the game's own 3-day mail; the player recalls by hand.
-  for (const x of []) {
-    if (g.bagBusy || HUB.store.data.settings.autoList === false) break;
-    if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.bossHeld?.(g, x.itemId) || HUB.isKept?.(x.itemId, g)) continue;
-    if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break;
-    // marked now, not after the wait: a piece that comes back late must be salvaged, never listed (and charged 1%) again
-    const account = HUB.account(id);
-    if (account) {
-      account.bdUnsold = [...new Set([...(account.bdUnsold || []), x.itemId])].slice(-500);
-      HUB.store.save();
-    }
-    for (let i = 0; i < 25 && !g.adapter?.inv?.get(x.itemId); i++) await HUB.sleep(200);
-    if (!g.adapter?.inv?.get(x.itemId)) break;
-    out.cancelled++; gone.add(x.id); HUB.bagLedger(id).relisted++; try { HUB.marketMiss(x.itemId); } catch (e) { HUB.log.warn(`market miss: ${e.message}`); }
-    HUB.log.info(`acc ${id}: market: took down ${x.itemId} (asked ${Math.round(x.price / Math.max(1, x.qty))} G, unsold for 24 h) -> salvage`);
-    g.data.log('other', `🏷 ${HUB.pretty(HUB.baseOf(x.itemId))} ขายไม่ออกใน 24 ชม. → ถอนกลับมาย่อย`);
-    await HUB.sleep(600); // eslint-disable-line no-await-in-loop
-  }
-  // then every listing left is judged on its kind's real sales: BinderDash's own that will not sell come down (listing-check.js)
-  if (gone.size) g.myListings.list = g.myListings.list.filter((x) => !gone.has(x.id));
+  // The program never takes a listing down, lists or salvages by itself: the player picks and confirms those (approvals.js).
   if (HUB.listingCheck) { try { const c = await HUB.listingCheck(id, g); if (c) out.cancelled += c.taken; } catch (e) { HUB.log.warn(`acc ${id}: listings check: ${e.message}`); } }
   return out;
 };
@@ -303,42 +215,21 @@ HUB.bagRun = async function bagRun(id, why = 'auto', plan = null) {
   const adapter = g.adapter;
   const allowed = () => !automatic || (g.adapter === adapter && canAutoBag(id, g, HUB.store.data.settings));
   try {
-    // one simple rule (16 Dec, the player): junk -> NPC, a piece that really sells -> the market, the rest -> salvaged.
-    // Locked / marked / invested pieces are never touched.
+    // Only monster junk goes by itself. Gear is salvaged or listed by the player alone, after choosing and confirming (approvals.js).
     const junk = (plan ? plan.junk.size : s.autoJunk !== false) && premium ? await sellJunk(id, g, plan && plan.junk, allowed) : { n: 0, gold: 0 };
-    const salvageCap = plan ? plan.salvage.size : s.autoSalvage === false ? 0 : Math.max(1, Math.min(100, s.bagSalvageCap ?? 40));
-    const known = automatic && salvageCap ? new Set(HUB.salvageCandidates(g).map((item) => item.id)) : null;
-    // Do known work before pricing so a bag that crosses the urgent threshold mid-run has already made room.
-    const salv = known?.size ? await salvageGear(id, g, salvageCap, known, allowed) : [];
-    // the plain pieces the market was never asked about (Rare / Epic / Tier 8+): asked now, so each gets its verdict this run
-    const ask = byVerdict(g, 'wait').filter((x) => HUB.safeToSalvage(x.id) && !HUB.freshSales(g.data.itemPrices.get(x.id))).slice(0, 15).map((x) => x.id);
-    // List what already has a fresh price BEFORE waiting for other pieces' prices: a slow answer for one piece must not hold back
-    // the listing of another (a full bag cannot wait). The pieces priced by the ask below get their own pass afterwards.
-    const listOn = (plan ? plan.list.size : s.autoList !== false) && premium;
-    let listed = listOn && allowed() ? await listGear(id, g, plan && plan.list, 0, allowed) : [];
-    if (!plan && ask.length && HUB.priceGear && allowed()) { try { await HUB.priceGear(id, ask); } catch { /* left for the next run */ } }
-    if (!plan && ask.length && listOn && allowed()) {
-      const more = await listGear(id, g, null, 0, allowed);
-      listed = Object.assign([...listed, ...more], { skipped: [...(listed.skipped || []), ...(more.skipped || [])] });
-    }
-    const remaining = salvageCap - salv.length;
-    if (remaining && allowed() && (!known?.size || ask.length)) {
-      const only = known?.size ? new Set(HUB.salvageCandidates(g).filter((item) => !known.has(item.id)).map((item) => item.id)) : plan && plan.salvage;
-      salv.push(...await salvageGear(id, g, remaining, only, allowed));
-    }
     const w1 = Number(g.data.stats.weightPct); const pct = (w) => (Number.isFinite(w) ? Math.round(w) : '?');
-    const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`, salv.length && `แยกชิ้น ${salv.length} ชิ้น`, listed.length && `ลงตลาด ${listed.length} ชิ้น`, listed.skipped && listed.skipped.length && `ไม่ได้ลง ${listed.skipped.length} ชิ้น: ${listed.skipped.slice(0, 3).join(', ')}`].filter(Boolean);
-    const acted = !!(junk.n || salv.length || listed.length);
+    const parts = [junk.n && `ขายขยะมอน ${junk.n} ชิ้น ${junk.gold.toLocaleString('en-US')} G`].filter(Boolean);
+    const acted = !!junk.n;
+    const gear = HUB.tradableGear ? HUB.tradableGear(g).length : 0;
     const note = !allowed() ? 'พักจัดกระเป๋าเพราะสถานะเกมเปลี่ยนหรือผู้เล่นกลับมา'
-      : !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: นำขยะไปขายที่ร้านในเมืองเอง ลงตลาดจากที่ยืนไม่ได้'
-      : junk.why || (!acted && (listed.skipped?.length ? listed.skipped.slice(0, 3).join(' · ')
-        : g.myListings?.list?.length >= 40 ? 'ช่องตลาดเต็ม' : ask.length ? 'ยังมีอุปกรณ์ที่ต้องรอประวัติขายจากตลาด' : '')) || '';
-    HUB.log.info(`acc ${id}: bag (${why}) junk ${junk.n} (${junk.gold} G) · salvaged ${salv.length}${salv.length ? ' [' + salv.slice(0, 5).join(', ') + ']' : ''} · listed ${listed.length}${listed.length ? ' [' + listed.slice(0, 3).join(', ') + ']' : ''} · weight ${pct(w0)}% -> ${pct(w1)}%${note ? ' · ' + note : ''}`);
+      : !premium && HUB.junkStacks(g).length ? 'ไม่มี Premium: นำขยะไปขายที่ร้านในเมืองเอง'
+      : junk.why || (!acted && gear ? `อุปกรณ์ ${gear} ชิ้นรอคุณเลือกย่อยหรือลงตลาดเอง${g.myListings?.list?.length >= 40 ? ' · ช่องตลาดเต็ม' : ''}` : '') || '';
+    HUB.log.info(`acc ${id}: bag (${why}) junk ${junk.n} (${junk.gold} G) · weight ${pct(w0)}% -> ${pct(w1)}%${note ? ' · ' + note : ''}`);
     g.sysBag = { ok: acted, why: parts.length ? `${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%` : note || 'ไม่มีของที่จัดได้ตามกฎและการตั้งค่า ลองฝากของเอง', at: Date.now() };
     if (parts.length && note) g.sysBag.why += ' · ' + note;
     if (parts.length) g.data.log('other', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
     if (parts.length && why !== 'auto') HUB.notify(id, 'bag', `🎒 ${parts.join(' · ')} · กระเป๋า ${pct(w0)}% → ${pct(w1)}%`);
-    return acted ? { ok: true, junk: junk.n, junkKinds: junk.kinds || 0, gold: junk.gold, salvaged: salv.length, listed: listed.length, w0, w1 } : { ok: false, error: parts.join(' · ') || note || 'ไม่มีขยะมอน/อุปกรณ์ที่ควรแยกชิ้นหรือลงตลาด (ของที่เหลือเป็นวัตถุดิบ/ยา/ของที่ล็อก)' };
+    return acted ? { ok: true, junk: junk.n, junkKinds: junk.kinds || 0, gold: junk.gold, w0, w1 } : { ok: false, error: note || 'ไม่มีขยะมอนให้ขาย (อุปกรณ์ให้คุณเลือกย่อยหรือลงตลาดเอง)' };
   } finally { g.bagBusy = false; HUB.pushState(); }
 };
 
@@ -365,7 +256,7 @@ function queueBagRun(id, g, s, mode) {
     const weightNow = Number(g.data.stats.weightPct);
     const urgent = startWeight >= bagUrgentAt(settings) || weightNow >= bagUrgentAt(settings) || !!g.bagRising;
     const finished = Date.now();
-    const cleared = result?.junk || result?.listed || result?.salvaged || weightNow < beforeBank;
+    const cleared = result?.junk || weightNow < beforeBank;
     const critical = weightNow >= (settings.weightCriticalPct ?? 95);
     g.bagCriticalRounds = critical ? (g.bagCriticalRounds || 0) + 1 : 0;
     g.bagNextAt = finished + 3 * 60000;
@@ -433,9 +324,7 @@ HUB.bagKick = function bagKick(id, g) {
     try {
       if (HUB.games.get(id) !== g) return;
       if (g.bagBusy || g._job_bagwork) { g.bagKickPending = true; return; }
-      const slots = g.myListings && g.myListings.list ? g.myListings.list.length : null;
-      const canList = (slots == null || slots < 40) && HUB.listCandidates(g).some((c) => HUB.freshSales(g.data.itemPrices.get(c.id)));
-      if (!canList && !HUB.salvageCandidates(g).length) return;
+      if (!HUB.junkStacks(g).length) return; // gear waits for the player; only junk can be cleared without them
       if (queueBagRun(id, g, HUB.store.data.settings, 'fact')) g.bagKickAt = Date.now(); // the time counts only when a run really started
     } catch (e) { HUB.log.warn(`acc ${id}: bag kick: ${e.message}`); }
   }, Math.max(KICK_DEBOUNCE_MS, gapLeft + 100));
@@ -509,20 +398,6 @@ HUB.cancelListings = async function cancelListings(id, g, ids) {
   HUB.log.info(`acc ${id}: market: took down ${n} listing(s) (approved by the player)`);
   return { ok: true, n, names };
 };
-HUB.bagRun.__salvage = salvageGear; // for the tests
-// the market bot (market-bot.js): list what really sells now, with the same rule and price as the bag run (Premium, "ลงตลาด" on)
-HUB.listNow = async function listNow(id, only, minimum = 0) {
-  const g = HUB.games.get(id); if (!g || !g.inGame || g.demo || g.status !== 'online') return { ok: false, error: 'ยังไม่ได้เข้าเกม' };
-  if (g.bagBusy) return { ok: false, error: 'กำลังจัดกระเป๋าอยู่' };
-  if (HUB.store.data.settings.autoList === false || !HUB.isPremium(id, g)) return { ok: false, error: 'ลงตลาดปิดอยู่ / ไม่มี Premium' };
-  g.bagBusy = true;
-  try {
-    const listed = await listGear(id, g, only, minimum);
-    if (listed.length) { HUB.log.info(`acc ${id}: market bot listed ${listed.length} [${listed.join(', ')}]`); g.data.log('other', `🏷 บอทตลาดลงขาย ${listed.join(' · ')} G`); }
-    return { ok: true, listed };
-  } finally { g.bagBusy = false; HUB.pushState(); }
-};
-
 // ---------- the game's own AUTO loot filter: Normal / Magic gear is never picked up (the bag stays free for materials) ----------
 // Game code, build 20261212: AUTO Settings › "เก็บของ" has one button per kind ([data-lk] in #au-lootfilter: craft, use, valuable, ...,
 // normal, magic, rare, epic); a kind switched off is not walked to by AUTO, and with Premium it does not go into the bag by itself either.
@@ -541,11 +416,24 @@ const LOOT_SET_JS = (kinds, on) => `(async () => { const CLICK_IF_ON = ${on ? 'f
   if (!was) win.style.display = 'none';
   return { ok: seen > 0, changed, why: seen ? '' : 'no loot buttons' }; })()`;
 HUB.lootNeedsOff = (read) => !!(read && read.saved !== undefined && (!read.saved || read.off.some((o) => LOOT_OFF.some((k) => !o.includes(k)))));
-// "pick up everything" (the default since 1.8.8): Normal / Magic that 1.8.3 switched off are switched back on (only those two kinds)
 HUB.lootNeedsOn = (read) => !!(read && read.saved && read.off.some((o) => LOOT_OFF.some((k) => o.includes(k))));
+// The player's own button only (never a timer): switch Normal / Magic pickup back on in every open account.
+HUB.lootRestore = async function lootRestore() {
+  if (HUB.store.data.settings.lootGearOff === true) return { ok: false, error: 'ปิดสวิตช์ “ไม่เก็บอุปกรณ์ Normal / Magic” ก่อน' };
+  let done = 0; let failed = 0;
+  for (const [id, g] of HUB.openGames()) {
+    if (!g.inGame || g.demo || g.status !== 'online' || !g.win || g.win.isDestroyed()) continue;
+    const run = HUB.perAccount('loot', id, g, async () => {
+      let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF, true), true); } catch (e) { r = { ok: false, why: e.message }; }
+      if (r && r.ok) done++; else { failed++; HUB.log.info(`acc ${id}: AUTO loot filter: could not restore (${(r && r.why) || '?'})`); }
+    }, 'bagwork');
+    if (run) await run; else failed++; // eslint-disable-line no-await-in-loop -- busy with other bag work
+  }
+  return done ? { ok: true, done, failed } : { ok: false, error: failed ? 'คืนค่าไม่สำเร็จ ลองตั้งในเกมเอง' : 'ไม่มีบัญชีในเกม' };
+};
 HUB.lootTick = async function lootTick() {
   const jobs = [];
-  const s = HUB.store.data.settings; const off = s.lootGearOff === true;
+  if (HUB.store.data.settings.lootGearOff !== true) return; // off: the game's setting is the player's own
   const now = Date.now();
   for (const [id, g] of HUB.openGames()) {
     if (!g.inGame || g.demo || g.status !== 'online' || !g.win || g.win.isDestroyed()) continue;
@@ -553,13 +441,13 @@ HUB.lootTick = async function lootTick() {
     if (g.win.isFocused()) continue; // the player is at the game: not under their hands
     jobs.push(HUB.perAccount('loot', id, g, async () => {
       const read = await HUB.pageRun(g, LOOT_READ_JS, 'LOOT_READ_JS');
-      if (!(off ? HUB.lootNeedsOff(read) : HUB.lootNeedsOn(read))) return;
+      if (!HUB.lootNeedsOff(read)) return;
       g.lootSetAt = now;
-      let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF, !off), true); } catch (e) { r = { ok: false, why: e.message }; }
+      let r; try { r = await g.win.webContents.executeJavaScript(LOOT_SET_JS(LOOT_OFF, false), true); } catch (e) { r = { ok: false, why: e.message }; }
       if (r && r.ok && r.changed.length) {
         const kinds = r.changed.map((k) => (k === 'normal' ? 'Normal' : 'Magic')).join(' / ');
-        HUB.log.info(`acc ${id}: AUTO loot filter: ${off ? 'stopped' : 'back to'} picking up ${r.changed.join(' + ')} gear`);
-        g.data.log('other', off ? `🎒 ตั้ง AUTO ไม่เก็บอุปกรณ์ ${kinds} แล้ว` : `🎒 ตั้ง AUTO กลับมาเก็บอุปกรณ์ ${kinds} แล้ว (เก็บทุกอย่าง แล้วขาย/ย่อย)`);
+        HUB.log.info(`acc ${id}: AUTO loot filter: stopped picking up ${r.changed.join(' + ')} gear`);
+        g.data.log('other', `🎒 ตั้ง AUTO ไม่เก็บอุปกรณ์ ${kinds} แล้ว`);
       } else if (!r || !r.ok) HUB.log.info(`acc ${id}: AUTO loot filter: could not set (${(r && r.why) || '?'})`);
     }, 'bagwork'));
   }

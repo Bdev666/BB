@@ -81,11 +81,14 @@ HUB.salvageVerdict = function salvageVerdict(g, id) {
   const hard = v.action !== 'wait' || HUB.bossHeld?.(g, id) || (HUB.isKept && HUB.isKept(id, g)) || g.adapter?.bound?.has(id) || g.adapter?.locks?.has(id) || HUB.listingPending?.(g, id);
   return { salvage: v.action === 'salvage', action: v.action, why: (v.why || []).join(' · '), price: v.price || 0, manual: !hard };
 };
-// salvage plan for one account: price what has no fresh answer first, then split into go / keep
+// salvage plan for one account (the player chose the grades): never waits for the market. Normal / Magic go unless a price on hand
+// says it sells; higher grades only when the rule says salvage. The confirm step lists every piece.
 HUB.salvagePlan = async function salvagePlan(id, rarities) {
   const g = HUB.rt(id); const all = HUB.salvageable(g, rarities);
-  await HUB.priceGear(id, all);
-  const ok = all.filter((x) => HUB.salvageVerdict(g, x).salvage);
+  const ok = all.filter((x) => {
+    const v = HUB.salvageVerdict(g, x);
+    return v.salvage || (['normal', 'magic'].includes(HUB.rarityOf(x)) && v.action !== 'list');
+  });
   return { all, ok, kept: all.length - ok.length };
 };
 // ask the market about gear in the bag that has no recent price, then wait for the answers

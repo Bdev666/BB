@@ -58,7 +58,7 @@ test('salvage checks the continuation guard before sending the next item', async
   assert.deepEqual(result.sent, [first]);
 });
 
-test('a ready listing frees space while a different market quote is delayed', async () => {
+test('automatic bag work keeps gear whether or not a market quote is available', async () => {
   const ready = 'axe_t12|rare#ready';
   const waiting = 'robe_t12|epic#waiting';
   const inv = new Map([[ready, 1], [waiting, 1]]);
@@ -77,8 +77,7 @@ test('a ready listing frees space while a different market quote is delayed', as
       log() {},
     },
   };
-  let finishQuote;
-  const delayedQuote = new Promise(resolve => { finishQuote = resolve; });
+  const priceRequests = [];
   const marketCommands = [];
   Object.assign(HUB, {
     games: new Map([[1, game]]),
@@ -91,20 +90,16 @@ test('a ready listing frees space while a different market quote is delayed', as
     log: { info() {} },
     pushState() {},
     sleep: async () => {},
-    priceGear: async (_, ids) => { if (ids.includes(waiting)) await delayedQuote; },
+    priceGear: async (_, ids) => { priceRequests.push(...ids); },
     gameCommand: async (_, command, { itemId }) => {
       marketCommands.push([command, itemId]);
       inv.delete(itemId);
       return { ok: true };
     },
   });
-  const run = HUB.bagRun(1);
-  try {
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(marketCommands.slice(), [['marketList', ready]]);
-    assert.ok(inv.has(waiting));
-  } finally {
-    finishQuote();
-    await run;
-  }
+  await HUB.bagRun(1);
+  assert.deepEqual(priceRequests, []);
+  assert.deepEqual(marketCommands, []);
+  assert.ok(inv.has(ready));
+  assert.ok(inv.has(waiting));
 });

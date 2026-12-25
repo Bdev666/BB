@@ -35,7 +35,7 @@ function render(state) {
     $('#weightFullPct').value = s.weightFullPct;
     $('#weightCriticalPct').value = s.weightCriticalPct;
     $('#guardMode').value = s.guardMode === 'observe' ? 'observe' : 'lock';
-    $('#bagAt').value = s.bagAt ?? 60; $('#bagSalvageCap').value = s.bagSalvageCap ?? 40; $('#listMin').value = s.listMin ?? 1000000; $('#waitMaxHours').value = s.waitMaxHours ?? 24;
+    $('#bagAt').value = s.bagAt ?? 60;
     if (info) $('#gameUrl').value = s.gameUrl || info.defaultGameUrl;
   }
   $('#tg-on').hidden = !s.telegram.connected;
@@ -52,7 +52,7 @@ for (const box of $$('[data-set]')) {
 for (const box of $$('[data-notify]')) {
   box.addEventListener('change', () => dash.invoke('settings', { notify: { [box.dataset.notify]: box.checked } }));
 }
-for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'bagAt', 'bagSalvageCap', 'listMin', 'waitMaxHours']) {
+for (const id of ['idleMinutes', 'disconnectSeconds', 'ramLimitMB', 'valuableMinGold', 'highValueGold', 'potionMinutes', 'weightFullPct', 'weightCriticalPct', 'bossLeadMinutes', 'reconnectMinutes', 'bagAt']) {
   $('#' + id).addEventListener('change', (e) => dash.invoke('settings', { [id]: e.target.value }));
 }
 $('#guardMode').addEventListener('change', (e) => {
@@ -82,6 +82,10 @@ $('#clear-cookies').addEventListener('click', async () => {
 $('#clear-cache').addEventListener('click', async () => {
   await dash.invoke('clear-cache');
   alert('ล้างแคชแล้ว หน้าเกมที่เปิดอยู่กำลังโหลดใหม่');
+});
+$('#loot-restore').addEventListener('click', async () => {
+  const r = await dash.invoke('loot-restore');
+  $('#loot-restore-msg').textContent = r && r.ok ? `คืนค่าแล้ว ${r.done} บัญชี${r.failed ? ` · ไม่สำเร็จ ${r.failed}` : ''}` : (r && r.error) || 'ไม่สำเร็จ';
 });
 $('#test-notify').addEventListener('click', () => dash.invoke('test-notify'));
 $('#tg-connect').addEventListener('click', async () => {

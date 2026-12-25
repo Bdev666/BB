@@ -63,58 +63,6 @@ const ACTS_PER_RUN = 5;
 //   · no real market: BinderDash's own come down as before (salvaged, the kind rests 7 days); the player's come back to the bag (the slot freed)
 // Never: a piece with any mark (refine, seal, Star, Masterwork, Pact, Inscription, Tide - its price is not its kind's price), a piece the player
 // said to keep, a listing under 30 minutes old, the same piece twice in 6 h. "ตั้งราคาใหม่เอง" off = the player's own are only reported.
-async function fixListings(id, g, rows, s, now, done, moved) {
-  const name = g.data.stats.name || id;
-  const seen = g.repricedAt || (g.repricedAt = new Map());
-  for (const [u, t] of seen) if (now - t > REPRICE_EVERY) seen.delete(u);
-  const reprice = s.autoReprice !== false;
-  let acts = 0;
-  for (const r of rows) {
-    if (acts >= ACTS_PER_RUN) break;
-    if (!(r.verdict === 'no' || (r.verdict === 'slow' && r.relist && r.relist < r.unit * 0.99)) || !(r.age >= 30 * 60000)) continue;
-    // 2.1.9: a listing the player made (not recorded as BinderDash's own) is NEVER touched: the program took them down and relisted
-    // them cheaper or salvaged them, and players lost whole fortunes. It is only reported in the check; the player decides.
-    if (!r.own) continue;
-    if (!reprice && !r.own) continue;
-    const plain = HUB.safeToSalvage ? HUB.safeToSalvage(r.itemId) : !/[~^!@&$*%+=]/.test(String(r.itemId).split('#')[0]);
-    if (!plain || HUB.bossHeld?.(g, r.itemId) || (HUB.isKept && HUB.isKept(r.itemId, g)) || seen.has(uuidOf(r.itemId))) continue;
-    const cheaper = r.relist && r.relist < r.unit * 0.99 && (!r.own || r.relist >= (s.listMin ?? 1000000));
-    if (!cheaper && r.verdict !== 'no') continue;
-    if (!cheaper && !r.own && r.relist) continue; // a real market and already at its price: it waits its turn
-    if (!(await HUB.sendInput(id, { type: 'marketCancel', id: r.id }))) break; // eslint-disable-line no-await-in-loop
-    acts++; seen.set(uuidOf(r.itemId), now);
-    if (!cheaper) {
-      r.taken = true; done.push(r);
-      if (r.own) { try { HUB.marketMiss(r.itemId); } catch { /* the rest still happens */ } }
-      HUB.log.info(`acc ${id}: listings check: took down ${r.itemId} (${r.unit} G, ${r.own ? 'BinderDash' : 'the player'}): ${r.why}`);
-      if (HUB.botSay) HUB.botSay('listing', `${name}: ถอน ${r.label} (${G(r.unit)} G) คืนช่อง · ${r.why}`, id);
-      g.data.log('other', `🏷 ถอน ${r.label} (${G(r.unit)} G) ออกจากตลาด: ${r.why}${r.own ? ' → กลับมาย่อย' : ' → กลับเข้ากระเป๋า (ไม่มีตลาดจริงให้ตั้งใหม่)'}`);
-      await HUB.sleep(600); // eslint-disable-line no-await-in-loop
-      continue;
-    }
-    // back in the bag (the game answers with the inventory), then listed again at the market's price
-    const inv = () => (g.adapter && g.adapter.inv ? g.adapter.inv.get(r.itemId) || 0 : 0);
-    for (let i = 0; i < 25 && !inv(); i++) await HUB.sleep(200); // eslint-disable-line no-await-in-loop
-    const res = inv() ? await HUB.gameCommand(id, 'marketList', { itemId: r.itemId, qty: r.qty || 1, unitPrice: r.relist }) : { ok: false, error: 'ของยังไม่กลับเข้ากระเป๋า' }; // eslint-disable-line no-await-in-loop
-    if (res?.unsure) {
-      g.data.log('other', '🏷 รอตลาดยืนยันการตั้งราคาใหม่ ' + r.label);
-      break;
-    }
-    if (!res || !res.ok) {
-      r.taken = true; done.push(r);
-      HUB.log.info(`acc ${id}: reprice ${r.itemId}: taken down, relist refused (${(res && res.error) || '?'}) -> left in the bag`);
-      g.data.log('other', `🏷 ถอน ${r.label} แล้วแต่ลงใหม่ไม่ได้ (${(res && res.error) || '?'}) → อยู่ในกระเป๋า`);
-      break;
-    }
-    r.repriced = r.relist; moved.push(r);
-    try { const L = HUB.bagLedger(id); L.fees += HUB.listingFee(r.relist * (r.qty || 1)); } catch { /* the ledger is a report only */ }
-    HUB.log.info(`acc ${id}: repriced ${r.itemId} ${r.unit} -> ${r.relist} G (${r.own ? 'BinderDash' : 'the player'}): ${r.why}`);
-    if (HUB.botSay) HUB.botSay('listing', `${name}: ตั้ง ${r.label} ใหม่ ${G(r.unit)} → ${G(r.relist)} G (ราคาที่ขายได้จริงตอนนี้) · เดิม: ${r.why}`, id);
-    g.data.log('other', `🔁 ${r.label} ตั้งราคาใหม่ ${G(r.unit)} → ${G(r.relist)} G ตามตลาด (${r.why})`);
-    await HUB.sleep(600); // eslint-disable-line no-await-in-loop
-  }
-}
-
 // check every listing of one account; takedown: take BinderDash's own "no" listings down (autoList on)
 HUB.listingCheck = async function listingCheck(id, g, { takedown = true, ask = true } = {}) {
   const m = g.myListings; if (!m || !Array.isArray(m.list)) return null;
@@ -140,7 +88,7 @@ HUB.listingCheck = async function listingCheck(id, g, { takedown = true, ask = t
   const done = []; const moved = [];
   // 2.1.10: read-only. The check reports each listing's verdict; it never sends marketCancel / marketList (fixListings is kept for
   // reference only). The player withdraws what they choose, with the preview + confirm.
-  void takedown; void fixListings;
+  void takedown;
   const order = { no: 0, unknown: 1, slow: 2, sell: 3 };
   rows.sort((a, b) => order[a.verdict] - order[b.verdict] || (b.unit || 0) - (a.unit || 0));
   const n = (v) => rows.filter((r) => r.verdict === v && !r.taken && !r.repriced).length;

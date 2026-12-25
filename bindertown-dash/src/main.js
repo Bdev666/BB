@@ -815,6 +815,7 @@ HUB.eventsView = function eventsView() {
 
 // gear that may go on the market: not locked, not bound
 require('./features/market-listings');
+const blockedWhy = require('./features/item-protection');
 require('./features/perf'); // the performance meter: measures only
 
 // ---------- every account at once (only what the player pressed) ----------
@@ -1262,12 +1263,12 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'materialBank', 'materialWalk', 'lootGearOff', 'autoJunk', 'autoSalvage', 'autoList', 'autoReprice', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'materialBank', 'materialWalk', 'lootGearOff', 'autoJunk', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
     if (patch.guardMode !== undefined && ['observe', 'lock'].includes(patch.guardMode)) { s.guardMode = patch.guardMode; HUB.log.info(`settings: item guard -> ${patch.guardMode}`); }
-    for (const [k, lo, hi] of [['guardLockCap', 0, 300], ['bagAt', 20, 95], ['bagSalvageCap', 1, 100], ['listMin', 10000, 10000000000], ['waitMaxHours', 0, 720]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
+    for (const [k, lo, hi] of [['guardLockCap', 0, 300], ['bagAt', 20, 95], ['listMin', 10000, 10000000000], ['waitMaxHours', 0, 720]]) if (patch[k] !== undefined && Number.isFinite(Number(patch[k]))) s[k] = Math.max(lo, Math.min(hi, Math.round(Number(patch[k]))));
     if (patch.highValueGold !== undefined) s.highValueGold = Math.max(0, Number(patch.highValueGold) || 0);
     if (patch.valuableMinGold !== undefined) s.valuableMinGold = Math.max(0, Number(patch.valuableMinGold) || 0);
     if (patch.bossLeadMinutes !== undefined) s.bossLeadMinutes = Math.min(60, Math.max(1, Number(patch.bossLeadMinutes) || 5));
@@ -1478,19 +1479,20 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
     } catch (err) { HUB.log.warn('log bundle:', err.message); return { ok: false, error: err.message }; }
   });
   handle('open-selftest', () => { const d = HUB.path.join(HUB.log.dir(), 'selftest'); HUB.fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
-  // all accounts: how many pieces of the chosen grades the one rule (guard verdict) would salvage, after a fresh price check
+  // all accounts: how many pieces of the chosen grades would be offered for salvage (no market wait)
   handle('salvage-preview', async (rarities) => {
     const list = HUB.openGames().filter(([, g]) => g.inGame && !g.demo);
     const plans = await Promise.all(list.map(([id]) => HUB.salvagePlan(id, rarities)));
     return list.map(([id, g], i) => ({ id, name: g.data.stats.name || HUB.account(id).name, count: plans[i].ok.length, kept: plans[i].kept }));
   });
-  // one account: every unlocked gear piece with its verdict and why (the same rule the bag run uses)
+  // one account: every unlocked gear piece, why it cannot be salvaged (if so) and the price on hand
   handle('salvage-verdicts', async (id) => {
     const g = HUB.games.get(id); if (!g || !g.inGame) return null;
     const gear = HUB.tradableGear(g).concat(g.adapter.inv ? [...g.adapter.inv.keys()].filter((x) => x.includes('#') && !g.adapter.locks.has(x) && g.adapter.bound.has(x)) : []);
-    await HUB.priceGear(id, gear.filter((x) => HUB.safeToSalvage(x)));
-    return { items: gear.map((x) => ({ id: x, ...HUB.salvageVerdict(g, x) })) };
+    // answered at once from what is already known: the player never waits for the market to choose what to salvage
+    return { items: gear.map((x) => { const p = g.data.itemPrices.get(x); return { id: x, blocked: blockedWhy(g, x), price: (p && p.q && p.q.fair) || (p && p.last) || 0 }; }) };
   });
+  handle('loot-restore', () => HUB.lootRestore());
   handle('guard-report', async (refresh) => (refresh || !HUB.guardLast ? HUB.guardRun(false) : HUB.guardLast));
   handle('advice-hide', (id, key) => HUB.adviseHide(id, key));
   handle('advice-now', async () => { await HUB.adviseTick(); return true; });

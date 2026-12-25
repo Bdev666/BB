@@ -159,6 +159,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg, canContinue = () => tru
       if (!Number.isSafeInteger(qty) || qty < 1 || qty > have) return { ok: false, error: 'จำนวนในกระเป๋าเปลี่ยนไป ตรวจรายการใหม่' };
       if (!have) return { ok: false, error: 'ไม่มีของชิ้นนี้ในกระเป๋าแล้ว' };
       if (g.adapter.locks.has(itemId)) return { ok: false, error: 'ของชิ้นนี้ล็อกไว้ในเกม' };
+      if (HUB.worldBossItem?.(g, itemId)) return { ok: false, error: HUB.WORLD_LOOT_WHY };
       if (HUB.bossHeld?.(g, itemId)) return { ok: false, error: 'เก็บของบอสหรือรอตรวจที่มาของดรอป' };
       if (g.adapter.bound.has(itemId)) return { ok: false, error: 'ของผูกตัว ลงขายไม่ได้' };
       if (HUB.listingPending?.(g, itemId)) return { ok: false, error: 'รอตลาดยืนยันรายการก่อนหน้า' };

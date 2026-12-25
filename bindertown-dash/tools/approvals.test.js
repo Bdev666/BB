@@ -41,6 +41,7 @@ const tg = { channel: 'telegram' }; const app = { channel: 'app' };
 const say = async (text, ctx) => { const r = await HUB.remoteCommand(text, ctx); return typeof r === 'string' ? { text: r } : r; };
 const codeOf = (r) => { const m = /ยืนยัน (\d{4})/.exec(r.text); assert.ok(m, `no code in: ${r.text}`); return m[1]; };
 const salvaged = () => sent.filter((x) => x[1] === 'salvage');
+const npcSold = () => sent.filter((x) => x[1] === 'sellNpc').flatMap((x) => x[2].map((i) => i.itemId));
 
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
@@ -54,19 +55,15 @@ t('sell named gear through chat after confirmation; exclude locked copies', asyn
   assert.ok(result.ok,result.text);
   assert.deepStrictEqual(sent,[['acc-a','sellNpc',[{itemId:'ring_t3#1',qty:1}]]]);
 });
-t('a verified worthless piece runs immediately, a valuable one is routed to the market', async () => {
+t('salvage never runs without a code, even for a worthless piece', async () => {
   world();
-  const old = [HUB.noMarketValue,HUB.guardRules,HUB.listNow];
+  const old = HUB.noMarketValue;
   try {
-    HUB.noMarketValue = (g,key) => key === 'ring_t3#1';
-    HUB.guardRules = (g,key) => key.endsWith('#1') ? {action:'salvage'} : {action:'list',price:1500000};
-    let listings;
-    HUB.listNow = async (id,only) => { listings = [...only]; return {ok:true,listed:[only.keys().next().value]}; };
+    HUB.noMarketValue = () => true;
     const result = await HUB.approvalAsk('app','scrap',{accounts:['acc-a'],q:'ring_t3'});
-    assert(result.completed && !result.code);
-    assert.deepStrictEqual(listings,[['ring_t3#2',1500000]]);
-    assert.deepStrictEqual(salvaged()[0][2],['ring_t3#1']);
-  } finally { [HUB.noMarketValue,HUB.guardRules,HUB.listNow] = old; }
+    assert(result.code && !result.completed, result.text);
+    assert.strictEqual(sent.length, 0);
+  } finally { HUB.noMarketValue = old; }
 });
 t('the preview names the account, every piece and the code; nothing is done before the approval', async () => {
   world();
@@ -336,14 +333,15 @@ const stubGuard = (fn) => {
 };
 t('a mixed command: the priceless piece goes at once, the rest still gets a preview and a code', async () => {
   world(); const done = stubGuard();
+  HUB.gameCommand = async (id, cmd, arg) => { sent.push([id, cmd, arg.items]); for (const i of arg.items) HUB.games.get(id).adapter.inv.delete(i.itemId); return { ok: true, n: arg.items.length }; };
   try {
-    const r = await HUB.approvalAsk('app', 'scrap', { accounts: ['acc-a'], q: 'ring_t3' });
-    assert.deepStrictEqual(salvaged().map((x) => x[2]), [['ring_t3#1']], 'the priceless one is done at once');
+    const r = await HUB.approvalAsk('app', 'sellname', { accounts: ['acc-a'], q: 'ring_t3' });
+    assert.deepStrictEqual(npcSold(), ['ring_t3#1'], 'the priceless one is done at once');
     assert.ok(r.pending && !r.completed, 'the rest waits for a code: ' + r.text);
     assert.ok(/ทำแล้ว/.test(r.text) && /ring_t3#2|ring_t3/.test(r.text) && /ยืนยัน \d{4}/.test(r.text), r.text);
     assert.deepStrictEqual(r.preview.accounts[0].items.map((i) => i.key), ['ring_t3#2']);
     const c = await HUB.approvalConfirm('app', r.code);
-    assert.ok(c.ok, c.text); assert.deepStrictEqual(salvaged().map((x) => x[2]), [['ring_t3#1'], ['ring_t3#2']]);
+    assert.ok(c.ok, c.text); assert.deepStrictEqual(npcSold(), ['ring_t3#1', 'ring_t3#2']);
   } finally { done(); }
 });
 t('another command or a bag run on the account: nothing is sent at once, the player gets a preview instead', async () => {
@@ -351,15 +349,15 @@ t('another command or a bag run on the account: nothing is sent at once, the pla
     world(); const done = stubGuard(); const g = HUB.games.get('acc-a');
     try {
       if (mode === 'immediate') g.immediateBusy = true; else if (mode === 'bag') g.bagBusy = true; else HUB.driverOf = () => 'material';
-      const r = await HUB.approvalAsk('app', 'scrap', { accounts: ['acc-a'], q: 'ring_t3' });
-      assert.strictEqual(salvaged().length, 0, mode); assert.ok(/รอก่อน/.test(r.text), mode + ': ' + r.text);
+      const r = await HUB.approvalAsk('app', 'sellname', { accounts: ['acc-a'], q: 'ring_t3' });
+      assert.strictEqual(sent.length, 0, mode); assert.ok(/รอก่อน/.test(r.text), mode + ': ' + r.text);
     } finally { done(); HUB.driverOf = () => null; }
   }
   world(); const done = stubGuard();
   try { // two identical commands at the same moment: the second one cannot see the stack the first is still working on
-    HUB.gameCommand = async (id, cmd, arg) => { sent.push([id, cmd, arg.itemIds]); await new Promise((r) => setTimeout(r, 20)); for (const k of arg.itemIds || []) HUB.games.get(id).adapter.inv.delete(k); return { ok: true, confirmed: arg.itemIds }; };
-    await Promise.all([1, 2].map(() => HUB.approvalAsk('app', 'scrap', { accounts: ['acc-a'], q: 'ring_t3' })));
-    assert.strictEqual(salvaged().filter((x) => x[2].includes('ring_t3#1')).length, 1, 'the same piece is sent once');
+    HUB.gameCommand = async (id, cmd, arg) => { sent.push([id, cmd, arg.items]); await new Promise((r) => setTimeout(r, 20)); for (const k of arg.itemIds || []) HUB.games.get(id).adapter.inv.delete(k); return { ok: true, n: arg.items.length }; };
+    await Promise.all([1, 2].map(() => HUB.approvalAsk('app', 'sellname', { accounts: ['acc-a'], q: 'ring_t3' })));
+    assert.strictEqual(npcSold().filter((x) => x === 'ring_t3#1').length, 1, 'the same piece is sent once');
     assert.ok(!HUB.games.get('acc-a').immediateBusy, 'the lock is released');
   } finally { done(); }
 });
@@ -379,10 +377,11 @@ t('a chain stops after a step that did not fully succeed', async () => {
   world(); const done = stubGuard(() => ({ action: 'salvage' }));
   try {
     HUB.noMarketValue = () => true; // two priceless pieces, but the game only takes one
-    HUB.gameCommand = async (id, cmd, arg) => { sent.push([id, cmd, arg.itemIds]); HUB.games.get(id).adapter.inv.delete('ring_t3#1'); return { ok: true, confirmed: ['ring_t3#1'] }; };
-    const r = await say('ย่อย ring_t3 จอ 1 แล้ว ขายขยะ', { channel: 'app' });
+    HUB.gameCommand = async (id, cmd, arg) => { sent.push([id, cmd, arg.items]); HUB.games.get(id).adapter.inv.delete('ring_t3#1'); return { ok: true, n: 1 }; };
+    const r = await say('ขาย ring_t3 จอ 1 แล้ว ขายขยะ', { channel: 'app' });
     assert.ok(!r.pending, 'no code was asked'); assert.ok(/ไม่สำเร็จครบ|จึงยังไม่ทำต่อ/.test(r.text), r.text);
-    assert.strictEqual(sent.filter((x) => x[1] === 'sellEtc' || x[1] === 'sellNpc').length, 0, 'the next step did not run');
+    assert.strictEqual(sent.filter((x) => x[1] === 'sell').length, 0, 'the next step did not run');
+    assert.strictEqual(sent.length, 1);
   } finally { done(); }
 });
 

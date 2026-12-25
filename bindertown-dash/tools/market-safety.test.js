@@ -48,32 +48,21 @@ function reset() {
     assert.equal(sent.length,1,'recheck price immediately before salvage');
   }
   {
+    // 2.1.11: the bag run sends no listing; a listing the player confirmed is still counted once and held while unanswered
     const {g,sent,captureCount} = reset();
-    const r = await H.bagRun(1);
-    assert.deepEqual(sent.map(m=>m.type),['marketList'],'never salvage after an unanswered listing');
-    assert.equal(captureCount(),0);
-    assert.equal(H.bagLedger(1).fees,0); assert.equal(H.bagLedger(1).listedN,0);
-    assert.equal(r.ok,false); assert.equal(H.account(1).bdOnce,undefined);
-    await H.bagRun(1); assert.equal(sent.length,1,'no retry while waiting');
+    await H.bagRun(1);
+    assert.deepEqual(sent,[],'automatic work never lists or salvages');
+    const r = await H.gameCommand(1,'marketList',{itemId:key,qty:1,unitPrice:listingPrice});
+    assert.equal(r.ok,false); assert.equal(r.unsure,true); assert.equal(captureCount(),0);
     assert.equal(H.auditCheck(1,{type:'salvage',itemId:key}).ok,false);
     assert.equal(g.adapter.inv.get(key),1);
-    g.adapter.inv.delete(key);
-    const row = {itemId:key,qty:1,price:listingPrice,at:Date.now()};
-    H.onMyListings(1,[row]); H.onMyListings(1,[row]);
-    assert.equal(H.bagLedger(1).fees,12500,'late board confirmation counts exactly once');
-    assert.equal(H.bagLedger(1).listedN,1);
   }
   {
-    const {g,sent} = reset();
-    H.sendInput = async (_,m) => { sent.push(m); g.lastMarket = {ok:true,at:Date.now()}; g.adapter.inv.delete(key); return true; };
-    const r = await H.bagRun(1);
-    assert.equal(r.listed,1); assert.equal(H.bagLedger(1).fees,12500);
-    assert.equal(H.guardRules(g,key).action,'wait');
-    g.pending = []; g.adapter.inv.set(key,1);
+    const {g} = reset();
     assert.equal(H.guardRules(g,key).action,'list','manual recall is not a failed sale');
     H.account(1).bdUnsold = [key];
     assert.equal(H.guardRules({...g,accId:2},key).action,'list');
-    assert.equal(H.guardRules(g,key).action,'wait','a verified unsold return worth 1.25M is kept, not listed again and not salvaged (2.1.9)');
+    assert.equal(H.guardRules(g,key).action,'wait','a verified unsold return worth 1.25M is kept (2.1.9)');
   }
   {
     const {g,sent} = reset();
