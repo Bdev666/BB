@@ -105,6 +105,21 @@ HUB.perfReport = function perfReport() {
   };
 };
 
+// one line an hour about the market: how many prices were asked, how many the market never answered, how the bot did. When a player
+// says "the market does not answer" this line (in the log bundle) says how often, and since when, without a new version to find out.
+let lastHour = { asked: 0, missed: 0, batches: 0, botAsked: 0, botServed: 0, botShared: 0, botListed: 0 };
+setInterval(() => {
+  try {
+    const m = P.market.get('priceGear') || { asked: 0, missed: 0, batches: 0, ms: new Ring(1) };
+    const b = HUB.marketBotStats ? HUB.marketBotStats() : {};
+    const cur = { asked: m.asked, missed: m.missed, batches: m.batches, botAsked: b.asked || 0, botServed: b.served || 0, botShared: b.shared || 0, botListed: b.listed || 0 };
+    const prev = lastHour; const d = (k) => cur[k] - prev[k];
+    lastHour = cur;
+    const asked = d('asked'); const missed = d('missed');
+    HUB.log.info(`market hour: asked ${asked} piece(s) in ${d('batches')} batch(es), no answer ${missed}${asked ? ` (${Math.round((missed / asked) * 100)}%)` : ''}, batch p50 ${r1(m.ms.q(0.5)) ?? '-'} ms · bot asked ${d('botAsked')}, served from cache ${d('botServed')}, shared ${d('botShared')}, listed ${d('botListed')}${b.slow ? ' · market slow: bot asks fewer kinds' : ''}`);
+  } catch (e) { HUB.log.warn('market hour line: ' + e.message); }
+}, 3600000).unref();
+
 // one line a minute in the log: the numbers that say "stutter" at a glance
 setInterval(() => {
   try {
