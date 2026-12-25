@@ -192,7 +192,8 @@ HUB.STALE_LISTING_MS = 24 * 3600000;
 // one chance (16 Dec, the player): a piece BinderDash listed that did not sell in 24 h comes back and is salvaged, never relisted
 HUB.staleListings = function staleListings(id, g, now = Date.now()) {
   const mine = (g.myListings && g.myListings.list) || [];
-  return mine.filter((m) => !HUB.bossHeld?.(g, m.itemId) && !HUB.isKept?.(m.itemId, g) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId));
+  return mine.filter((m) => !HUB.bossHeld?.(g, m.itemId) && !HUB.isKept?.(m.itemId, g) && HUB.safeToSalvage(m.itemId) && m.at && now - m.at >= HUB.STALE_LISTING_MS && HUB.isOwnListing(id, m.itemId)
+    && Math.ceil((Number(m.price) || 0) / Math.max(1, Number(m.qty) || 1)) < (HUB.store.data.settings.listMin ?? 1000000)); // 2.1.9: dear listings stay their 3 days
 };
 HUB.marketUpkeep = async function marketUpkeep(id, g) {
   if (!HUB.isPremium(id, g) || g.bagBusy) return { collected: 0, cancelled: 0 };

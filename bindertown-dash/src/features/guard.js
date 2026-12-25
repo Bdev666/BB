@@ -107,7 +107,13 @@ HUB.guardRules = function guardRules(g, id) {
     return { action: 'wait', why: ['ล็อก ผูกตัว หรือรอตลาดยืนยัน'], tier, price: null };
   const listMin = s.listMin ?? 1000000;
   // Only a verified automatic return after the listing deadline qualifies.
-  if (HUB.unsoldReturn?.(g.accId, id)) return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
+  if (HUB.unsoldReturn?.(g.accId, id)) {
+    // 2.1.9: an unsold return is salvaged only when nothing known says it is worth a listing: a piece that sold, or is listed,
+    // for half the listing floor or more comes back to the bag and WAITS (the player is told) - salvaging it lost billions
+    const worth = Math.max(v.q && v.q.fair ? v.q.fair : 0, v.last || 0, v.low || 0, v.q && v.q.lowest ? v.q.lowest : 0);
+    if (worth >= listMin * 0.5) return { action: 'wait', why: ['ขายไม่ออกในรอบนี้ แต่มีมูลค่า ' + G(worth) + ' G ไม่ย่อยเอง: ตั้งราคาใหม่หรือเก็บไว้'], stuck: true, tier, price: worth };
+    return { action: 'salvage', why: ['ลงตลาดแล้วขายไม่ออก → ย่อย'], tier, price: 0 };
+  }
   const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
   const bossMarket = HUB.bossMarketGear?.(g, id);
   const freshSales = HUB.freshSales(rawP);

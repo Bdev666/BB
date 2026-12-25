@@ -72,7 +72,10 @@ async function fixListings(id, g, rows, s, now, done, moved) {
   for (const r of rows) {
     if (acts >= ACTS_PER_RUN) break;
     if (!(r.verdict === 'no' || (r.verdict === 'slow' && r.relist && r.relist < r.unit * 0.99)) || !(r.age >= 30 * 60000)) continue;
-    if (!r.own && !reprice) continue;
+    // 2.1.9: a listing the player made (not recorded as BinderDash's own) is NEVER touched: the program took them down and relisted
+    // them cheaper or salvaged them, and players lost whole fortunes. It is only reported in the check; the player decides.
+    if (!r.own) continue;
+    if (!reprice && !r.own) continue;
     const plain = HUB.safeToSalvage ? HUB.safeToSalvage(r.itemId) : !/[~^!@&$*%+=]/.test(String(r.itemId).split('#')[0]);
     if (!plain || HUB.bossHeld?.(g, r.itemId) || (HUB.isKept && HUB.isKept(r.itemId, g)) || seen.has(uuidOf(r.itemId))) continue;
     const cheaper = r.relist && r.relist < r.unit * 0.99 && (!r.own || r.relist >= (s.listMin ?? 1000000));
