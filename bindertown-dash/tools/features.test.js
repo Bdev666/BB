@@ -212,7 +212,7 @@ t('guard: lock what the player invested in, list a proven dear sale, salvage the
   { const ks = HUB.store; HUB.store = { data: { settings: {}, accounts: [{ id: 1, bdOnce: ['dear'] }] } };
     assert.strictEqual(A('axe_t12|rare#dear'), 'list', 'listing history alone does not prove the sale failed');
     HUB.store.data.accounts[0].bdUnsold = ['axe_t12|rare#dear'];
-    assert.strictEqual(A('axe_t12|rare#dear'), 'salvage', 'a confirmed unsold return is not listed again'); HUB.store = ks; }
+    assert.strictEqual(A('axe_t12|rare#dear'), 'wait', 'a confirmed unsold return that is worth something is kept, not listed again and not salvaged (2.1.9)'); HUB.store = ks; }
   assert.strictEqual(A('cape_t12|epic#thin'), 'wait', 'one sale is no market: kept, not listed at 18.6M (1.8.3) and not salvaged');
   assert.strictEqual(A('helm_t12|rare#old'), 'wait', 'no sales history yet: asked again, not listed');
   {
@@ -930,13 +930,14 @@ t('listings check: each listing judged on its kind\'s real sales; what will not 
   try {
     const c = await HUB.listingCheck(1, g);
     assert.strictEqual(sent.filter((m) => m.type === 'marketGuide').length, 2, 'one ask per kind + grade, not one per listing');
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id).sort(), [2, 3, 5, 6], 'over 30 minutes old, will not sell, no mark');
-    assert.deepStrictEqual(listed.map((x) => x.itemId).sort(), [`${RID}#me3`, `${RID}#own2`], 'a real market: listed again at once');
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id).sort(), [2, 6], 'BinderDash\'s own, over 30 minutes old, will not sell, no mark (the player\'s own are never touched, 2.1.9)');
+    assert.deepStrictEqual(listed.map((x) => x.itemId).sort(), [`${RID}#own2`], 'a real market: listed again at once');
     for (const x of listed) { assert.strictEqual(x.cmd, 'marketList'); assert.ok(x.unitPrice >= 1750000 && x.unitPrice < 2500000, `expected the current market price, got ${x.unitPrice}`); }
     assert.deepStrictEqual(missed, [`${DEAD}#own6`], 'BinderDash\'s own with no market: down, the kind rests');
     assert.ok(!sent.some((m) => m.type === 'marketCancel' && m.id === 7), 'a +15 piece is never touched');
-    assert.strictEqual(c.repriced, 2); assert.strictEqual(c.taken, 2); assert.strictEqual(c.sell, 1);
-    assert.ok(/ตั้งราคาใหม่ 2/.test(HUB.listingLine(g)));
+    assert.strictEqual(c.repriced, 1); assert.strictEqual(c.taken, 1); assert.strictEqual(c.sell, 1);
+    assert.ok(!sent.some((m) => m.type === 'marketCancel' && [3, 5].includes(m.id)), 'the player\'s own listings are never taken down or repriced');
+    assert.ok(/ตั้งราคาใหม่ 1/.test(HUB.listingLine(g)));
     // the same pieces are not repriced again within 6 h
     sent.length = 0; listed.length = 0; await HUB.listingCheck(1, g);
     assert.strictEqual(listed.length, 0, 'not twice in 6 h');
