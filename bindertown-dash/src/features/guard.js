@@ -168,6 +168,45 @@ HUB.guardRules = function guardRules(g, id) {
   if (v.known) return { action: 'salvage', why: [v.last ? `ขายจริงล่าสุด ${G(v.last)} G (ต่ำกว่า ${G(listMin)})` : `มีแต่ราคาตั้งขาย ${G(v.low)} G ยังไม่เคยขายออก`], tier, price: v.last || 0 };
   return { action: 'salvage', why: [low ? `${rar === 'normal' ? 'Normal' : 'Magic'} Tier ${tier || 'ต่ำ'}` : 'ตลาดไม่มีขาย/ไม่มีคนซื้อ'], unknown: !rawP, tier, price: null };
 };
+// ---------- 2.1.10: the bag policy over the rules above (the player's table: keep boss drops, salvage only the proven cheap, list only above 1M) ----------
+//   1  Mini Boss / World Boss / Elite drops, any grade, any value: never sold, salvaged, listed (bossHeld, plus the Normal/Magic Mini Boss / Elite gear
+//      that used to be listed)
+//   2  Normal / Magic: salvaged only when the market's own FRESH answer says no price, or under 100,000 G
+//   3  Rare: salvaged only when the real value is under 100,000 G AND at least 10 comparable listings sit under 100,000 G (fresh market data, a sale behind it)
+//   4  listed only when BOTH the real selling value and the price to list are OVER 1,000,000 G (exactly 1,000,000 is not)
+//   5  anything else (Epic and up never salvaged by the program): kept
+HUB.SALVAGE_BELOW = 100000; HUB.RARE_COMPARABLES = 10;
+// every AUTOMATIC decision (bag runs, automatic salvage) goes through guardPolicy; guardRules is the raw verdict it starts from
+HUB.guardPolicy = function guardPolicy(g, id) {
+  const r = HUB.guardRules(g, id);
+  if (!r || (r.action !== 'salvage' && r.action !== 'list')) return r;
+  const s = HUB.store.data.settings; const listMin = s.listMin ?? 1000000;
+  const G = (n) => Math.round(n).toLocaleString('en-US');
+  const hold = (why, extra = {}) => ({ action: 'wait', why: [why], tier: r.tier, price: r.price ?? null, ...extra });
+  if (HUB.bossMarketGear?.(g, id)) return hold('เก็บไว้ · ดรอป Mini Boss / Elite ไม่ย่อย ไม่ขาย ไม่ลงตลาดเอง');
+  const rawP = g.data && g.data.itemPrices ? g.data.itemPrices.get(id) : null;
+  const q = rawP && rawP.q ? rawP.q : null;
+  if (r.action === 'list') {
+    const fair = q && q.fair ? q.fair : 0; const ask = r.price || 0;
+    if (!(fair > listMin && ask > listMin)) return hold(`ยังไม่ลงขาย: ราคาขายจริง ${G(fair)} G และราคาที่จะลง ${G(ask)} G ต้องมากกว่า ${G(listMin)} G ทั้งคู่`, { price: fair || ask });
+    return r;
+  }
+  const rar = HUB.rarityOf(id);
+  if (rar !== 'normal' && rar !== 'magic' && rar !== 'rare') return hold('เก็บไว้ · Epic ขึ้นไปโปรแกรมไม่ย่อยเอง ถ้าจะย่อยให้เลือกเองในหน้าต่างย่อย');
+  const fresh = !!(rawP && HUB.priceFresh && HUB.priceFresh(rawP));
+  if (r.stale || !fresh) return hold('เก็บไว้ · รอข้อมูลตลาดสดยืนยันก่อนย่อย (ตลาดยังไม่ตอบหรือข้อมูลเก่า)', { stuck: !!r.stale, unknown: true });
+  const v = HUB.gearValue(g, id);
+  const value = Math.max(q && q.fair ? q.fair : 0, v.last || 0, v.low || 0, q && q.lowest ? q.lowest : 0);
+  if (value >= HUB.SALVAGE_BELOW) return hold(`เก็บไว้ · มีมูลค่า ${G(value)} G (ย่อยเองเฉพาะต่ำกว่า ${G(HUB.SALVAGE_BELOW)} G)`, { price: value });
+  if (rar === 'rare') {
+    const sold = !!(q && q.src === 'sales' && q.fair > 0 && q.sold14 > 0);
+    const cheapN = q && q.cheapN != null ? q.cheapN : -1;
+    if (!sold) return hold('เก็บไว้ · Rare ต้องมีราคาขายจริงรองรับก่อนย่อย รอประวัติขายจริง');
+    if (cheapN < HUB.RARE_COMPARABLES) return hold(`เก็บไว้ · Rare ตลาดมีของเทียบกันต่ำกว่า ${G(HUB.SALVAGE_BELOW)} G แค่ ${Math.max(0, cheapN)} รายการ (ต้อง ${HUB.RARE_COMPARABLES} ขึ้นไป)`, { price: value });
+    return { ...r, why: [`ย่อยได้ · Rare ตลาดมี ${cheapN} รายการต่ำกว่า ${G(HUB.SALVAGE_BELOW)} G (ขายจริง ~${G(value)} G)`], price: value };
+  }
+  return r;
+};
 // the gear of one account that is not locked yet, each with its verdict
 HUB.guardScan = function guardScan(g) {
   const inv = g.adapter && g.adapter.inv ? [...g.adapter.inv.keys()] : [];

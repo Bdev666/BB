@@ -214,11 +214,8 @@ function reset() {
     };
     g.adapter.inv.delete(key);
     const out = await H.marketUpkeep(1,g);
-    assert(sent.some(m => m.type === 'marketCancel'));
-    assert.equal(out.cancelled,0,'not counted as taken down before it is back');
-    assert(H.unsoldReturn(1,key),'marked unsold although it had not returned yet');
-    g.adapter.inv.set(key,1);
-    assert.equal(H.guardRules(g,key).action,'salvage','the late piece is not listed again');
+    assert(!sent.some(m => m.type === 'marketCancel'),'2.1.10: market upkeep never takes a listing down by itself');
+    assert.equal(out.cancelled,0);
   }
   {
     const {g} = reset();

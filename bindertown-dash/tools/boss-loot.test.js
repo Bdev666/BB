@@ -134,11 +134,11 @@ for (const [offset, mob] of ['abyss_angler', 'ammonite_crawler'].entries()) {
   acc.data.itemPrices.set(low, occasionalSale);
   acc.data.itemPrices.set(rare, occasionalSale);
   assert.equal(H.guardRules(acc, low).action, 'list', 'a real price below one million can list boss Magic gear');
-  assert.deepEqual(H.listCandidates(acc).map((item) => item.id), [low]);
+  assert.deepEqual(H.listCandidates(acc).map((item) => item.id), [], '2.1.10: Mini Boss / Elite drops of any grade are never listed by the program');
   assert.equal(H.guardRules(acc, rare).action, 'wait');
   assert(!H.salvageVerdict(acc, rare).manual);
   acc.data.itemPrices.set(low, prices([]));
   assert.equal(H.guardRules(acc, low).action, 'salvage');
-  assert.deepEqual(H.salvageCandidates(acc).map((item) => item.id), [low]);
+  assert.deepEqual(H.salvageCandidates(acc).map((item) => item.id), [], '2.1.10: nor salvaged');
 }
 console.log('Boss loot protection passed');

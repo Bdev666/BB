@@ -16,7 +16,7 @@ const byVerdict = (g, act) => {
   const out = [];
   for (const [id, qty] of g.adapter && g.adapter.inv ? g.adapter.inv : []) {
     if (!(qty > 0) || !String(id).includes('#') || !free(g, id)) continue;
-    const v = HUB.guardRules(g, id); if (v.action !== act) continue;
+    const v = HUB.guardPolicy(g, id); if (v.action !== act) continue;
     out.push({ id, qty, label: HUB.pretty(HUB.baseOf(id)), price: v.price || 0, why: v.why });
   }
   return out;
@@ -103,7 +103,7 @@ async function salvageGear(id, g, cap, only, allowed = () => true) {
   const todo = HUB.salvageCandidates(g).filter((x) => !only || only.has(x.id)); const done = []; const today = HUB.guardDoneToday(id);
   for (let i = 0; i < todo.length && done.length < cap; i += 10) {
     if (!allowed()) break;
-    const batch = todo.slice(i, i + 10).filter((x) => free(g, x.id) && HUB.safeToSalvage(x.id) && HUB.guardRules(g, x.id).action === 'salvage').slice(0, cap - done.length);
+    const batch = todo.slice(i, i + 10).filter((x) => free(g, x.id) && HUB.safeToSalvage(x.id) && HUB.guardPolicy(g, x.id).action === 'salvage').slice(0, cap - done.length);
     if (!batch.length) continue;
     // the game answers a salvage with a notice of what it gave, so gameCommand's "a notice came = refused" does not apply: what counts
     // is the piece leaving the bag (live, 16 Dec)
@@ -144,7 +144,7 @@ async function listGear(id, g, only, minimum = 0, allowed = () => true) {
     const p = g.data.itemPrices.get(it.id);
     if (!HUB.freshSales(p)) { if (only) skipped.push(`${it.label} (ไม่มีประวัติขายที่ยังสด)`); continue; }
     if (room <= 0) break;
-    const current = HUB.guardRules(g, it.id);
+    const current = HUB.guardPolicy(g, it.id);
     if (!free(g, it.id) || current.action !== 'list' || current.price !== it.price) continue;
     const r = await HUB.gameCommand(id, 'marketList', { itemId: it.id, qty: it.qty, unitPrice: Math.round(it.price) }); // eslint-disable-line no-await-in-loop
     if (r?.unsure) {
@@ -212,7 +212,9 @@ HUB.marketUpkeep = async function marketUpkeep(id, g) {
     if (r.confirmed > 0) g.data.log('other', `💰 รับเงินที่ขายได้ในตลาด ${r.confirmed.toLocaleString('en-US')} G`);
   }
   const gone = new Set();
-  for (const x of HUB.store.data.settings.autoList === false ? [] : HUB.staleListings(id, g).slice(0, 5)) {
+  // 2.1.10 hotfix: the program never takes a listing down by itself (it could not tell the player's listing from its own after a relist
+  // and salvaged ~1 billion G of the player's gear). Unsold pieces come back by the game's own 3-day mail; the player recalls by hand.
+  for (const x of []) {
     if (g.bagBusy || HUB.store.data.settings.autoList === false) break;
     if (!g.adapter?.inv || g.adapter.inv.has(x.itemId) || HUB.bossHeld?.(g, x.itemId) || HUB.isKept?.(x.itemId, g)) continue;
     if (!(await HUB.sendInput(id, { type: 'marketCancel', id: x.id }))) break;

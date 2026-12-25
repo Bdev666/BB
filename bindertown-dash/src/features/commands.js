@@ -241,7 +241,7 @@ HUB.runCommand = async function runCommand(id, cmd, arg, canContinue = () => tru
         if (!canContinue() || !g.inGame || g.adapter !== adapter || HUB.rt(id) !== g) break;
         if (blockedWhy(g, itemId)) continue;
         if (arg.onlyWorthless && !HUB.noMarketValue(g, itemId) && !HUB.cheapForSalvage(g, itemId)) continue;
-        if (arg.automatic && HUB.guardRules(g, itemId).action !== 'salvage') continue;
+        if (arg.automatic && HUB.guardPolicy(g, itemId).action !== 'salvage') continue;
         if (await HUB.sendInput(id, { type: 'salvage', itemId })) sent.push(itemId);
         await HUB.sleep(250);
       }

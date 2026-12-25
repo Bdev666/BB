@@ -306,7 +306,7 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   // 1.8.8 (simple): junk -> NPC, what really sells -> the market, the rest salvaged, by the timer too
   HUB.store.data.settings.autoSalvage = true; HUB.store.data.settings.autoList = true; g.bagNextAt = 0;
   await HUB.bagTick();
-  assert.deepStrictEqual(salv.sort(), ['bow_t2#b', 'sword_t3#a'], 'Tidebound / Inscription never salvaged; the unpriced Epic is not');
+  assert.deepStrictEqual(salv.sort(), [], '2.1.10 policy: nothing is salvaged without a fresh market answer (Tidebound / Inscription / the unpriced Epic least of all)');
   assert.deepStrictEqual(listed, [['axe_t12|epic#dear', 5000000]], 'at what it sells for, not the 6M ask');
   assert.ok(inv.has('shield_t10_tide#tb') && inv.has('staff_t4^ins_x#in'));
   sold.length = 2;
@@ -333,7 +333,7 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   // without Premium: no HUD sale and no listing, salvage still runs
   g.data.stats.weightPct = 90; HUB.isPremium = () => false; inv.set('dagger_t1#c', 1);
   const r = await HUB.bagRun(1, 'telegram');
-  assert.ok(r.ok && r.salvaged === 1 && r.junk === 0, JSON.stringify(r)); assert.ok(inv.has('drop_x'));
+  assert.ok(!r.salvaged && !r.junk, JSON.stringify(r)); assert.ok(inv.has('drop_x') && inv.has('dagger_t1#c'), '2.1.10: an unpriced piece is kept, not salvaged');
   HUB.store.data.settings.bagAuto = false; g.bagNextAt = 0; inv.set('sword_t1#d', 1); await HUB.bagTick(); assert.ok(inv.has('sword_t1#d'), 'switched off');
   HUB.store.data.settings.bagAuto = true;
   g.bagNextAt = Date.now() + 3 * 60000;
@@ -346,9 +346,9 @@ t('bag: junk sold, worthless gear salvaged, dear gear listed, locked / bound / m
   let clearedBeforePricing = false;
   HUB.priceGear = async () => { clearedBeforePricing = !inv.has('sword_t1#d'); };
   await HUB.bagOnWeight(1, g, 79);
-  assert(clearedBeforePricing, 'crossing 80% salvages eligible gear before waiting for market prices');
+  assert(!clearedBeforePricing, '2.1.10 policy: unpriced gear is kept until the market answers, even when the bag crosses 80%');
   assert(inv.has('robe_t12|epic#new') && inv.has('ring_t8&3#s'), 'the urgent round still keeps protected gear');
-  assert(g.bagUrgentAt > Date.now() && g.bagUrgentAt <= Date.now() + 60000);
+  assert(g.bagUrgentAt > Date.now(), 'the urgent round spent its cooldown (it backs off longer when nothing could be cleared)');
   const notify = HUB.notify;
   const notices = [];
   HUB.notify = (id, kind, message) => notices.push([id, kind, message]);
@@ -780,17 +780,16 @@ t('market upkeep: sale Gold collected, an own listing unsold after 24 h taken do
   try {
     const r = await HUB.marketUpkeep(1, g);
     assert.strictEqual(r.collected, 250000);
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [1, 2], 'every own listing unsold for 24 h comes back; the ring is the player\'s own: never touched');
-    const L = HUB.bagLedger(1); assert.strictEqual(L.soldGold, 250000); assert.strictEqual(L.relisted, 2);
-    assert.deepStrictEqual(Object.keys(HUB.store.data.marketMiss).sort(), ['axe_t12|epic', 'bow_t12|epic'], 'kinds that came back unsold are remembered');
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [], '2.1.10: the program never takes a listing down by itself (BinderDash\'s own and the player\'s alike)');
+    const L = HUB.bagLedger(1); assert.strictEqual(L.soldGold, 250000); assert.strictEqual(L.relisted, 0);
   } finally { Object.assign(HUB, keep); }
 });
 t('bag ledger: salvage Gold / Essences / kits measured from the bag, listing fee 1% (min 100)', async () => {
-  const keep = { store: HUB.store, runCommand: HUB.runCommand, sleep: HUB.sleep, guardRules: HUB.guardRules, salvageCandidates: HUB.salvageCandidates, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty };
+  const keep = { store: HUB.store, runCommand: HUB.runCommand, sleep: HUB.sleep, guardRules: HUB.guardRules, guardPolicy: HUB.guardPolicy, salvageCandidates: HUB.salvageCandidates, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty };
   assert.deepStrictEqual([HUB.listingFee(5000), HUB.listingFee(2000000)], [100, 20000]);
   const inv = new Map([['boots_t4#a', 1], ['essence_luk', 1]]);
   const g = { inGame:true, status:'online', adapter: { inv, locks: new Set(), bound: new Set() }, data: { stats: { silver: 100 } } };
-  Object.assign(HUB, { store: { data: { settings: {}, bagLedger: {} }, save() {} }, sleep: async () => {}, farmDirty: () => {}, guardDoneToday: () => ({ salvaged: [] }), guardRules: () => ({ action: 'salvage', why: ['x'] }),
+  Object.assign(HUB, { store: { data: { settings: {}, bagLedger: {} }, save() {} }, sleep: async () => {}, farmDirty: () => {}, guardDoneToday: () => ({ salvaged: [] }), guardRules: () => ({ action: 'salvage', why: ['x'] }), guardPolicy: () => ({ action: 'salvage', why: ['x'] }),
     salvageCandidates: () => [{ id: 'boots_t4#a', qty: 1, label: 'boots', why: ['x'] }],
     runCommand: async () => { inv.delete('boots_t4#a'); inv.set('essence_luk', 2); inv.set('repair_kit', 1); g.data.stats.silver += 57; return { ok: true }; } });
   try {
@@ -801,11 +800,11 @@ t('bag ledger: salvage Gold / Essences / kits measured from the bag, listing fee
   } finally { Object.assign(HUB, keep); }
 });
 t('gold trust: salvage Gold only when nothing else paid at the same time; else "not confirmed", never salvage income', async () => {
-  const keep = { store: HUB.store, runCommand: HUB.runCommand, sleep: HUB.sleep, guardRules: HUB.guardRules, salvageCandidates: HUB.salvageCandidates, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty, earn: HUB.earn };
+  const keep = { store: HUB.store, runCommand: HUB.runCommand, sleep: HUB.sleep, guardRules: HUB.guardRules, guardPolicy: HUB.guardPolicy, salvageCandidates: HUB.salvageCandidates, guardDoneToday: HUB.guardDoneToday, farmDirty: HUB.farmDirty, earn: HUB.earn };
   const inv = new Map([['boots_t4#a', 1]]);
   const g = { inGame:true, status:'online', adapter: { inv, locks: new Set(), bound: new Set() }, data: { stats: { silver: 100 } } };
   const got = []; HUB.earn = (gg, src, n) => { got.push([src, n]); if (src === 'kill' || src === 'npc') gg.earnSeq = (gg.earnSeq || 0) + 1; };
-  Object.assign(HUB, { store: { data: { settings: {}, bagLedger: {} }, save() {} }, sleep: async () => {}, farmDirty: () => {}, guardDoneToday: () => ({ salvaged: [] }), guardRules: () => ({ action: 'salvage', why: ['x'] }),
+  Object.assign(HUB, { store: { data: { settings: {}, bagLedger: {} }, save() {} }, sleep: async () => {}, farmDirty: () => {}, guardDoneToday: () => ({ salvaged: [] }), guardRules: () => ({ action: 'salvage', why: ['x'] }), guardPolicy: () => ({ action: 'salvage', why: ['x'] }),
     salvageCandidates: () => [...inv.keys()].map((id) => ({ id, qty: 1, label: id, why: ['x'] })),
     runCommand: async () => { inv.clear(); g.data.stats.silver += 57; HUB.earn(g, 'kill', 900); g.data.stats.silver += 900; return { ok: true }; } }); // a kill paid while salvaging
   try {
@@ -930,21 +929,14 @@ t('listings check: each listing judged on its kind\'s real sales; what will not 
   try {
     const c = await HUB.listingCheck(1, g);
     assert.strictEqual(sent.filter((m) => m.type === 'marketGuide').length, 2, 'one ask per kind + grade, not one per listing');
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id).sort(), [2, 6], 'BinderDash\'s own, over 30 minutes old, will not sell, no mark (the player\'s own are never touched, 2.1.9)');
-    assert.deepStrictEqual(listed.map((x) => x.itemId).sort(), [`${RID}#own2`], 'a real market: listed again at once');
-    for (const x of listed) { assert.strictEqual(x.cmd, 'marketList'); assert.ok(x.unitPrice >= 1750000 && x.unitPrice < 2500000, `expected the current market price, got ${x.unitPrice}`); }
-    assert.deepStrictEqual(missed, [`${DEAD}#own6`], 'BinderDash\'s own with no market: down, the kind rests');
-    assert.ok(!sent.some((m) => m.type === 'marketCancel' && m.id === 7), 'a +15 piece is never touched');
-    assert.strictEqual(c.repriced, 1); assert.strictEqual(c.taken, 1); assert.strictEqual(c.sell, 1);
-    assert.ok(!sent.some((m) => m.type === 'marketCancel' && [3, 5].includes(m.id)), 'the player\'s own listings are never taken down or repriced');
-    assert.ok(/ตั้งราคาใหม่ 1/.test(HUB.listingLine(g)));
-    // the same pieces are not repriced again within 6 h
-    sent.length = 0; listed.length = 0; await HUB.listingCheck(1, g);
-    assert.strictEqual(listed.length, 0, 'not twice in 6 h');
-    // switched off: the player's own are only reported
-    g.repricedAt.clear(); sent.length = 0; HUB.store.data.settings.autoReprice = false; await HUB.listingCheck(1, g);
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id).sort(), [2, 6], 'reprice off: BinderDash\'s own only');
-    g.repricedAt.clear(); sent.length = 0; HUB.store.data.settings.autoList = false; await HUB.listingCheck(1, g); assert.strictEqual(sent.filter((m) => m.type === 'marketCancel').length, 0, 'listing off: judged only');
+    // 2.1.10: the check is read-only: it judges every listing and sends no marketCancel and no marketList, the player's and BinderDash's alike
+    assert.strictEqual(sent.filter((m) => m.type === 'marketCancel').length, 0, 'the check never takes a listing down');
+    assert.strictEqual(listed.length, 0, 'the check never lists or reprices');
+    assert.deepStrictEqual(missed, [], 'nothing is marked unsold by the check');
+    assert.strictEqual(c.repriced, 0); assert.strictEqual(c.taken, 0); assert.strictEqual(c.sell, 1);
+    assert.ok(c.rows.some((r) => r.verdict === 'no'), 'it still reports what will not sell');
+    sent.length = 0; HUB.store.data.settings.autoReprice = true; HUB.store.data.settings.autoList = true; g.repricedAt && g.repricedAt.clear(); await HUB.listingCheck(1, g);
+    assert.strictEqual(sent.filter((m) => m.type === 'marketCancel').length, 0, 'whatever the old switches say');
   } finally { Object.assign(HUB, keep); }
 });
 t('watcher: looks at the market every 5 minutes, says a sale and an undercut; the player talks to the program in plain words', async () => {
@@ -1065,8 +1057,8 @@ t('16 Dec live: a Normal boot "sold" once at 500M is worth its cheapest listing;
     const r = HUB.auditCheck(5, { type: 'marketList', itemId: 'boots_t10#n', qty: 1, price: 4e8 }); assert.strictEqual(r.ok, false); assert.ok(/สูงเกิน 3 เท่า/.test(r.why), r.why);
     assert.strictEqual(HUB.auditCheck(5, { type: 'marketList', itemId: 'boots_t10#n', qty: 1, price: 198000 }).ok, true);
     HUB.auditReviewTick();
-    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [11], 'only the listing BinderDash made comes down; the player\'s own is only reported');
-    assert.ok(HUB.auditToday().findings.some((f) => /โปรแกรมลงไว้เอง/.test(f.text)) && HUB.auditToday().findings.some((f) => /ไม่แตะ/.test(f.text)));
+    assert.deepStrictEqual(sent.filter((m) => m.type === 'marketCancel').map((m) => m.id), [], '2.1.10: the reviewer only reports; it never takes a listing down');
+    assert.ok(HUB.auditToday().findings.some((f) => /รายงานเท่านั้น/.test(f.text)) && HUB.auditToday().findings.some((f) => /ไม่แตะ/.test(f.text)));
   } finally { Object.assign(HUB, keep); }
 });
 t('by name: salvage only what was named and is plain, never locked / marked / kept; the keep list stops sale and salvage', async () => {

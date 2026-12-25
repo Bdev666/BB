@@ -138,10 +138,9 @@ HUB.listingCheck = async function listingCheck(id, g, { takedown = true, ask = t
   });
   const s = HUB.store.data.settings;
   const done = []; const moved = [];
-  if (takedown && s.autoList !== false && s.marketBot !== false && HUB.isPremium(id, g) && !g.bagBusy) {
-    g.bagBusy = true; // the bag run waits: a piece on its way back to the market is not salvaged in between
-    try { await fixListings(id, g, rows, s, now, done, moved); } finally { g.bagBusy = false; }
-  }
+  // 2.1.10: read-only. The check reports each listing's verdict; it never sends marketCancel / marketList (fixListings is kept for
+  // reference only). The player withdraws what they choose, with the preview + confirm.
+  void takedown; void fixListings;
   const order = { no: 0, unknown: 1, slow: 2, sell: 3 };
   rows.sort((a, b) => order[a.verdict] - order[b.verdict] || (b.unit || 0) - (a.unit || 0));
   const n = (v) => rows.filter((r) => r.verdict === v && !r.taken && !r.repriced).length;

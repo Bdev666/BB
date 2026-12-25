@@ -140,8 +140,7 @@ HUB.auditReviewTick = function auditReviewTick() {
       const ref = HUB.priceRef(p);
       if (ref && unit > ref * 3) {
         const own = HUB.isOwnListing && HUB.isOwnListing(id, l.itemId);
-        finding(id, `dear:${l.id}`, `${name}: ประกาศ ${label(l.itemId)} ราคา ${Math.round(unit).toLocaleString('en-US')} G สูงเกิน 3 เท่าของราคาจริง (${Math.round(ref).toLocaleString('en-US')} G)${own ? ' · โปรแกรมลงไว้เอง: ถอนกลับให้แล้ว' : ' · ประกาศที่ลงเอง: ไม่แตะ ลองตั้งราคาใหม่'}`);
-        if (own && !(g.auditCancelled || (g.auditCancelled = new Set())).has(l.id)) { g.auditCancelled.add(l.id); HUB.sendInput(id, { type: 'marketCancel', id: l.id }); }
+        finding(id, `dear:${l.id}`, `${name}: ประกาศ ${label(l.itemId)} ราคา ${Math.round(unit).toLocaleString('en-US')} G สูงเกิน 3 เท่าของราคาจริง (${Math.round(ref).toLocaleString('en-US')} G)${own ? ' · รายงานเท่านั้น โปรแกรมไม่ถอนให้ ลองตั้งราคาใหม่เอง' : ' · ประกาศที่ลงเอง: ไม่แตะ ลองตั้งราคาใหม่'}`);
       }
       if (fair && unit && unit < fair * 0.5) finding(id, `cheap:${l.id}`, `${name}: ประกาศ ${label(l.itemId)} ราคา ${Math.round(unit).toLocaleString('en-US')} G ต่ำกว่าครึ่งของราคาขายจริง ${Math.round(fair).toLocaleString('en-US')} G`);
     }

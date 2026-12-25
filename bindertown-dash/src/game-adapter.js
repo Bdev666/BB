@@ -244,7 +244,7 @@ function marketQuote(q, now = Date.now()) {
   else if (!sureWhy && now - lastSale > 2 * DAY) sureWhy = `ไม่มีคนซื้อมา ${Math.floor((now - lastSale) / 36e5)} ชม.`;
   else if (!sureWhy && ask < fair * 0.7) sureWhy = `มีคนตั้งถูกกว่าราคาที่ขายได้จริงมาก (${G(lowest)} vs ${G(fair)} G) ราคากำลังลง`;
   else if (!sureWhy && days > 1) sureWhy = `คาดว่าใช้ ~${days.toFixed(1)} วันกว่าจะขายออก (ประกาศราคาเท่า/ต่ำกว่าเรา ${ahead} ชิ้น · ขาย ~${perDay.toFixed(1)} ชิ้น/วัน)`;
-  return { fair, ask, thin, capped, saleSaid, cap: Number(q.cap) || 0, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, soldAny, outliers: total - sold14, lowest, ignoredHigh: listed.length - real.length, src, at: now };
+  return { fair, ask, thin, capped, saleSaid, cap: Number(q.cap) || 0, sellable: !why, why, sure: !sureWhy, sureWhy, perDay: +perDay.toFixed(2), days: Number.isFinite(days) ? +days.toFixed(2) : null, ahead, lastSale, sold14, sold7, soldAny, outliers: total - sold14, lowest, listedN: listed.length, cheapN: listed.filter((n) => n < 100000).length, ignoredHigh: listed.length - real.length, src, at: now };
 }
 
 // Season Pass bonus boxes (build 20261212, game code): past the last tier every xpPerTier XP gives one box, free, until the season ends;
