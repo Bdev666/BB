@@ -20,8 +20,6 @@ const DEFAULTS = {
     lowFpsHidden: false,     // off: every game runs at full speed even hidden/minimized (the player's choice: 4 fps made a minimized game sluggish)
     guardMode: 'lock',    // item guard: 'observe' (report only) | 'lock' (lock what the player invested in: refine +7, seal, star, MW, pact)
     guardLockCap: 30,
-    guardDigest: true,       // the morning summary: where each account's gear goes (lock / market / salvage)
-    guardDigestHour: 8,
     bagAuto: true, bagAt: 60, lootGearOff: false, // lootGearOff: the game's AUTO loot filter skips Normal / Magic gear (off: pick up everything)
     materialBank: false, materialWalk: true,
     autoJunk: true,          // ... monster junk (the kills' Gold since 10 Dec) to the NPC through the HUD (Premium)

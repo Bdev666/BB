@@ -83,4 +83,10 @@ window.BT_MAPS = [
   {"id": "raid_hourglass", "name": "The Sunken Hourglass", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
   {"id": "raid_eclipse", "name": "The Eclipse Observatory", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
   {"id": "raid_scriptorium", "name": "The Drowned Scriptorium", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "fourpost_field", "name": "Fourpost Field", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "breakwater_field", "name": "Breakwater Field", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "saltcrown_keep", "name": "Saltcrown Keep", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "chainwarden_yard", "name": "Harrowgate Yard", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "emberwick_glade", "name": "Candlewick Glade", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
+  {"id": "cinderplate_pit", "name": "Slagmouth Pit", "region": "แมพพิเศษ", "kind": "special", "min": null, "max": null},
 ];

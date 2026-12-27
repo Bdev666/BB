@@ -29,8 +29,13 @@ function plan(id, a, bankKnown = true) {
   }
   return rows.sort((x, y) => y.qty - x.qty);
 }
-HUB.canDepositMaterial = (id, a, item, qty, vault) => plan(id, a).some(row =>
+// The player's own deposit (the Dashboard button) may move no more than the list that was confirmed.
+const rowsFor = (id, a, confirmed, bankKnown = true) => (confirmed
+  ? plan(id, a, bankKnown).filter(r => confirmed.has(r.key)).map(r => ({ ...r, qty: Math.min(r.qty, confirmed.get(r.key)) }))
+  : plan(id, a, bankKnown));
+HUB.canDepositMaterial = (id, a, item, qty, vault) => rowsFor(id, a, HUB.games.get(id)?.manualDeposit?.confirmed).some(row =>
   row.key === item && row.qty === qty && row.vault === vault);
+HUB.materialRows = (id, a, bankKnown) => plan(id, a, bankKnown).map(r => ({ key: r.key, name: HUB.pretty(r.key), qty: r.qty }));
 
 HUB.materialSettings = (id, patch) => {
   const account = HUB.account(id);
@@ -61,23 +66,44 @@ const count = (bank, v, key) => (bank.vaults[v] || []).reduce((n, x) => n + (x.i
 const NOTICE_EVERY = 6 * 3600000;
 const position = g => HUB.pageRun(g, '(() => { const g=window.__game, m=g.me(); return {map:g.mapId(),x:m.x,y:m.y}; })()', 'bank position');
 const valid = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
+HUB.gamePosition = async g => { const p = await position(g); return valid(p) && p.map ? p : null; };
+// walk to an exact spot of the map the character is on; true = there. check() throws when the walk must stop
+HUB.walkToSpot = async function walkToSpot(id, g, map, target, returning, check) {
+  for (let i = 0; i < 60; i++) {
+    check();
+    const p = await position(g);
+    check();
+    if (valid(p) && p.map === map && HUB.mapOf(g) === map) {
+      if (Math.hypot(p.x - target.x, p.y - target.y) <= 2.5) return true;
+      if (!await HUB.sendInput(id, { type: 'moveTo', x: target.x + (returning ? 0 : 1), y: target.y })) throw Error('ส่งคำสั่งเดินไม่ได้');
+    }
+    await HUB.sleep(1500);
+  }
+  throw Error('เดินไม่ถึงพิกัด');
+};
 
-HUB.materialBank = async function materialBank(id, g) {
+// manual.confirmed (Map item -> quantity): the player pressed "deposit" and confirmed that list. No weight threshold, no
+// automatic-round switches, and the character stays at the bank: going back is the player's own button.
+HUB.materialBank = async function materialBank(id, g, manual = null) {
   const settings = () => HUB.store.data.settings;
-  const heavy = () => g.data.stats.weightPct >= (settings().weightFullPct ?? 90);
+  const heavy = () => !!manual || g.data.stats.weightPct >= (settings().weightFullPct ?? 90);
   const preview = !heavy();
+  const rows = (bankKnown) => rowsFor(id, a, manual?.confirmed, bankKnown);
   const a = g.adapter;
   const account = HUB.account(id);
-  const safe = () => HUB.mayAct(g, 'material') && account && HUB.account(id) === account && HUB.games.get(id) === g && g.adapter === a && g.inGame && !g.demo && g.status === 'online' &&
+  const safe = () => HUB.mayAct(g, manual ? 'manual' : 'material') && account && HUB.account(id) === account && HUB.games.get(id) === g && g.adapter === a && g.inGame && !g.demo && g.status === 'online' &&
     !g.data.stats.dead && !g.humanCheck && !HUB.atWindow(g) && !HUB.inRaid(g) && !HUB.WORLD_ARENAS.has(HUB.mapOf(g));
-  const enabled = () => settings().bagAuto !== false && settings().materialBank === true;
-  if (!enabled() || (preview && (!(g.data.stats.weightPct >= 80) || Date.now() < g.bankPreviewAt)) || g.bagBusy || !safe() || HUB.driverOf(g) || g.travelling ||
-      Date.now() < g.bankRetryAt || !a?.inv || !stacks(a).length) return;
-  const origin = HUB.mapOf(g);
+  const enabled = () => !!manual || (settings().bagAuto !== false && settings().materialBank === true);
+  if (manual ? g.bagBusy || !safe() || g.travelling || !a?.inv
+    : !enabled() || (preview && (!(g.data.stats.weightPct >= 80) || Date.now() < g.bankPreviewAt)) || g.bagBusy || !safe() || HUB.driverOf(g) || g.travelling ||
+      Date.now() < g.bankRetryAt || !a?.inv || !stacks(a).length) return manual ? { ok: false, moved: 0, reason: 'ตอนนี้ฝากไม่ได้ (เกมไม่พร้อม ตัวละครตาย หรือมีผู้เล่นอยู่หน้าเกม)' } : undefined;
+  const origin = HUB.mapOf(g); const startedAt = Date.now();
+  // the player's stop (dashboard / game) or switching the collecting off during the round: AUTO is not turned on again
+  const noResume = () => (g.userStopAt || 0) >= startedAt || (g.gatherOffAt || 0) >= startedAt;
   // Existing entitlement only. Never open a purchase dialog or buy a vault.
   const unavailable = Error('อ่านคลังจากจุดนี้ไม่ได้');
   const denied = Error('เกมไม่อนุญาตให้ฝากจากจุดนี้');
-  if (!HUB.isFieldMap(origin) && !HUB.isTown(origin)) return;
+  if (!HUB.isFieldMap(origin) && !HUB.isTown(origin)) return manual ? { ok: false, moved: 0, reason: 'ฝากจากแมพนี้ไม่ได้' } : undefined;
   g.bagBusy = true;
   g.materialTrip = true;
   if (preview) g.bankPreviewAt = Date.now() + 10 * 60000;
@@ -86,7 +112,7 @@ HUB.materialBank = async function materialBank(id, g) {
   let moved = 0, kinds = 0, reason = '', home = null, resume = false;
   const remote = () => !home && a.remoteBankUntil > Date.now();
   const check = () => { if (!safe()) throw Error('หยุดเพราะสถานะเกมเปลี่ยนหรือผู้เล่นกลับมา'); };
-  const active = () => enabled() && settings().materialWalk === true;
+  const active = () => !!manual || (enabled() && settings().materialWalk === true);
   async function waitFor(test, rounds, ms, message) {
     for (let i = 0; i < rounds; i++) {
       check();
@@ -104,17 +130,10 @@ HUB.materialBank = async function materialBank(id, g) {
     if (!result.ok) throw Error(result.error || 'เริ่มเดินทางไม่ได้');
     await waitFor(() => HUB.mapOf(g) === map, 360, 1000, 'เดินทางไม่ถึงแผนที่เป้าหมาย');
   }
-  async function approach(map, target, returning) {
-    await waitFor(async () => {
-      const p = await position(g);
-      check();
-      if (!returning && !active()) throw Error('ปิดการเดินไปคลังแล้ว');
-      if (!valid(p) || p.map !== map || HUB.mapOf(g) !== map) return false;
-      if (Math.hypot(p.x - target.x, p.y - target.y) <= 2.5) return true;
-      if (!await HUB.sendInput(id, { type: 'moveTo', x: target.x + (returning ? 0 : 1), y: target.y })) throw Error('ส่งคำสั่งเดินไม่ได้');
-      return false;
-    }, 60, 1500, 'เดินไม่ถึงพิกัด');
-  }
+  const approach = (map, target, returning) => HUB.walkToSpot(id, g, map, target, returning, () => {
+    check();
+    if (!returning && !active()) throw Error('ปิดการเดินไปคลังแล้ว');
+  });
   const nearby = npc => valid(npc) && npc.map === HUB.mapOf(g) && npc.me && Math.hypot(npc.me[0] - npc.x, npc.me[1] - npc.y) <= 2.5;
   async function query() {
     const prev = a.bank;
@@ -132,11 +151,11 @@ HUB.materialBank = async function materialBank(id, g) {
         HUB.notify(id, 'bag', 'วัตถุดิบที่ยังไม่มีในคลัง เก็บไว้ในกระเป๋า · ' + unseen.map(([key]) => HUB.pretty(key)).join(', '));
       }
     }
-    if (!plan(id, a).length) throw Error(noMatch);
+    if (!rows(true).length) throw Error(noMatch);
   }
   async function walkToBank() {
     check();
-    if (home || !plan(id, a, false).length) throw Error(noMatch);
+    if (home || !rows(false).length) throw Error(noMatch);
     if (!active()) throw Error('ปิดการเดินไปคลังแล้ว');
     // entitlement first: no vault ever read for this account -> no AUTO pause and no walk (a read from the game opens it once)
     if (!(a.bank?.vaults?.length > 0 || account.bankVaults > 0)) throw Error('ยังไม่พบว่าบัญชีนี้มีคลัง ไม่เดินไปคลัง · เปิดคลังในเกมหนึ่งครั้งก่อน');
@@ -145,8 +164,8 @@ HUB.materialBank = async function materialBank(id, g) {
     const ui = await HUB.liveUi(id);
     const spot = await position(g);
     check();
-    if (!active() || !heavy() || !plan(id, a, false).length || ui.sleeping || !valid(spot) || spot.map !== origin || HUB.mapOf(g) !== origin ||
-        (HUB.isFieldMap(origin) && ui.auto !== true)) throw Error('รอ AUTO ฟาร์มและพิกัดที่ยืนยันได้');
+    if (!active() || !heavy() || !rows(false).length || ui.sleeping || !valid(spot) || spot.map !== origin || HUB.mapOf(g) !== origin ||
+        (!manual && HUB.isFieldMap(origin) && ui.auto !== true)) throw Error('รอ AUTO ฟาร์มและพิกัดที่ยืนยันได้');
     resume = ui.auto === true;
     home = spot;
     if (resume && !await HUB.setAuto(id, false)) throw Error('พัก AUTO ไม่สำเร็จ');
@@ -159,13 +178,13 @@ HUB.materialBank = async function materialBank(id, g) {
   }
   async function depositHere() {
     const done = new Set(receipts.map(r => r.key));
-    for (const { key } of plan(id, a).filter(r => !done.has(r.key)).slice(0, 20 - kinds)) {
-      if (!enabled() || g.data.stats.weightPct < (settings().bagAt ?? 60)) break;
+    for (const { key } of rows(true).filter(r => !done.has(r.key)).slice(0, 20 - kinds)) {
+      if (!enabled() || (!manual && g.data.stats.weightPct < (settings().bagAt ?? 60))) break;
       const viaRemote = remote();
       if (!viaRemote && !nearby(await HUB.findNpc(g, { act: 'bank' }))) throw denied;
       check();
       if (!enabled() || (home && !active())) break;
-      const row = plan(id, a).find(x => x.key === key);
+      const row = rows(true).find(x => x.key === key);
       if (!row) continue;
       const { qty, vault, keep } = row;
       const before = a.bank;
@@ -201,20 +220,24 @@ HUB.materialBank = async function materialBank(id, g) {
   } catch (e) { reason = e.message; }
   finally {
     try {
-      if (home) {
+      if (home && !manual) {
         await travel(origin, true);
         await approach(origin, home, true);
         check();
-        if (resume) {
+        if (resume && noResume()) reason = [reason, 'ไม่เปิด AUTO คืน เพราะคุณสั่งหยุดหรือปิดการเก็บ'].filter(Boolean).join(' · ');
+        else if (resume) {
           if (!await HUB.setAuto(id, true, { unlessSleeping: true })) throw Error('เปิด AUTO คืนไม่ได้');
           await waitFor(async () => (await HUB.liveUi(id)).auto === true, 10, 250, 'ยืนยันการเปิด AUTO คืนไม่ได้');
         }
+      } else if (manual && resume && !noResume() && HUB.mapOf(g) === origin) {
+        // the player's deposit ended without leaving the farm map: the pause for the walk is undone
+        await HUB.setAuto(id, true, { unlessSleeping: true });
       }
     } catch (e) { reason += ' กลับจุดฟาร์มไม่สำเร็จ ' + e.message; }
     finally {
       if (home) g.travelling = null;
       g.materialTrip = false; g.bagBusy = false;
-      if (!preview) g.bankRetryAt = Date.now() + (home || reason ? 10 : 1) * 60000;
+      if (!preview && !manual) g.bankRetryAt = Date.now() + (home || reason ? 10 : 1) * 60000;
     }
     if (preview) {
       g.sysBag = { at: Date.now(), ok: !reason, why: reason || 'ตรวจคลังแล้ว ฝากได้ ' + plan(id, a).length + ' ชนิด' };
@@ -227,7 +250,7 @@ HUB.materialBank = async function materialBank(id, g) {
       const why = ['ฝากวัตถุดิบ ' + moved + ' ชิ้น (' + kinds + ' ชนิด)', reason].filter(Boolean).join(' · ');
       g.sysBag = { at: Date.now(), ok: !!moved && !reason, why };
       g.data.log('other', '🏦 ' + why);
-      if (reason && reason !== noMatch) {
+      if (reason && reason !== noMatch && !manual) {
         const sent = g.bankNoticeAt || (g.bankNoticeAt = new Map()); const k = reason.trim().replace(/\d+/g, '#');
         if (reason.includes('กลับจุดฟาร์มไม่สำเร็จ') || Date.now() - (sent.get(k) || 0) >= NOTICE_EVERY) {
           sent.set(k, Date.now()); HUB.notify(id, 'bag', '🏦 ' + why);
@@ -236,4 +259,5 @@ HUB.materialBank = async function materialBank(id, g) {
       HUB.pushState();
     }
   }
+  return { ok: !!moved && !reason, moved, kinds, reason };
 };

@@ -6,7 +6,7 @@ const HUB = require('../core/hub');
 // minutes, so one slow or lucky minute does not move it) and the usual farm map. A map needs 30 farming minutes before it is trusted.
 // WATCHES once a minute what the character does now (kills of the last 10 minutes, deaths of the last 30, dead, online, AUTO).
 // STEPS IN, one rung at a time, and writes down why (the program reviewer reads it):
-//   · dead for over a minute and nothing got it up          -> the game's respawn button (the player's rule: always up at once)
+//   · dead for over a minute and nothing got it up          -> the game's respawn button: on the spot when allowed (Gold) or free, else back to town
 //   · kills under 35% of what it normally does here, 10 min -> AUTO off / on (the game's own button)
 //   · still low 15 minutes after that                        -> tells the player what it sees (deaths? potions? weight? crowd?)
 //   · dying far more than it normally does here              -> tells the player (respawning stays on)
@@ -52,12 +52,14 @@ HUB.keeperCheck = async function keeperCheck(id, g) {
   if (set.keeper === false) { k.state = 'off'; k.note = 'ปิดอยู่ (เปิดได้ที่หน้า 🤖 บอท)'; return; }
   if (g.status !== 'online') { k.state = 'wait'; k.note = 'รอเชื่อมต่อ (ระบบต่อใหม่ดูแลอยู่)'; return; }
   g.killTimes = (g.killTimes || []).filter((t) => now - t < 30 * 60000);
+  if (HUB.pvpOwnsDeath?.(id, g)) { k.state = 'fix'; k.note = g.pvp.note; k.deadSince = 0; return; } // the CH10 return presses town itself
   // 1) dead and not up: the respawn button (the game's own Auto Respawn and respawn.js normally do it within seconds)
   if (st.dead) {
     if (!k.deadSince) k.deadSince = now;
     if (set.keeperRespawn !== false && now - k.deadSince > DEAD_MS && (!k.respawnAt || now - k.respawnAt > DEAD_MS)) {
       k.respawnAt = now; fix(id, g, 'respawn', `ตายค้างเกิน 1 นาที · กดเกิดให้`);
-      await HUB.runCommand(id, 'respawn', {}).catch(() => null);
+      const r = await HUB.runCommand(id, 'respawn', {}).catch(() => null);
+      if (r && !r.ok) fix(id, g, 'tell', `กดเกิดยังไม่สำเร็จ: ${r.error}`);
     }
     k.state = 'fix'; k.note = 'ตายอยู่ รอเกิด'; return;
   }
@@ -65,7 +67,7 @@ HUB.keeperCheck = async function keeperCheck(id, g) {
   const map = HUB.mapOf(g); const L = HUB.keeperLearned(id); const here = L.maps[map];
   const field = HUB.isFieldMap && HUB.isFieldMap(map) && !(HUB.WORLD_ARENAS && HUB.WORLD_ARENAS.has(map));
   const driver = HUB.driverOf(g);
-  if (!field || driver || g.humanCheck) { k.state = 'ok'; k.note = driver ? `ระบบอื่นคุมอยู่ (${HUB.DRIVE_TH[driver] || driver})` : 'ไม่ได้อยู่แมพฟาร์ม'; k.lowSince = 0; return; }
+  if (!field || driver || g.humanCheck || g.pvp?.hold) { k.state = 'ok'; k.note = driver ? `ระบบอื่นคุมอยู่ (${HUB.DRIVE_TH[driver] || driver})` : 'ไม่ได้อยู่แมพฟาร์ม'; k.lowSince = 0; return; }
   if (!here || here.minutes < MIN_LEARNED) { k.state = 'learn'; k.note = `กำลังเรียนรู้แมพนี้ (${here ? here.minutes : 0}/${MIN_LEARNED} นาที)`; k.lowSince = 0; return; }
   // nothing done at all for 3 minutes is the AUTO-stuck fix's (farm.js stuckCheck: off/on, then a reload): not done twice
   if (now - HUB.lastAction(g) > 3 * 60000 || (g.kickAt && now - g.kickAt < 10 * 60000 && !(k.kickedAt && g.kickAt === k.kickedAt))) { k.state = 'fix'; k.note = 'ระบบแก้ AUTO ค้างกำลังดูแล'; return; }

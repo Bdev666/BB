@@ -27,7 +27,7 @@ const H = module.exports;
 // the player is at this game window right now: the window has focus AND a real hand touched it (key, mouse, wheel) in the last 3 minutes.
 // Focus alone is not a person: a PC left on keeps the last clicked game window focused all night, and the bots then stood still.
 H.HANDS_MS = 3 * 60000;
-// Playing from the Dashboard's game screens (screens.js) counts the same.
+
 H.atWindow = (g, now = Date.now()) => !!(g && ((g.embedHandsAt && now - g.embedHandsAt < H.HANDS_MS)
   || (g.win && !g.win.isDestroyed() && g.win.isFocused() && g.handsAt && now - g.handsAt < H.HANDS_MS)));
 // the character's name as the player knows it

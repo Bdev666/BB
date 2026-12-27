@@ -44,6 +44,7 @@ HUB.bankTown = map => {
   if (!here) return null;
   return here.kind === 'town' ? map : MAPS.find(m => m.kind === 'town' && m.region === here.region)?.id;
 };
+HUB.maps = () => MAPS;
 HUB.isTown = (map) => !!MAPS.find((x) => x.id === map && x.kind === 'town');
 HUB.mapInfo = (map) => MAPS.find((x) => x.id === map) || null; // { id, name, region, kind, min, max } (wiki /maps)
 HUB.isFieldMap = (map) => !!MAPS.find((x) => x.id === map && x.kind === 'field'); // a farm map (not a town, boss room or special map)
@@ -76,7 +77,7 @@ HUB.bossTick = function bossTick() {
   }
   if (HUB.bosses.sent.size > 500) HUB.bosses.sent.clear();
   // ask the game for the field-boss board (what its atlas map asks), from one account, once a minute
-  if (now - HUB.bosses.queriedAt > 60000 && (s.notify.fieldBoss || HUB.visible(HUB.dashboard))) {
+  if (now - HUB.bosses.queriedAt > 60000 && (s.notify.fieldBoss || HUB.visible(HUB.dashboard) || HUB.farmPlanWantsBosses?.())) {
     const first = HUB.openGames().find(([, g]) => g.inGame && g.status === 'online' && !g.demo);
     if (first) { HUB.bosses.queriedAt = now; HUB.sendInput(first[0], { type: 'fieldBossQuery' }); }
   }

@@ -14,15 +14,33 @@ const BOUNTY_LIST_JS = `(() => { const win = document.getElementById('huntwin');
       lo: band ? +band[1] : 0, hi: band ? +band[2] : 0, prog: pr ? +pr[1] : 0, need: pr ? +pr[2] : 40, claimed: x.classList.contains('claimed'), done: x.classList.contains('done') }; });
   if (!wasOpen) win.style.display = 'none';
   return out; })()`;
-// the game's "warp to X (then walk on)?" box: warp when it is free (Premium), else walk (never pays Gold)
-const WARP_CONFIRM_JS = (walking) => `(() => { const box = document.getElementById('buyconfirm'); if (!box || box.style.display === 'none' || !box.offsetParent && getComputedStyle(box).display === 'none') return { box: false };
-  const text = box.innerText || ''; if (!/วาร์ป/.test(text)) return { box: true, warp: false };
-  const free = ${walking ? 'false' : 'true'} && /ฟรี/.test(text); const b = document.getElementById(free ? 'bcyes' : 'bcno'); if (!b || b.disabled) return { box: true, warp: true, free, pressed: false };
-  b.click(); return { box: true, warp: true, free, pressed: true }; })()`;
+// The game's "warp to X (then walk on)?" box. Answered only when it is that very box, for the map being travelled to:
+// its two buttons, its title and its price line. Warp only when the price line says free; a price = walk (never pays Gold).
+// Any other box, a hidden one, an unclear price or another destination: nothing is pressed and it stays for the player.
+// Runs inside the game page (sent as text): no outside names.
+function warpBoxPage(NAME, walking) {
+  const el = (id) => document.getElementById(id);
+  const box = el('buyconfirm');
+  if (!box || box.hidden || box.style.display === 'none' || (!box.offsetParent && getComputedStyle(box).display === 'none')) return { box: false };
+  const [title, body, yes, no] = ['bctitle', 'bcbody', 'bcyes', 'bcno'].map(el);
+  const text = (e) => String((e && (e.innerText || e.textContent)) || '').trim();
+  if (!title || !body || !yes || !no || !['เดินไปเอง', 'Walk'].includes(text(no)) || !['วาร์ป', 'วาร์ปแล้วเดินต่อ'].includes(text(yes))) return { box: true, warp: false };
+  const head = text(title);
+  if (head !== `วาร์ปไป ${NAME}?` && !(head.endsWith(' แล้วเดินต่อ?') && text(body).startsWith(`${NAME} ไม่มีจุดวาร์ป`))) return { box: true, warp: false };
+  const price = /ค่าวาร์ป\s*(ฟรี · Premium(?![^\s·])|[\d,]+)/.exec(text(body));
+  if (!price) return { box: true, warp: true, pressed: false };
+  const free = !walking && price[1] === 'ฟรี · Premium';
+  const button = free ? yes : no;
+  if (button.disabled) return { box: true, warp: true, free, pressed: false };
+  button.click(); return { box: true, warp: true, free, pressed: true };
+}
 HUB.answerWarpBox = async function answerWarpBox(id, g, stop = null) {
+  const map = g.travelling && g.travelling.map;
+  const name = map && HUB.mapName ? HUB.mapName(map) : '';
+  if (!name) return null; // no destination to compare with: hands off
   for (let i = 0; i < 8; i++) { // the box comes after the server answers (a moment)
     if (stop?.()) return null;
-    let r = await HUB.pageRun(g, WARP_CONFIRM_JS(!!g.materialTrip), 'WARP_CONFIRM_JS'); // eslint-disable-line no-await-in-loop
+    let r = await HUB.pageRun(g, `(${warpBoxPage})(${JSON.stringify(name)}, ${!!g.materialTrip})`, 'warpBoxPage'); // eslint-disable-line no-await-in-loop
     if (r && r.pressed) { HUB.log.info(`acc ${id}: travel -> ${r.free ? 'warp (free)' : 'walk (warp would cost Gold)'}`); return r; }
     await HUB.sleep(500); // eslint-disable-line no-await-in-loop
   }
@@ -30,37 +48,47 @@ HUB.answerWarpBox = async function answerWarpBox(id, g, stop = null) {
 };
 // the game's own AUTO settings "targets on this map" (one switch per monster kind, off = AUTO never hits it):
 // keep only the bounty monster on, or put back the ones BinderDash switched off. Bosses are left alone.
-const MOB_FILTER_JS = (mode, names) => `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
+const MOB_FILTER_JS = (mode, names, offNames = []) => `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const was = win.style.display === 'block'; if (!was) open.click();
   await wait(400);
-  const mode = ${JSON.stringify(mode)}; const names = ${JSON.stringify(names)}; const changed = []; let found = false;
+  const mode = ${JSON.stringify(mode)}; const names = ${JSON.stringify(names)}; const offNames = ${JSON.stringify(offNames)}; const changed = []; const turnedOn = []; let found = false;
+  const label = (b) => ((b.querySelector('.autgn b') || {}).textContent || '').trim();
+  // the target is not in the list: switching "the others" off would leave AUTO with nothing to hit
+  if (mode === 'only' && ![...document.querySelectorAll('#au-targets .autg')].some((b) => !b.querySelector('em.r-boss') && label(b) === names[0])) { if (!was) win.style.display = 'none'; return { ok: true, changed, turnedOn, found: false }; }
   for (let guard = 0; guard < 40; guard++) {
     const btns = [...document.querySelectorAll('#au-targets .autg')];
     const pick = btns.find((b) => { const nm = ((b.querySelector('.autgn b') || {}).textContent || '').trim(); if (b.querySelector('em.r-boss')) return false;
       const on = b.classList.contains('on');
-      if (mode === 'only') { if (nm === names[0]) { found = true; return !on; } return on && !changed.includes(nm); }
-      return names.includes(nm) && !on; });
+      if (mode === 'only') { if (nm === names[0]) { found = true; return !on && !turnedOn.includes(nm); } return on && !changed.includes(nm); }
+      return (names.includes(nm) && !on) || (offNames.includes(nm) && on && !changed.includes(nm)); });
     if (!pick) break;
     const nm = ((pick.querySelector('.autgn b') || {}).textContent || '').trim();
-    pick.click(); if (!(mode === 'only' && nm === names[0])) changed.push(nm);
+    pick.click(); if (mode === 'only' && nm === names[0]) turnedOn.push(nm); else changed.push(nm);
     await wait(60);
   }
   if (!was) win.style.display = 'none';
-  return { ok: true, changed, found: mode === 'only' ? found || [...document.querySelectorAll('#au-targets .autg .autgn b')].some((b) => b.textContent.trim() === names[0]) : true }; })()`;
+  return { ok: true, changed, turnedOn, found: mode === 'only' ? found : true }; })()`;
 async function bountyFilterOn(id, g, map, name) {
   let r; try { r = await g.win.webContents.executeJavaScript(MOB_FILTER_JS('only', [name]), true); } catch (e) { r = { ok: false, why: e.message }; }
-  if (r && r.ok && r.changed.length) { g.mobFilter = { map, names: [...new Set([...((g.mobFilter && g.mobFilter.map === map && g.mobFilter.names) || []), ...r.changed])] }; HUB.store.data.mobFilter = { ...(HUB.store.data.mobFilter || {}), [id]: g.mobFilter }; HUB.store.save(); }
+  if (r && r.ok && (r.changed.length || r.turnedOn?.length)) { const old = g.mobFilter && g.mobFilter.map === map ? g.mobFilter : {};
+    // a switch flipped back and forth ends where the player had it: it is in neither list
+    const on = new Set(old.names || []); const off = new Set(old.off || []);
+    for (const n of r.changed) if (!off.delete(n)) on.add(n);
+    for (const n of r.turnedOn || []) if (!on.delete(n)) off.add(n);
+    g.mobFilter = { map, names: [...on], off: [...off] }; HUB.store.data.mobFilter = { ...(HUB.store.data.mobFilter || {}), [id]: g.mobFilter }; HUB.store.save(); }
   HUB.log.info(`acc ${id}: bounty -> AUTO only on ${name}${r && r.ok ? ` (${r.changed.length} other kind(s) switched off)` : ` (could not set: ${(r && r.why) || '?'})`}`);
   return r;
 }
 async function bountyFilterOff(id, g) {
   const f = g.mobFilter || (HUB.store.data.mobFilter || {})[id];
-  if (!f || !f.names || !f.names.length || HUB.mapOf(g) !== f.map || !g.win || g.win.isDestroyed()) return false;
-  let r = await HUB.pageRun(g, MOB_FILTER_JS('restore', f.names), 'MOB_FILTER_JS');
+  if (!f || !(f.names?.length || f.off?.length) || HUB.mapOf(g) !== f.map || !g.win || g.win.isDestroyed()) return false;
+  let r = await HUB.pageRun(g, MOB_FILTER_JS('restore', f.names || [], f.off || []), 'MOB_FILTER_JS');
   if (r && r.ok) { g.mobFilter = null; const all = HUB.store.data.mobFilter || {}; delete all[id]; HUB.store.save(); HUB.log.info(`acc ${id}: AUTO targets back as they were (${r.changed.length} kind(s) on again)`); return true; }
   return false;
 }
+HUB.mobFilterOnly = bountyFilterOn; // the farm plan targets one monster the same way
+HUB.mobFilterRestore = bountyFilterOff;
 const MOB_SPOT_JS = (type) => `(() => { try { const g = window.__game; const me = g.me(); const all = []; g.state().mobs.forEach((m) => all.push(m));
   const want = all.filter((m) => (m.mobType || m.type) === ${JSON.stringify(type)} && m.hp > 0).map((m) => ({ x: m.x, y: m.y, d: Math.hypot(m.x - me.x, m.y - me.y) })).sort((a, b) => a.d - b.d);
   return want.length ? { x: Math.round(want[0].x), y: Math.round(want[0].y), d: want[0].d, n: want.length } : { n: 0 }; } catch (e) { return null; } })()`;
@@ -91,6 +119,8 @@ HUB.bountyStatus = function bountyStatus(g) { const b = g.bounty; return b ? { o
 HUB.bountyStart = async function bountyStart(id, on = true) {
   const g = HUB.games.get(id); if (!g || !g.inGame || g.demo) return { ok: false, error: 'บัญชีนี้ยังไม่ได้เข้าเกม' };
   if (!on) { if (g.bounty) { g.bounty.on = false; g.bounty.phase = 'off'; await bountyRestore(g, id); } HUB.log.info(`acc ${id}: bounties off`); HUB.pushState(); return { ok: true }; }
+  HUB.farmPlanStop?.(id, 'เปิดทำค่าหัว'); // one of them leads the character
+  await HUB.pvpCancel?.(id, 'เปิดทำค่าหัว', { release: true });
   const bounty = g.bounty = { on: true, phase: 'start', claimedN: 0, skip: [], at: Date.now(), note: '' };
   await HUB.sendInput(id, { type: 'huntQuery' });
   HUB.log.info(`acc ${id}: bounties on`);
@@ -304,7 +334,7 @@ HUB.bountyTick = function bountyTick() {
       continue;
     }
     if (!g.mobFilter && (HUB.store.data.mobFilter || {})[id]) g.mobFilter = HUB.store.data.mobFilter[id];
-    if (g.mobFilter && HUB.mapOf(g) === g.mobFilter.map) bountyFilterOff(id, g).catch(() => {});
+    if (g.mobFilter && !g.plan?.on && HUB.mapOf(g) === g.mobFilter.map) bountyFilterOff(id, g).catch(() => {});
     // claim finished bounties by themselves (free, setting on by default): ask for fresh numbers every 5 min
     if (HUB.store.data.settings.bountyAutoClaim !== false && (!g.huntAskAt || Date.now() - g.huntAskAt > 5 * 60 * 1000)) { g.huntAskAt = Date.now(); HUB.sendInput(id, { type: 'huntQuery' }); }
     claimHunt(id, g);

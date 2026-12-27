@@ -58,7 +58,7 @@ const SWITCH = {
   ต่อใหม่: ['autoReconnect', 'หลุดแล้วต่อใหม่เอง'], แก้ค้าง: ['stuckFix', 'แก้ AUTO ค้าง'],
   เปิดต่อ: ['autoResume', 'เปิด AUTO ให้เองหลังเกิด/ต่อใหม่'], วนตาย: ['deathLoopGuard', 'กันตายวนซ้ำ'], รับค่าหัว: ['bountyAutoClaim', 'รับรางวัลค่าหัวที่ทำเสร็จเอง'],
   ตีเฉพาะเป้า: ['bountyOnlyTarget', 'ทำค่าหัวแล้วตีเฉพาะมอนเป้าหมาย'], ซื้อยา: ['autoBuy', 'ซื้อยาเองตอนใกล้หมด'],
-  เกิดที่เดิม: ['autoRespawnHere', 'ตายแล้วเกิดที่เดิม (เสีย Gold)'], แรม: ['autoRam', 'คืนแรมเองตอนหน้าเกมกินแรมเกิน'], สรุปเช้า: ['guardDigest', 'สรุปของในกระเป๋าทุกเช้า'],
+  เกิดที่เดิม: ['autoRespawnHere', 'ตายแล้วเกิดที่เดิม (เสีย Gold)'], แรม: ['autoRam', 'คืนแรมเองตอนหน้าเกมกินแรมเกิน'],
   สถิติ: ['statsLog', 'บันทึกสถิติทุก 10 นาที'], หยุดยาหมด: ['stopNoPotion', 'ยาหมดแล้วหยุด AUTO'], เปิดกับวินโดวส์: ['startWithWindows', 'เปิดโปรแกรมเองตอนเปิดคอม'],
 };
 // /set with a number: [setting, what it is, unit]
@@ -112,7 +112,7 @@ const HELP = [
   '/reload 1 · /open 1 · /close 1 · /show 1 — หน้าเกม',
   '',
   'ℹ ข้อมูลเกม',
-  '/daily — ของรอรับ · /bosses — บอส · /events — อีเวนต์',
+  '/bosses — บอส · /events — อีเวนต์',
   '',
   '/respawn all — เกิดใหม่บัญชีที่ตาย',
   '/salvage 1 — ย่อยของไร้ค่า (ดูรายการก่อน แล้วพิมพ์ "ยืนยัน <รหัส>")',
@@ -146,7 +146,7 @@ const HELP = [
 // the "/" menu in Telegram
 const MENU = [['status', 'ทุกบัญชีแบบสั้น'], ['acc', 'ละเอียดบัญชี เช่น /acc 1'], ['money', 'รายได้'], ['alerts', 'ปัญหาที่ค้างอยู่'], ['shot', 'ภาพหน้าจอเกม เช่น /shot 1'],
   ['bag', 'กระเป๋า'], ['eyes', 'ผู้เฝ้าจอ: ดูจอทุกตัว'], ['keeper', 'ผู้คุมตัวละคร'], ['review', 'ผู้ตรวจโปรแกรม'], ['log', 'เหตุการณ์ล่าสุด เช่น /log 1'], ['auto', '/auto on all หรือ /auto off 2'], ['clean', 'จัดกระเป๋าตรงที่ยืน /clean 1'], ['maps', 'แมพที่เคยฟาร์ม'],
-  ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'], ['daily', 'ของรอรับ'],
+  ['claim', 'รับของ /claim all'], ['junk', 'ขายขยะมอน /junk all'], ['reload', 'โหลดหน้าเกมใหม่ เช่น /reload 1'], ['pc', 'เครื่องและโปรแกรม'],
   ['bosses', 'บอส'], ['events', 'อีเวนต์'],
   ['respawn', 'เกิดใหม่ /respawn all'], ['salvage', 'ย่อยของไร้ค่า /salvage all'], ['buy', 'ซื้อยา /buy 1'], ['bounty', 'ค่าหัว /bounty on all'], ['spam', 'กดสกิลเอง /spam 1 on 1,2'],
   ['refine', 'ตีบวก /refine 1'], ['say', 'แชทในเกม /say 1 ข้อความ'], ['guard', 'ของในกระเป๋าจะไปไหน'], ['watch', 'ราคาตลาดที่ติดตาม'], ['price', 'เช็คราคาละเอียดทีละชิ้น'], ['listings', 'ของที่ลงขาย'], ['report', 'รายได้ย้อนหลัง /report 7'],
@@ -471,6 +471,9 @@ async function remoteCommand(text, ctx = {}) {
         if (!g.win || g.win.isDestroyed() || !g.inGame) { out.push(`– ${name}: ไม่ได้อยู่ในเกม`); continue; }
         // eslint-disable-next-line no-await-in-loop
         const ui = await HUB.liveUi(id);
+        // "off" counts even while a trip holds AUTO off: it takes back the right to switch it on again
+        if (cmd === '/auto' && !want) HUB.farmSpotAuto?.(id, false);
+        if (cmd === '/auto' && want) HUB.pvpCancel?.(id, 'ผู้เล่นสั่ง AUTO เอง', { release: true });
         if (cmd === '/auto' && ui.auto === want) { out.push(`✔ ${name}: AUTO ${want ? 'เปิด' : 'ปิด'}อยู่แล้ว`); continue; }
         if (cmd === '/sleep' && ui.sleeping) { out.push(`✔ ${name}: พักจออยู่แล้ว`); continue; }
         // eslint-disable-next-line no-await-in-loop
@@ -481,17 +484,7 @@ async function remoteCommand(text, ctx = {}) {
       }
       return out.join('\n') || 'ไม่มีบัญชีที่เลือก';
     }
-    case '/daily': {
-      const lines = list.map((a, i) => {
-        const g = HUB.rt(a.id);
-        const w = g.data.rewardsWaiting();
-        const c = g.data.checklist;
-        if (!c.pass && !c.mail) return `${i + 1}. ${a.name} — ยังไม่มีข้อมูล`;
-        const done = c.pass ? c.pass.daily.filter((x) => x.claimed).length : 0;
-        return `${i + 1}. ${g.data.stats.name || a.name} — Pass ${done}/${c.pass ? c.pass.daily.length : 4}${w.pass ? ` · 🎁 รอกดรับ ${w.pass}` : ''}${w.mail ? ` · ✉ จดหมายมีของ ${w.mail}` : ''}`;
-      });
-      return `📋 รายวัน\n${lines.join('\n')}`;
-    }
+    case '/daily': return 'รายงานสรุปรายวันถูกตัดออกแล้ว · รับของด้วย /claim all';
     case '/bosses': {
       const b = HUB.bossView();
       const up = b.field.filter((f) => f.up).map((f) => `♛ ${f.name} (${HUB.mapName(f.map)}) — เกิดแล้ว`);

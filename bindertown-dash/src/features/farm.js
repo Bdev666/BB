@@ -89,19 +89,11 @@ function farmSummaryLedger(accId, level, sinceMin = 0) {
 }
 HUB.farmSaveTick = function farmSaveTick() { if (farmDirtyStore) { farmDirtyStore = false; HUB.store.save(); } };
 
-// The game's own "open the world map on this map" (its main module exports it as openWorldMap), found once per page.
-// Text for page scripts: an async function that returns true once window.__bdOpenWorld is there.
-const FIND_WORLD_MAP = `async () => { if (window.__bdOpenWorld) return true;
-  const urls = [...new Set([...performance.getEntriesByType('resource').map((e) => e.name), ...[...document.scripts].map((x) => x.src)].filter((u) => /\\/assets\\/main-[\\w-]+\\.js(\\?|$)/.test(u || '')))];
-  for (const u of urls) { try { const m = await import(u); if (m && typeof m.openWorldMap === 'function') { window.__bdOpenWorld = m.openWorldMap; return true; } } catch (e) {} }
-  return false; }`;
-
 // ---------- does this game build still have what each automation uses? ----------
-const UI_CHECK_JS = `(async () => { const g = window.__game; const has = (id) => !!document.getElementById(id);
+const UI_CHECK_JS = `(() => { const g = window.__game; const has = (id) => !!document.getElementById(id);
   const fn = (k) => !!(g && typeof g[k] === 'function');
-  const world = await (${FIND_WORLD_MAP})();
   return { api: fn('me') && fn('state') && fn('mapId'), sell: fn('sell'), autoPanel: has('autoopt') && has('autoopts'), farmRange: has('au-farm'), targets: has('au-targets'), respawnBox: has('au-respawn'),
-    hunt: has('openhunt') && has('huntwin'), channel: has('chbtn'), worldMap: world, worldBtn: has('worldbtn') }; })()`;
+    hunt: has('openhunt') && has('huntwin'), channel: has('chbtn'), worldMap: has('worldwin') && !!document.querySelector('#worldwin [data-wm="go"]'), worldBtn: has('worldbtn') }; })()`;
 const UI_USES = { api: 'อ่านข้อมูลตัวละคร (ทุกระบบ)', sell: 'ขายของให้ NPC', autoPanel: 'ตั้งค่า AUTO (ระยะฟาร์ม, เลือกมอน, เกิดที่เดิม)', farmRange: 'ระยะฟาร์ม (ค่าหัว)', targets: 'ตีเฉพาะมอนค่าหัว', respawnBox: 'เปิดเกิดที่เดิมอัตโนมัติ', hunt: 'ทำค่าหัว', channel: 'ย้าย CH เมื่อคนเยอะ', worldMap: 'เดินทางไปแมพ (หาที่ฟาร์ม / ไปฟาร์ม / กลับจุดเดิม)', worldBtn: 'แผนที่โลก' };
 HUB.uiCheck = async function uiCheck(id, g) {
   if (!g.win || g.win.isDestroyed() || !g.inGame || g.demo) return;
@@ -117,16 +109,19 @@ HUB.uiCheck = async function uiCheck(id, g) {
 
 // ---------- who drives this character now ----------
 // Material trips run only when idle. Raid takes priority, other drivers wait until the return.
-const DRIVE_PRIO = { raid: 6, material: 5, bounty: 4, refine: 2, stuck: 1, ram: 0 };
-HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', material: 'ฝากวัตถุดิบและกลับจุดเดิม', bounty: 'ทำค่าหัว', refine: 'ตีบวก', stuck: 'แก้ AUTO ค้าง', ram: 'โหลดหน้าเกมใหม่' };
+const DRIVE_PRIO = { raid: 6, manual: 5.5, pvp: 5.2, material: 5, plan: 4.5, bounty: 4, refine: 2, stuck: 1, ram: 0 };
+HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', manual: 'ทำคำสั่งเดินทาง/ฝากของที่สั่งไว้', material: 'ฝากวัตถุดิบและกลับจุดเดิม', pvp: 'กลับหลังตายใน PvP', plan: 'ทำตามแผนฟาร์ม', bounty: 'ทำค่าหัว', refine: 'ตีบวก', stuck: 'แก้ AUTO ค้าง', ram: 'โหลดหน้าเกมใหม่' };
 // A Raid room (the game's new auto queue takes the account there from wherever it farms): AUTO in it only keeps the buffs up, so
 // nothing is hit and nothing should be "fixed" until the account is out again
 HUB.inRaid = (g) => /^raid_/.test(HUB.mapOf(g));
 HUB.driverOf = function driverOf(g) {
   const list = [];
   if (HUB.inRaid(g)) list.push('raid');
+  if (g.manualTrip) list.push('manual');
   if (g.materialTrip) list.push('material');
+  if (g.pvpDrive) list.push('pvp');
   if (g.turbo && g.turbo.running) list.push('refine');
+  if (g.planDrive) list.push('plan');
   if (g.bounty && g.bounty.on) list.push('bounty');
   if (g.ramReloadAt && Date.now() - g.ramReloadAt < 90 * 1000) list.push('ram');
   list.sort((a, b) => DRIVE_PRIO[b] - DRIVE_PRIO[a]);
@@ -149,7 +144,7 @@ HUB.waitNote = function waitNote(g) { const d = HUB.driverOf(g); return d ? `ร
 HUB.lastAction = (g) => Math.max(g.lastCastAt || 0, g.lastKillAt || 0, g.lastGatherAt || 0);
 async function stuckCheck(id, g) {
   const s = HUB.store.data.settings;
-  if (!s.stuckFix || !g.inGame || g.demo || g.status !== 'online' || g.alerts.has('death') || g.humanCheck || g.data.stats.dead) return;
+  if (!s.stuckFix || !g.inGame || g.demo || g.status !== 'online' || g.alerts.has('death') || g.humanCheck || g.data.stats.dead || g.pvp?.hold) return;
   const d0 = HUB.driverOf(g); if (d0 && d0 !== 'bounty') return; // something else runs it (a bounty standing on its map may be helped)
   if (g.bounty && g.bounty.on && g.bounty.phase === 'travel') return;
   const map = HUB.mapOf(g); if (!HUB.isFieldMap || !HUB.isFieldMap(map)) return; // towns, boss rooms, Raid: nothing to fight here
@@ -190,41 +185,92 @@ async function stuckCheck(id, g) {
 
 HUB.stuckCheck = stuckCheck;
 
-// ---------- travel to any map with the game's own world-map "travel" button ----------
-// The game opens its world map on a map from the hunt window's "ไปที่แมพ" buttons; the button reads the map when
-// clicked, so any of them can open the world map on another map. Then the game's "เดินทางไป …" (warp when free).
-// The game's own "open the world map on this map" (its module exports it as openWorldMap; the hunt window, the
-// guide and the atlas all call it), then the game's "เดินทางไป …" button: warps when free, else walks.
-// Fallback when the module cannot be reached: a hunt-window "ไปที่แมพ" button pointed at the map (needs a bounty left).
-const TRAVEL_JS = (map) => `(async () => { const MAP = ${JSON.stringify(map)}; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  let how = '';
-  try { if (await (${FIND_WORLD_MAP})()) { window.__bdOpenWorld(MAP, true); how = 'worldmap'; } } catch (e) {}
-  if (!how) {
-    const win = document.getElementById('huntwin'); const open = document.getElementById('openhunt'); if (!win || !open) return { ok: false, why: 'no world map and no hunt window' };
-    if (win.style.display !== 'block') open.click();
-    await wait(600);
-    let b = document.querySelector('#huntwin [data-goto]');
-    if (!b) { for (const t of win.querySelectorAll('[data-htab]')) { t.click(); await wait(400); b = document.querySelector('#huntwin [data-goto]'); if (b) break; } }
-    if (!b) { win.style.display = 'none'; return { ok: false, why: 'no map button' }; }
-    b.dataset.goto = MAP; b.click(); how = 'hunt';
+// ---------- travel with the game's own world map ----------
+// The map panel's footer is the game's answer to "is there a way there": a "warp" button (its price on it, and it warps AT
+// ONCE when pressed, with no question) and / or a "walk" button. So warp is pressed only when the price line says free, or
+// when it is no more than the price the player has just confirmed. Anything else unreadable = nothing is pressed.
+// Runs inside the game page (sent as text): no outside names.
+async function worldPage(MAP, NAME, PICK) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const win = document.getElementById('worldwin'); const open = document.getElementById('worldbtn');
+  if (!win || !open) return { ok: false, why: 'ไม่พบแผนที่โลกของเกม' };
+  const wasOpen = win.style.display === 'block';
+  const close = () => { if (wasOpen) return; const x = win.querySelector('[data-wmclose]'); if (x) x.click(); };
+  if (!wasOpen) open.click();
+  // the window's own click handler selects whatever map a [data-wmmap] button inside it names
+  const select = document.createElement('button'); select.type = 'button'; select.dataset.wmmap = MAP; select.hidden = true;
+  win.appendChild(select); select.click(); select.remove();
+  const head = () => { const h = win.querySelector('[data-wm="head"] h2'); return h ? h.textContent.trim() : ''; };
+  const foot = () => win.querySelector('[data-wm="go"]');
+  for (let i = 0; i < 12; i++) { // the list of towns one can warp to comes from the server
+    const loading = foot() && foot().querySelector('button.warp:not([data-wmgo])');
+    if (head() === NAME && !loading) break;
+    await wait(300);
   }
-  let go = null; for (let i = 0; i < 10 && !go; i++) { await wait(300); go = document.querySelector('.wdgo'); }
-  if (!go) return { ok: false, why: 'no travel button (' + how + ')' };
-  go.click(); return { ok: true, how }; })()`;
+  if (head() !== NAME || !foot()) { close(); return { ok: false, why: 'แผนที่โลกไม่แสดงปลายทางที่ตรงกัน' }; }
+  const warpB = foot().querySelector('button[data-wmgo="warp"]'); const walkB = foot().querySelector('button[data-wmgo="walk"]');
+  let warp = null;
+  if (warpB) {
+    const label = warpB.querySelector('b'); const money = label && label.querySelector('.money');
+    const free = !!label && !money && /^(วาร์ป|Warp)\s*(ฟรี|Free) · Premium$/.test(label.textContent.trim());
+    const price = money && /^[\d,]+$/.test(money.textContent.trim()) ? Number(money.textContent.trim().replace(/,/g, '')) : null;
+    warp = { cost: free ? 0 : price, disabled: !!warpB.disabled };
+  }
+  const walk = walkB ? { disabled: !!walkB.disabled, text: (walkB.querySelector('small') || walkB).textContent.trim() } : null;
+  const info = { ok: true, warp, walk, note: warpB || walkB ? '' : foot().textContent.trim() };
+  if (!PICK) { close(); return info; }
+  const freeNow = !!warp && warp.cost === 0 && !warp.disabled;
+  const mode = PICK.mode === 'auto' ? (freeNow ? 'freeWarp' : 'walk') : PICK.mode;
+  const fail = (why) => { close(); return { ...info, ok: false, why }; };
+  if (mode === 'freeWarp' && !freeNow) return fail('วาร์ปฟรีไม่ได้ตอนนี้');
+  if (mode === 'paidWarp' && !(warp && !warp.disabled && warp.cost !== null && warp.cost <= PICK.maxGold)) return fail('ราคาวาร์ปเปลี่ยนหรืออ่านไม่ได้ · ดูทางไปใหม่');
+  if (mode === 'walk' && !walk) return fail(info.note || 'เกมไม่มีทางเดินไปแมพนี้');
+  if (mode === 'walk' && walk.disabled) { close(); return { ...info, via: 'walk', already: true }; } // already walking there
+  const box = document.getElementById('buyconfirm');
+  const asking = () => !!box && !box.hidden && getComputedStyle(box).display !== 'none';
+  const before = asking();
+  (mode === 'walk' ? walkB : warpB).click();
+  await wait(500);
+  // the game has a question of its own (e.g. too little Soul Seal power): the player answers it, never BinderDash
+  if (!before && asking()) { const t = document.getElementById('bctitle'); return { ...info, ok: false, why: `เกมถามยืนยันก่อน: ${t ? t.textContent.trim() : ''} · ตอบในหน้าเกม` }; }
+  return { ...info, via: mode };
+}
+const runWorld = async (g, map, pick) => {
+  try { return await g.win.webContents.executeJavaScript(`(${worldPage})(${[map, HUB.mapName(map), pick].map((x) => JSON.stringify(x)).join(',')})`, true); } catch (e) { return { ok: false, why: e.message }; }
+};
+HUB.travelOptions = async function travelOptions(g, map) {
+  const r = await runWorld(g, map, null);
+  return r && r.ok ? { ...r, map, name: HUB.mapName(map) } : { ok: false, error: (r && r.why) || 'อ่านทางไปไม่ได้' };
+};
+// opt.mode: 'auto' (free warp, else walk: never pays) · 'walk' · 'freeWarp' · 'paidWarp' with opt.maxGold the confirmed price
 HUB.travelTo = travelTo;
-async function travelTo(id, g, map, stop = null) {
+async function travelTo(id, g, map, stop = null, opt = {}) {
   if (HUB.mapOf(g) === map) return { ok: true, here: true };
+  const wasAuto = !!(await HUB.liveUi(id).catch(() => null))?.auto;
   await HUB.setAuto(id, false); // the game's travel walks; AUTO would fight on the way
   await HUB.warpGap(g); // right after another warp (the arena exit) the game would refuse or walk instead
-  if (stop?.()) return { ok: false, error: 'หยุดการเดินทาง' };
-  let r; try { r = await g.win.webContents.executeJavaScript(TRAVEL_JS(map), true); } catch (e) { r = { ok: false, why: e.message }; }
-  if (!r || !r.ok) return { ok: false, error: `เดินทางไม่ได้ (${(r && r.why) || '?'})` };
-  HUB.markWarp(g); // a travel may be a warp: the next warp keeps its distance either way
+  const stopped = stop?.();
+  const r = stopped ? null : await runWorld(g, map, { mode: opt.mode || (g.materialTrip ? 'walk' : 'auto'), maxGold: opt.maxGold || 0 });
+  if (!r || !r.ok) {
+    if (!stopped && wasAuto) await HUB.setAuto(id, true, { unlessSleeping: true }); // nothing moved: farm on
+    return { ok: false, error: stopped ? 'หยุดการเดินทาง' : `เดินทางไม่ได้ (${(r && r.why) || '?'})` };
+  }
+  if (r.via !== 'walk') HUB.markWarp(g);
   g.travelling = { map, at: Date.now() }; HUB.farmDirty(g);
-  HUB.log.info(`acc ${id}: travel ${HUB.mapOf(g)} -> ${map} (${r.how})`);
-  await HUB.answerWarpBox(id, g, stop);
-  return { ok: true };
+  HUB.log.info(`acc ${id}: travel ${HUB.mapOf(g)} -> ${map} (${r.via})`);
+  return { ok: true, via: r.via };
 }
+// a travel the player started: "travelling" ends on arrival (or is given up), so the other systems go on
+HUB.watchArrival = function watchArrival(id, g, map, limit = 6 * 60000) {
+  const trip = g.travelling;
+  const timer = setInterval(() => {
+    if (g.travelling !== trip) { clearInterval(timer); return; }
+    if (HUB.mapOf(g) !== map && g.inGame && Date.now() - trip.at < limit) return;
+    clearInterval(timer); g.travelling = null;
+    HUB.log.info(`acc ${id}: travel to ${map} ${HUB.mapOf(g) === map ? 'arrived' : 'not confirmed'}`);
+  }, 1000);
+  timer.unref?.();
+};
 // dying a lot on a farm map costs real money (5,000 G a respawn): say so once in a while, with a better map
 function deathRateCheck(id, g) {
   const now = Date.now(); const map = HUB.mapOf(g);

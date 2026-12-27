@@ -26,6 +26,89 @@ HUB.sendInput = function sendInput(id, obj) {
   return g.win.webContents.executeJavaScript(`window.__bdSend ? window.__bdSend(${JSON.stringify(b64)}) : false`, true).catch(() => false);
 };
 
+// ---------- the death screen ----------
+// One reader and one presser for every respawn (the player's button, Telegram, the watcher, the backup). Only the game's two
+// named buttons are ever pressed: #drespawnhere (up on the spot, maybe for Gold) and #drespawn (back to town). No "first
+// button" fallback, and no message sent past the screen: what the game does not offer, BinderDash does not do.
+// opt.choice: none = read only · 'here' · 'town' · 'auto' (here when allowed or free, else town)
+// opt.allowPaid: the player's "respawn here (costs Gold)" setting is on · opt.maxGold: the price the player just confirmed
+// Runs inside the game page (sent as text): no outside names.
+function respawnPage(opt) {
+  const shown = (e) => !!e && !e.hidden && getComputedStyle(e).display !== 'none';
+  const o = document.getElementById('deathoverlay');
+  let me = null; try { me = window.__game && window.__game.me(); } catch { /* not ready */ }
+  const dead = me ? me.state === 'dead' || me.hp <= 0 : null;
+  if (shown(o) && dead === false) { if (o.style) o.style.display = 'none'; return { dead: false, stale: true }; } // left over on a living character
+  if (!shown(o) && !dead) return { dead: false };
+  const named = (id) => { const b = shown(o) ? document.getElementById(id) : null; return shown(b) ? b : null; };
+  const hereB = named('drespawnhere'); const townB = named('drespawn');
+  let here = null;
+  if (hereB) {
+    const small = hereB.querySelector ? hereB.querySelector('small') : null;
+    const t = String((small || hereB).textContent || '').replace(/^\s*(เกิดที่เดิม|Respawn here)/i, '').trim();
+    const paid = /^([\d,]+)\s*(G|Gold)?$/i.exec(t);
+    // free only when the price line says exactly that ("ไม่ฟรี" or any other wording = unknown)
+    here = { disabled: !!hereB.disabled, cost: /^(ฟรี|free)(\s*\([^)]*\))?$/i.test(t) ? 0 : paid ? Number(paid[1].replace(/,/g, '')) : null };
+  }
+  const info = { dead: true, here, town: townB ? { disabled: !!townB.disabled } : null };
+  if (!opt.choice) return info;
+  let pick = opt.choice;
+  if (pick === 'auto') pick = opt.allowPaid || (here && here.cost === 0) ? 'here' : 'town';
+  const button = pick === 'here' ? hereB : townB;
+  if (!button) return { ...info, pick, why: 'missing' };
+  if (button.disabled) return { ...info, pick, why: 'disabled' };
+  if (pick === 'here') {
+    if (here.cost === null) return { ...info, pick, why: 'unknownCost' };
+    if (here.cost > 0 && !opt.allowPaid && !(here.cost <= opt.maxGold)) return { ...info, pick, why: 'paid' };
+  }
+  button.click();
+  return { ...info, pick, clicked: true };
+}
+const RESPAWN_WHY = {
+  missing: 'หน้าตายของเกมยังไม่มีปุ่มที่ต้องการ · ไม่กดปุ่มอื่นแทน',
+  disabled: 'เกมยังปิดปุ่มนี้อยู่ (รอเวลา หรือ Gold ไม่พอ)',
+  unknownCost: 'อ่านค่าเกิดที่เดิมไม่ได้ · ตรวจในหน้าเกม',
+  paid: 'เกิดที่เดิมต้องเสีย Gold เกินที่ยืนยันไว้ · ไม่ได้กด',
+};
+HUB.respawnAllowsPaid = () => HUB.store?.data?.settings?.autoRespawnHere === true;
+HUB.respawnScreen = (g, opt = {}) => HUB.pageRun(g, `(${respawnPage})(${JSON.stringify(opt)})`, 'respawnPage');
+async function respawn(g, arg) {
+  const opt = arg.choice === 'here' ? { choice: 'here', maxGold: Number(arg.maxGold) || 0 }
+    : arg.choice === 'town' ? { choice: 'town' }
+      : { choice: arg.hereOnly ? 'here' : 'auto', allowPaid: HUB.respawnAllowsPaid() };
+  const r = await HUB.respawnScreen(g, opt);
+  if (!r) return { ok: false, error: 'อ่านหน้าเกมไม่ได้ ลองใหม่' };
+  if (!r.dead) return { ok: false, error: 'ตัวละครไม่ได้ตายอยู่' };
+  if (!r.clicked) return { ok: false, error: RESPAWN_WHY[r.why] || 'ยังกดเกิดไม่ได้' };
+  // pressed is not up again: only the character standing counts
+  for (let i = 0; i < 16; i++) {
+    const alive = await g.win.webContents.executeJavaScript(`(() => { const m = window.__game && window.__game.me(); return !!(m && m.hp > 0 && m.state !== 'dead'); })()`, true).catch(() => false);
+    if (alive === true) return { ok: true, pick: r.pick };
+    await HUB.sleep(500);
+  }
+  return { ok: false, pending: true, error: 'กดปุ่มแล้ว แต่เกมยังไม่ยืนยันว่าตัวละครฟื้น' };
+}
+
+// ---------- travel the player asked for on the Dashboard ----------
+// The destination must be a town or farm map BinderDash knows; whether there is a way is the game's own world map's answer.
+async function travelCommand(id, g, cmd, arg) {
+  const map = String(arg.map || '');
+  const info = HUB.mapInfo && HUB.mapInfo(map);
+  if (!info || info.kind === 'special') return { ok: false, error: 'ยังไม่มีเส้นทางที่ยืนยันสำหรับแมพนี้' };
+  if (HUB.mapOf(g) === map) return { ok: false, error: `อยู่ที่ ${info.name} แล้ว` };
+  if (cmd === 'travel') await HUB.pvpCancel?.(id, 'ผู้เล่นสั่งเดินทางเอง', { release: true });
+  const drive = HUB.driverOf(g);
+  const busy = (drive === 'pvp' ? null : drive) || (g.bagBusy ? 'material' : null);
+  if (busy) return { ok: false, error: `รอ: กำลัง${HUB.DRIVE_TH[busy]}` };
+  if (cmd === 'travelOptions') return HUB.travelOptions(g, map);
+  const mode = ['walk', 'freeWarp', 'paidWarp'].includes(arg.mode) ? arg.mode : null;
+  if (!mode) return { ok: false, error: 'เลือกวิธีเดินทางก่อน' };
+  HUB.farmPlanStop?.(id, 'ผู้เล่นสั่งเดินทางเอง');
+  const r = await HUB.travelTo(id, g, map, null, { mode, maxGold: Number(arg.maxGold) || 0 });
+  if (r.ok) HUB.watchArrival(id, g, map);
+  return r;
+}
+
 const priceAsked = new Map(); // itemId -> time
 // force: true = ask even if this piece was asked in the last 10 minutes; 'live' = always a new answer from the market (the price checker)
 HUB.requestPrice = function requestPrice(id, itemId, force = false) {
@@ -46,6 +129,7 @@ HUB.requestPrice = function requestPrice(id, itemId, force = false) {
 };
 
 HUB.gameCommand = async function gameCommand(id, cmd, arg) {
+  if (cmd === 'respawn') await HUB.pvpCancel?.(id, 'ผู้เล่นสั่งเกิดเอง');
   const original = HUB.rt(id);
   const originalAdapter = original.adapter;
   const posting = cmd === 'marketList' ? original : null;
@@ -98,11 +182,17 @@ HUB.runCommand = async function runCommand(id, cmd, arg, canContinue = () => tru
       }
       break;
     }
-    case 'respawn':
-      // prefer the "here / in place" button, then any respawn button on the death screen
-      // the game's death screen: #drespawnhere = up on the spot (Gold fee), the other button = back to town
-      ok = await js(`(() => { const o = document.getElementById('deathoverlay'); if (!o || getComputedStyle(o).display === 'none') return false; const h = document.getElementById('drespawnhere'); if (h && !h.disabled) { h.click(); return true; } if (${arg.hereOnly ? 'true' : 'false'}) return false; const bs = [...o.querySelectorAll('button')].filter((b) => !b.disabled && b.id !== 'drespawnhere'); if (!bs[0]) return false; bs[0].click(); return true; })()`);
-      break;
+    case 'respawn': {
+      const r = await respawn(g, arg || {});
+      HUB.log.info(`acc ${id}: command respawn ${(arg && arg.choice) || 'auto'} -> ${r.ok ? 'up again' : r.error}`);
+      return r;
+    }
+    case 'respawnInfo': {
+      const r = await HUB.respawnScreen(g);
+      return r ? { ok: true, ...r, mapName: HUB.mapName ? HUB.mapName(HUB.mapOf(g)) : '' } : { ok: false, error: 'อ่านหน้าเกมไม่ได้ ลองใหม่' };
+    }
+    case 'travelOptions':
+    case 'travel': return travelCommand(id, g, cmd, arg || {});
     case 'sell': {
       const qty = Math.max(1, Math.floor(Number(arg.qty) || 0));
       if (!/^[\w~#.,:+^|$&!%@*-]+$/.test(arg.itemId || '')) return { ok: false, error: 'ไอเทมไม่ถูกต้อง' };

@@ -190,11 +190,12 @@ async function run(opts = {}) {
   assert.equal(unsaved.account.materialHistory.length,1); assert.equal(bystander.materialHistory,undefined);
   const choices = [];
   H.log = {info(){}};
+  H.mapName = () => 'Valebrook';
   H.pageRun = (_, code) => require('node:vm').runInNewContext(code, { document: {
-    getElementById: id => id === 'buyconfirm' ? {style:{},offsetParent:true,innerText:'วาร์ป ไม่ฟรี 500 Gold'} :
-      {click() { choices.push(id); }}
+    getElementById: id => id === 'buyconfirm' ? {style:{},offsetParent:true} :
+      {textContent:{bctitle:'วาร์ปไป Valebrook?', bcbody:'Valebrook มีจุดวาร์ป · ค่าวาร์ป 500', bcyes:'วาร์ป', bcno:'เดินไปเอง'}[id], click() { choices.push(id); }}
   } });
-  await H.answerWarpBox(1, {materialTrip:true});
+  await H.answerWarpBox(1, {materialTrip:true, travelling:{map:'valebrook'}});
   assert.deepEqual(choices,['bcno']);
   console.log('material bank: travel, audit, preview, policies, reserve, history and account isolation passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

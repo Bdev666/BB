@@ -48,7 +48,7 @@ HUB.auditCheck = function auditCheck(id, obj) {
     // The return walk is allowed even when the player turned off future deposits mid-trip.
     if (type === 'moveTo') return Number.isFinite(obj.x) && Number.isFinite(obj.y)
       ? { ok: true } : { ok: false, why: 'พิกัดเดินไม่ถูกต้อง' };
-    if (settings.materialBank !== true || settings.bagAuto === false) return { ok: false, why: 'ปิดฝากวัตถุดิบ' };
+    if (!game.manualDeposit && (settings.materialBank !== true || settings.bagAuto === false)) return { ok: false, why: 'ปิดฝากวัตถุดิบ' };
     if (type === 'bankItem' && (HUB.wantedGear?.(obj.itemId, game) || HUB.bossHeld?.(game, obj.itemId) || obj.action !== 'deposit' || !Number.isInteger(obj.vault) ||
         !game.adapter?.bank?.vaults?.[obj.vault] || !HUB.canDepositMaterial?.(id, game.adapter, obj.itemId, obj.qty, obj.vault)))
       return { ok: false, why: 'อนุญาตเฉพาะฝากวัตถุดิบที่ไม่ล็อกตามยอดจริง' };

@@ -79,7 +79,7 @@ function accountCard(a) {
   return el('div', {
     class: 'acc' + (a.id === selected ? ' sel' : '') + (a.alerts.length ? ' alert' : ''),
     'data-id': a.id,
-    title: 'คลิก = ดูบัญชีนี้ · ดับเบิลคลิก = ดูจอเกมในโปรแกรม · Ctrl+1–9 เลือกบัญชี',
+    title: 'คลิก = ดูบัญชีนี้ · ดับเบิลคลิก = เปิดหน้าต่างเกม · Ctrl+1–9 เลือกบัญชี',
   },
   el('div', { class: 'acc-top' }, el('span', { class: 'dot ' + a.status }), name),
   moneyLine(a, s, open),
@@ -127,8 +127,8 @@ function profileButtons(a) {
     } }, 'เปิดเกม'));
   } else {
     b.push(el('button', { title: 'โหลดหน้าเกมใหม่ (เหมือน Ctrl+R) ตอนเกมค้าง', onclick: () => dash.invoke('reload', a.id) }, '⟳ รีเฟรช'));
-    b.push(el('button', { class: 'primary', title: 'ดูและเล่นเกมของบัญชีนี้ในโปรแกรม ไม่ต้องเปิดหน้าต่างแยก', onclick: () => openScreens([a.id]) }, '📺 ดูจอ'));
-    if (!a.hidden) b.push(el('button', { title: 'ซ่อนหน้าต่างแยก (เกมยังเล่นต่อ ดูได้ที่ 📺 จอเกม)', onclick: () => dash.invoke('hide', a.id) }, '◌ ซ่อนหน้าต่าง'));
+    b.push(el('button', { class: 'primary', title: 'แสดงหน้าต่างเกมจริงของบัญชีนี้', onclick: () => dash.invoke('show', a.id) }, '🗔 เปิดหน้าต่างเกม'));
+    if (!a.hidden) b.push(el('button', { title: 'ซ่อนหน้าต่างแยก (เกมยังเล่นต่อ)', onclick: () => dash.invoke('hide', a.id) }, '◌ ซ่อนหน้าต่าง'));
     b.push(el('button', { class: 'danger', title: 'ตัวละครออกจากเกม Auto Play หยุด (บัญชียังอยู่ในรายการ)', onclick: async () => {
       if (await reviewConfirm(`ปิดเกมของ ${a.name}`, ['ตัวละครจะออกจากเกม Auto Play หยุด', 'บัญชียังอยู่ในรายการ เปิดใหม่ได้'], 'ปิดเกม')) dash.invoke('close', a.id);
     } }, '✕ ปิดเกม'));
@@ -399,14 +399,6 @@ function renderEvents() {
     e.live ? (e.endsInMs ? ` · เหลือ ${dur(e.endsInMs)}` : '') : ` · เริ่มในอีก ${dur(e.startsInMs)}`)));
 }
 
-// ---------- daily checklist ----------
-function dailySummary(c) {
-  if (!c || (!c.pass && !c.mail && !c.hunt)) return null;
-  const daily = c.pass ? c.pass.daily : [];
-  const done = daily.filter((x) => x.claimed).length;
-  const ready = c.pass ? [...c.pass.daily, ...c.pass.weekly].filter((x) => x.ready).length : 0;
-  return { done, total: daily.length, ready, gifts: c.mail ? c.mail.gifts : 0, bounty: c.hunt ? c.hunt.claimed : null };
-}
 // what this character should do next: facts only (each line says where it comes from), the player can hide a line for 7 days
 function renderAdvice() {
   const a = state && state.accounts.find((x) => x.id === selected); const list = (a && a.advice) || [];
@@ -433,30 +425,6 @@ function renderHealth() {
       ...sys.map((r) => el('div', { class: 'hrow h-' + r.state }, el('b', {}, `${sysIcon[r.state] || ''} ${r.name}`), el('small', {}, ' ' + r.note))),
       app ? el('div', { class: 'hrow h-' + app.state }, el('b', {}, `${sysIcon[app.state]} ทั้งโปรแกรม`), el('small', {}, ' ' + app.note)) : null) : null,
   ] : []));
-}
-function renderDaily() {
-  const c = detail && detail.checklist;
-  const sum = dailySummary(c);
-  rebuild($('#d-daily'), JSON.stringify(sum), () => (sum ? [
-    el('span', {}, '📋 รายวัน '),
-    el('span', { class: 'chip-d' }, `Pass ${sum.done}/${sum.total}`),
-    sum.ready ? el('span', { class: 'chip-d hot' }, `🎁 รอกดรับ ${sum.ready}`) : null,
-    sum.gifts ? el('span', { class: 'chip-d hot' }, `✉ จดหมายมีของ ${sum.gifts}`) : null,
-    sum.bounty != null ? el('span', { class: 'chip-d' }, `Bounty รับแล้ว ${sum.bounty}`) : null,
-    el('button', { class: 'tiny', onclick: openDaily }, 'ดูทั้งหมด'),
-  ] : [el('span', { class: 'hint' }, '📋 รายวัน: รอข้อมูลจากเกม')]));
-}
-function openDaily() {
-  const c = (detail && detail.checklist) || {};
-  const row = (x) => el('div', { class: 'task' + (x.ready ? ' ready' : x.claimed ? ' done' : '') },
-    el('span', {}, x.claimed ? '✔' : x.ready ? '🎁' : '○'), el('span', { class: 'tl' }, x.label), el('b', {}, `${num(x.prog)}/${num(x.goal)}`));
-  openModal('📋 เช็กลิสต์รายวัน', [
-    el('p', { class: 'hint' }, 'กดรับรางวัลในเกม (Pass / จดหมาย) · 🎁 = ทำครบแล้วยังไม่กดรับ'),
-    el('h4', {}, 'Pass รายวัน'), ...(c.pass ? c.pass.daily.map(row) : [el('p', { class: 'hint' }, 'ยังไม่มีข้อมูล')]),
-    el('h4', {}, 'Pass รายสัปดาห์'), ...(c.pass ? c.pass.weekly.map(row) : []),
-    el('h4', {}, 'จดหมาย'), el('p', {}, c.mail ? (c.mail.gifts ? `มีของรอรับ ${c.mail.gifts} ฉบับ: ${c.mail.titles.join(' · ')}` : 'ไม่มีของรอรับ') : 'ยังไม่มีข้อมูล'),
-    el('h4', {}, 'Bounty (ค่าหัว)'), el('p', {}, c.hunt ? `รับรางวัลแล้ว ${c.hunt.claimed} · กำลังทำ ${c.hunt.active}` : 'ยังไม่มีข้อมูล'),
-  ]);
 }
 
 // ---------- every account at once ----------
@@ -607,6 +575,75 @@ async function openFarmMaps(accId) {
         el('td', {}, x.name + (x.map === r.here ? ' (อยู่ตอนนี้)' : '')), el('td', { title: x.est ? 'ประมาณ: รายได้จากมอน (Gold + ขยะ) ใน log สถิติ × สัดส่วนกำไร/เงินจากมอนของตัวนี้ในแมพที่วัดจริง (log สถิติไม่มีเงินขายอัตโนมัติ)' : 'วัดจริง: Silver ในตัวที่เพิ่มขึ้น + ETC − ยา' }, el('b', {}, (x.est ? '≈ ' : '') + num(x.netHr))), el('td', {}, num(x.killSilverHr)), el('td', {}, num(x.killsHr)), el('td', { class: x.deathsHr >= 5 ? 'neg' : '', title: x.deathsHr ? `ค่าเกิดที่เดิม ~${num(Math.round(x.deathsHr * 5000))} G/ชม. (หักออกจากกำไรแล้ว)` : '' }, x.deathsHr != null ? String(x.deathsHr) : '-'), el('td', {}, [x.minutes ? `วัด ${x.minutes} นาที` : '', x.histMinutes ? `log ${x.histMinutes} นาที` : ''].filter(Boolean).join(' · ')), el('td', {}, ago(x.last)),
         el('td', {}, '')))) : el('p', {}, 'ยังไม่มีข้อมูล · เปิด AUTO ฟาร์มสักพัก หรือกด "🔎 หาที่ฟาร์มคุ้มสุด"'),
   ]);
+}
+
+// ---------- respawn and travel: what the game offers right now, the player picks ----------
+async function openRespawn(a) {
+  const title = `✚ เกิดใหม่ · ${a.name}`;
+  const out = el('p', { class: 'hint', role: 'status' }, 'กำลังอ่านหน้าตายของเกม…');
+  openModal(title, [out]);
+  const r = await dash.invoke('game-cmd', a.id, 'respawnInfo');
+  if (!out.isConnected) return;
+  if (!r || !r.ok || !r.dead) { out.textContent = r && r.ok ? 'ตัวละครไม่ได้ตายอยู่' : (r && r.error) || 'อ่านหน้าเกมไม่ได้'; return; }
+  const buttons = [];
+  const press = async (arg) => {
+    buttons.forEach((b) => { b.disabled = true; });
+    out.textContent = 'กดแล้ว · รอตัวละครฟื้น…';
+    const res = await dash.invoke('game-cmd', a.id, 'respawn', arg);
+    out.textContent = res && res.ok ? '✔ ตัวละครฟื้นแล้ว' : `✖ ${(res && res.error) || 'ยังเกิดใหม่ไม่ได้'}`;
+    refreshDetail();
+  };
+  const option = (label, note, ok, arg) => { const b = el('button', { class: 'act', disabled: ok ? null : '', onclick: () => press(arg) }, el('b', {}, label), el('small', {}, note)); if (ok) buttons.push(b); return b; };
+  const h = r.here; const t = r.town;
+  const price = !h ? 'เกมยังไม่มีให้เลือก' : h.cost === 0 ? 'ฟรี' : h.cost == null ? 'ยังอ่านค่าใช้จ่ายไม่ได้' : `เสีย ${num(h.cost)} Gold`;
+  out.textContent = h || t ? '' : 'รอเกมแสดงปุ่มเกิด แล้วกดใหม่อีกครั้ง';
+  openModal(title, [el('div', { class: 'choices' },
+    option('เกิดที่เดิม', h && h.disabled ? `${price} · เกมยังปิดปุ่มนี้` : price, h && !h.disabled && h.cost != null, { choice: 'here', maxGold: h && h.cost }),
+    option('กลับเมือง', !t ? 'เกมยังไม่มีให้เลือก' : t.disabled ? 'เกมยังปิดปุ่มนี้' : 'ตามปุ่มของเกม', t && !t.disabled, { choice: 'town' })), out]);
+}
+
+function openTravel(a) {
+  const title = `🧭 เดินทาง · ${a.name}`;
+  const here = a.summary && a.summary.map;
+  const regions = [...new Set(window.BT_MAPS.filter((m) => m.kind !== 'special').map((m) => m.region))];
+  const out = el('div', { role: 'status' });
+  const say = (text) => out.replaceChildren(el('p', { class: 'hint' }, text));
+  const sel = el('select', { onchange: () => out.replaceChildren() }, regions.map((region) => el('optgroup', { label: region },
+    window.BT_MAPS.filter((m) => m.region === region && m.kind !== 'special' && m.id !== here).map((m) => el('option', { value: m.id }, m.name)))));
+  const go = async (map, name, arg) => {
+    out.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    const r = await dash.invoke('game-cmd', a.id, 'travel', { map, ...arg });
+    if (!out.isConnected) return;
+    if (!r || !r.ok) { say(`✖ ${(r && r.error) || 'เดินทางไม่ได้'}`); return; }
+    say(`สั่งแล้ว · กำลัง${r.via === 'walk' ? 'เดิน' : 'วาร์ป'}ไป ${name}…`);
+    // "arrived" only once the game itself says the character is on that map
+    for (let i = 0; i < 360 && out.isConnected && !$('#modal').hidden; i++) {
+      await new Promise((done) => setTimeout(done, 1000));
+      const d = await dash.invoke('detail', a.id);
+      if (d && d.stats && d.stats.map === map) { say(`✔ ถึง ${name} แล้ว`); refreshDetail(); return; }
+    }
+    if (out.isConnected) say(`ยังยืนยันไม่ได้ว่าถึง ${name} · ตรวจในหน้าเกม`);
+  };
+  const look = async () => {
+    const map = sel.value;
+    say('กำลังดูทางไปบนแผนที่โลกของเกม…');
+    const r = await dash.invoke('game-cmd', a.id, 'travelOptions', { map });
+    if (!out.isConnected || sel.value !== map) return;
+    if (!r || !r.ok) { say(`✖ ${(r && r.error) || 'อ่านทางไปไม่ได้'}`); return; }
+    const choice = (label, note, onclick, ok = true) => el('button', { class: 'act', disabled: ok ? null : '', onclick }, el('b', {}, label), el('small', {}, note));
+    const w = r.warp;
+    const list = [
+      w && w.cost === 0 ? choice('วาร์ปฟรี', w.disabled ? 'เกมยังปิดปุ่มนี้' : 'ตามสิทธิ์ที่เกมแสดง', () => go(map, r.name, { mode: 'freeWarp' }), !w.disabled) : null,
+      r.walk ? choice('เดินไป', r.walk.text || 'ไม่เสีย Gold', () => go(map, r.name, { mode: 'walk' })) : null,
+      w && w.cost > 0 ? choice(`วาร์ป ${num(w.cost)} Gold`, w.disabled ? 'Gold ไม่พอ หรือเกมยังปิดปุ่ม' : 'ถามยืนยันก่อน', async () => {
+        const yes = await reviewConfirm(`วาร์ปแบบเสีย Gold · ${a.name}`, [`ปลายทาง: ${r.name}`, `ค่าวาร์ป ${num(w.cost)} Gold`], `ยืนยันเสีย ${num(w.cost)} Gold`);
+        if (yes) go(map, r.name, { mode: 'paidWarp', maxGold: w.cost });
+      }, !w.disabled) : null,
+    ].filter(Boolean);
+    out.replaceChildren(el('p', {}, `ปลายทาง: ${r.name}`), list.length ? el('div', { class: 'choices' }, list)
+      : el('p', { class: 'hint' }, r.note || (w ? 'ยังอ่านค่าวาร์ปไม่ได้ · ตรวจในหน้าเกม' : 'ยังไม่มีเส้นทางที่ยืนยัน')));
+  };
+  openModal(title, [el('label', {}, 'ปลายทาง ', sel), el('button', { class: 'primary', onclick: look }, 'ดูทางไป'), out]);
 }
 
 let potionList = null;
@@ -975,17 +1012,19 @@ function renderControls(a) {
   const live = a.status === 'online';
   const etc = ((detail && detail.bag) || []).filter((it) => it.ids && it.ids.some((x) => /^drop_/.test(x.id)));
   const etcQty = etc.reduce((t, it) => t + it.qty, 0);
-  const key = JSON.stringify([a.id, live, s.auto, s.sleeping, s.dead, etcQty, !!s.premium, gearCount(), tradableGear().length, a.autoRespawn, a.bounty, a.deaths && a.deaths.perHour, a.driver, a.spam, a.premium, a.premiumMode, a.premiumGame, a.turbo && [a.turbo.running, a.turbo.level]]);
+  const key = JSON.stringify([a.id, live, s.auto, s.sleeping, s.dead, etcQty, !!s.premium, gearCount(), tradableGear().length, a.autoRespawn, a.bounty, a.deaths && a.deaths.perHour, a.driver, a.spam, a.premium, a.premiumMode, a.premiumGame, a.turbo && [a.turbo.running, a.turbo.level], a.trip, a.farmSpot]);
   rebuild($('#d-controls'), key, () => foldMore(live ? [
     el('div', { class: 'ctl-group' }, el('div', { class: 'ctl-gh' }, '▶ การเล่น'), el('div', { class: 'ctl-row' },
       el('button', { class: 'ctl' + (s.auto ? ' on' : ''), title: 'เปิด/ปิด AUTO ของเกม (เหมือนกดปุ่ม AUTO ในเกม)', onclick: () => cmd('auto') }, s.auto ? '■ AUTO เปิดอยู่' : '▶ AUTO ปิดอยู่'),
       el('button', { class: 'ctl', title: 'โหมดพักจอของเกม: จอมืด ประหยัดเครื่อง AUTO ทำงานต่อ (กลับมาได้ที่หน้าเกม กดค้าง 3 วิ)', onclick: () => cmd('sleep') }, s.sleeping ? '☾ พักจออยู่' : '☾ พักจอ'),
-      s.dead ? el('button', { class: 'ctl danger', title: 'กดปุ่มฟื้นในหน้าเกม', onclick: () => cmd('respawn') }, '✚ ฟื้นคืนชีพ') : null,
+      s.dead ? el('button', { class: 'ctl danger', title: 'เลือกเกิดที่เดิมหรือกลับเมือง', onclick: () => openRespawn(a) }, '✚ ฟื้นคืนชีพ') : null,
       el('button', { class: 'ctl' + (a.premium ? ' on' : ''), title: 'Premium ของบัญชีนี้: ใช้ตัดสินใจหลายระบบ (เกิดที่เดิม วาร์ปฟรี ซื้อ/ขายผ่าน HUD วาร์ปเข้าเมืองก่อนบอสโลก) · กดเพื่อสลับ: อัตโนมัติ (ตามที่เกมบอก) → มี → ไม่มี',
         onclick: () => dash.invoke('account-premium', a.id, a.premiumMode === 'auto' || !a.premiumMode ? 'yes' : a.premiumMode === 'yes' ? 'no' : 'auto') },
         `👑 Premium: ${a.premiumMode === 'yes' ? 'มี (ตั้งเอง)' : a.premiumMode === 'no' ? 'ไม่มี (ตั้งเอง)' : `อัตโนมัติ · ${a.premiumGame === true ? 'มี' : a.premiumGame === false ? 'ไม่มี' : 'ยังไม่รู้ = ถือว่ามี'}`}`),
       el('button', { class: 'ctl' + (a.spam && a.spam.on ? ' on' : ''), title: 'กดปุ่มสกิลที่เลือก (1–9) ซ้ำๆ ให้ร่ายทันทีที่พร้อม ระหว่างที่ AUTO ตีอยู่' + (a.spam && a.spam.on && a.spam.state ? ` · ตอนนี้: ${a.spam.state}` : ''), onclick: () => openSpam(a) },
         a.spam && a.spam.on ? `⚡ สแปมสกิล ${a.spam.slots.join(' ')}${a.spam.state && a.spam.state !== 'กดอยู่' ? ' · ' + a.spam.state : ''}` : '⚡ สแปมสกิล'),
+      el('button', { class: 'ctl', title: 'เลือกแมพปลายทาง แล้วเลือกวาร์ปหรือเดินตามที่แผนที่โลกของเกมมีให้', onclick: () => openTravel(a) }, '🧭 เดินทาง'),
+      farmButtons(a),
       a.autoRespawn ? el('span', { class: 'ctl-chip' + (a.autoRespawn.on ? ' on' : ''), title: a.autoRespawn.on ? 'ตัวเลือก "เกิดที่เดิมอัตโนมัติ" ของเกมเปิดอยู่ · ตายตอน AUTO ในแมพฟิลด์ = ลุกที่เดิม' : 'เปิดตัวเลือกของเกมไม่ได้' }, a.autoRespawn.on ? `↺ เกิดที่เดิม: เปิด${a.autoRespawn.count ? ` (${a.autoRespawn.count} ครั้ง)` : ''}` : (a.autoRespawn.why === 'premium' ? '↺ เกิดที่เดิม: ต้อง Premium' : '↺ เกิดที่เดิม: -')) : null,
       el('button', { class: 'ctl' + (a.bounty && a.bounty.on ? ' on' : ''), title: 'ทำค่าหัวรายวันเอง: เดินทางไปแมพของแต่ละใบ (ปุ่มเดินทางของเกม) ยืนข้างมอนแล้วเปิด AUTO ครบ 40 ตัวรับรางวัลแล้วไปใบต่อไป · ข้ามใบที่มอนเลเวลสูงกว่าตัวละคร', onclick: () => dash.invoke('bounty', a.id, !(a.bounty && a.bounty.on)) }, a.bounty && a.bounty.on ? '■ หยุดทำค่าหัว' : '📜 ทำค่าหัวอัตโนมัติ'),
       el('button', { class: 'ctl', title: 'กำไรต่อชั่วโมงของทุกแมพที่ตัวละครนี้เคยฟาร์ม (ใกล้เลเวลตอนนี้) · ย้ายแมพเองในเกม', onclick: () => openFarmMaps(a.id) }, '📊 แมพที่เคยฟาร์ม'),
@@ -999,6 +1038,7 @@ function renderControls(a) {
       cmd('sellEtc', {}); // the confirm step lists every stack
     } }, `🪙 ขาย ETC ทั้งหมด (${num(etcQty)})`),
       el('button', { class: 'ctl', disabled: gearCount() && canSell() ? null : '', title: canSell() ? 'เลือกอุปกรณ์ที่ล้นกระเป๋าขายให้ NPC (ชื่อไทย มี +ตีบวก และออฟชั่นบอกว่าชิ้นไหน · ของล็อกไม่แสดง · ของแพงไม่ติ๊กให้)' : SELL_RULE, onclick: () => openNpcSell() }, `🪙 ขายอุปกรณ์ให้ NPC (${gearCount()})`))),
+    tripLine(a),
     a.driver || (a.deaths && a.deaths.perHour >= 5) || (a.bounty && (a.bounty.on || a.bounty.note)) ? el('div', { class: 'ctl-status' }, a.driver ? el('span', { class: 'ctl-chip on', title: 'ระบบที่กำลังคุมตัวละครนี้อยู่ ระบบอื่นที่สำคัญน้อยกว่าจะรอ: Raid > ค่าหัว > ตีบวก > แก้ AUTO ค้าง/คืนแรม' }, `🎮 กำลัง${a.driver}`) : null, a.deaths && a.deaths.perHour >= 5 ? el('span', { class: 'ctl-chip' + (a.deaths.feePerHour > a.deaths.silverPerHour * 0.1 ? ' warn' : ''), title: 'ตายบ่อยในแมพนี้: ทุกครั้งที่ตายเสียเวลาตี และเกิดที่เดิมในแมพฟิลด์เสีย 5,000 G ต่อครั้ง · ถ้าค่าเกิดเกิน 10% ของรายได้ ลองเพิ่ม HP/VIT หรือย้ายไปแมพที่มอนเบาลง' }, `☠ ตาย ${a.deaths.perHour}/ชม. · ค่าเกิด ~${num(a.deaths.feePerHour)} G/ชม.${a.deaths.silverPerHour ? ` (${Math.round(a.deaths.feePerHour / a.deaths.silverPerHour * 100)}% ของรายได้)` : ''}`) : null, a.bounty && (a.bounty.on || a.bounty.note) ? el('span', { class: 'ctl-chip' + (a.bounty.on ? ' on' : ''), title: 'ค่าหัวรายวัน' }, `📜 ${a.bounty.note || a.bounty.phase}${a.bounty.done ? ` · รับแล้ว ${a.bounty.done}` : ''}`) : null) : null,
   ] : [el('span', { class: 'hint' }, a.status === 'closed' ? 'เปิดเกมเพื่อใช้ปุ่มควบคุม' : 'ปุ่มควบคุมใช้ได้เมื่อเข้าเกมแล้ว')]));
 }
@@ -1038,7 +1078,6 @@ function renderNow() {
   const a = state.accounts.find((x) => x.id === selected);
   $('#detail').hidden = !a;
   renderEvents();
-  if (typeof scrOn !== 'undefined' && scrOn) renderScreens();
   if (typeof studioRender === 'function') studioRender();
   // the character page is built only while it is on screen (the monitor, the logbook ... need none of it)
   if (!charShown() || (typeof sleepOn !== 'undefined' && sleepOn)) return;
@@ -1049,7 +1088,7 @@ function renderNow() {
     renderLogs();
     renderMap();
     renderBag();
-    renderDaily(); renderAdvice(); renderHealth();
+    renderAdvice(); renderHealth();
   }
   renderBosses();
   renderHighValue();
@@ -1110,7 +1149,8 @@ syncChatTo();
 $('#accounts').addEventListener('dblclick', (e) => {
   const card = e.target.closest('.acc');
   if (!card || e.target.closest('.acc-name')) return;
-  openScreens([Number(card.dataset.id)]);
+  const id = Number(card.dataset.id); const a = state.accounts.find((x) => x.id === id);
+  dash.invoke(a && a.status === 'closed' ? 'open' : 'show', id);
 });
 // Ctrl+1..9: pick an account
 addEventListener('keydown', (e) => {
@@ -1142,7 +1182,6 @@ $('#chat-panel').addEventListener('click', () => { if (document.querySelector('.
 try { setChatMin(localStorage.getItem('chatMin') === '1'); } catch { /* storage off */ }
 
 
-// "สรุปเมื่อคืน" is the สมุดบันทึก page now (studio.js)
 
 
 
@@ -1166,7 +1205,6 @@ for (const sec of document.querySelectorAll('[data-fold]')) {
 }
 
 dash.onState((s) => { state = s; render(); if (sleepOn) renderSleep(); });
-initScreens();
 dash.invoke('state').then((s) => { state = s; render(); refreshDetail(); });
 setInterval(() => {
   if (typeof sleepOn !== 'undefined' && sleepOn) return;

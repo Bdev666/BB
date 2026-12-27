@@ -27,48 +27,31 @@ async function ensureAutoRespawn(id) {
   if (!r.ok && r.why === 'premium' && !g.autoRespawnWarned) { g.autoRespawnWarned = true; HUB.log.info(`acc ${id}: Auto Respawn needs Premium`); }
   if (before !== r.on) HUB.pushState();
 }
-// Press the death screen's "respawn here" button right away. The game's own Auto Respawn waits about
-// 3 s and only works in field maps with AUTO on; boss maps / world bosses never get up by themselves
-// (there the button is free). Same price as the game's own (5,000 G in fields, free at world bosses).
-const RESPAWN_HERE_JS = `(() => { const o = document.getElementById('deathoverlay'); const shown = !!(o && getComputedStyle(o).display !== 'none');
-  let me = null; try { me = window.__game && window.__game.me(); } catch {}
-  const meDead = !!(me && (me.state === 'dead' || me.hp <= 0));
-  if (shown && me && !meDead && me.hp > 0) { o.style.display = 'none'; return { dead: false, stale: true }; } // alive behind a left-over death screen
-  const dead = shown || meDead;
-  if (!dead) return { dead: false };
-  const h = shown ? document.getElementById('drespawnhere') : null;
-  if (!h) return { dead: true, waiting: true }; // the death screen comes ~2 s after the death
-  const free = /ฟรี|free/i.test(h.textContent || ''); if (h.disabled) return { dead: true, disabled: true, free, why: h.title || '' };
-  h.click(); return { dead: true, clicked: true, free }; })()`;
-// on a death: send the same "respawn here" the button sends at once (the button itself only shows ~2 s
-// later), then keep looking every 0.3 s and press the button when it is there, until up
+// Press the death screen's "respawn here" button as soon as it shows. The game's own Auto Respawn waits about
+// 3 s and only works in field maps with AUTO on; boss maps never get up by themselves. The button is read and pressed by
+// the one presser in commands.js: nothing is sent past a screen the game has not drawn or a button it has turned off.
 HUB.backupRespawn = function backupRespawn(id, delay = 150) {
   if (HUB.store.data.settings.autoRespawnHere === false) return;
-  const g = HUB.games.get(id); if (!g || g.demo || g.respawnPending) return;
+  const g = HUB.games.get(id); if (!g || g.demo || g.respawnPending || HUB.pvpOwnsDeath?.(id, g)) return;
   g.respawnPending = true;
   setTimeout(async () => {
     g.respawnPending = false;
-    if (!g.win || g.win.isDestroyed()) return;
+    if (!g.win || g.win.isDestroyed() || HUB.pvpOwnsDeath?.(id, g)) return;
     if (g.respawnPausedUntil && Date.now() < g.respawnPausedUntil) return; // death loop pause: let it go to town
-    let r = await HUB.pageRun(g, RESPAWN_HERE_JS, 'RESPAWN_HERE_JS');
+    const r = await HUB.respawnScreen(g, { choice: 'here', allowPaid: HUB.respawnAllowsPaid() });
     if (!r) { g.respawnTries = (g.respawnTries || 0) + 1; if (g.respawnTries < 40) HUB.backupRespawn(id, 300); return; } // page busy: look again, do not give up
-    if (r.stale) { HUB.log.info(`acc ${id}: death screen left over while alive -> closed it`); HUB.selftest.count(id, 'staleDeathScreen'); if (g.autoAtDeath) setTimeout(async () => { await HUB.setAuto(id, true); }, 800); }
+    if (r.stale) { HUB.log.info(`acc ${id}: death screen left over while alive -> closed it`); HUB.selftest.count(id, 'staleDeathScreen'); if (g.autoAtDeath && !g.pvp?.hold) setTimeout(async () => { await HUB.setAuto(id, true); }, 800); }
     // the server said "died" and no "respawned" yet, but the page does not show it (its death screen comes ~2 s after the death): keep
     // looking. A log (3 Dec) said "up again after 0.3 s" here, then "dead … pressed the respawn-here button after 2.8 s" for the same death
     if (!r.dead && g.deadSince && Date.now() - g.deadSince < 6000) { g.respawnTries = (g.respawnTries || 0) + 1; HUB.backupRespawn(id, 300); return; }
     if (!r.dead) { if (g.respawnTries) HUB.log.info(`acc ${id}: up again after ${((Date.now() - (g.deadSince || g.lastDeathAt || Date.now())) / 1000).toFixed(1)} s`); g.respawnTries = 0; return; } // up already
     const since = ((Date.now() - (g.deadSince || g.lastDeathAt || Date.now())) / 1000).toFixed(1);
-    if (!g.respawnTries || (g.respawnTries % 5 === 0 && !r.clicked)) { // at once, then again every ~1.5 s while still down
-      await HUB.sendInput(id, { type: 'respawn', here: true });
-      g.respawnSends = (g.respawnSends || 0) + 1;
-      if (!g.respawnTries) { HUB.selftest.count(id, 'respawnPress'); HUB.log.info(`acc ${id}: dead on ${HUB.mapOf(g) || '?'}${g.data.lastDeath && g.data.lastDeath.by ? ` (last hit by ${g.data.lastDeath.by})` : ''} -> sent respawn here after ${since} s`); }
-    }
-    if (r.free) g.freeRespawnAt = Date.now();
-    if (r.clicked && !g.respawnClicked) { g.respawnClicked = true; HUB.log.info(`acc ${id}: still dead -> pressed the respawn-here button${r.free ? ' (free)' : ''} after ${since} s`); }
-    else if (r.disabled && !g.respawnWhy) { g.respawnWhy = true; HUB.log.info(`acc ${id}: respawn here not possible: ${r.why || 'button off'}`); }
+    const free = r.here && r.here.cost === 0;
+    if (r.clicked && free) g.freeRespawnAt = Date.now();
+    if (r.clicked && !g.respawnClicked) { g.respawnClicked = true; HUB.selftest.count(id, 'respawnPress'); HUB.log.info(`acc ${id}: dead on ${HUB.mapOf(g) || '?'} -> pressed the respawn-here button${free ? ' (free)' : ''} after ${since} s`); }
     g.respawnTries = (g.respawnTries || 0) + 1;
     if (g.respawnTries < 40) HUB.backupRespawn(id, 300); // up to ~12 s, then the 15 s check takes over
-    else g.respawnTries = 0;
+    else { g.respawnTries = 0; if (!r.clicked && !g.respawnWhy) { g.respawnWhy = true; HUB.log.info(`acc ${id}: respawn here not pressed: ${r.why || 'waiting for the button'}`); } }
   }, delay);
 };
 async function liveDead(id) {

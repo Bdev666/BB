@@ -37,8 +37,8 @@
   <header class="top">
     <div class="brand"><img src="../assets/logo.svg" alt="" class="logo">BinderDash <span class="studio-word">STUDIO</span></div>
     <nav id="nav" class="nav" aria-label="พื้นที่หลัก">
-      <button data-page="watch"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>จอเฝ้าฟาร์ม</button>
-      <button data-page="log"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>สมุดบันทึก</button>
+      <button data-page="watch"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>บัญชี</button>
+      <button data-page="plan"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>แผนฟาร์ม</button>
       <button data-page="tools"><svg class="ico" aria-hidden="true"><use href="#i-tool"/></svg>เครื่องมือ</button>
       <button data-page="setup"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>ตั้งค่า</button>
     </nav>
@@ -52,67 +52,43 @@
   <div id="banner" class="banner" role="status" hidden></div>
 
   <main class="stage" id="stage">
-  <!-- 01 จอเฝ้าฟาร์ม -->
+  <!-- 01 บัญชี -->
   <section id="pg-watch" class="page" aria-labelledby="h-watch">
     <div class="titlebar">
-      <div><h1 id="h-watch">จอเฝ้าฟาร์ม</h1><p class="muted">ดูสถานะบัญชีได้ทันที กดเปิดภาพเกมเมื่อต้องการดูจอสด</p></div>
-      <div class="switch" role="group" aria-label="รูปแบบจอ">
-        <button id="v-single" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-monitor"/></svg>จอเดียว</button>
-        <button id="v-grid" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-tiles"/></svg>จอรวม</button>
-      </div>
+      <div><h1 id="h-watch">บัญชี</h1><p class="muted">สถานะทุกบัญชี · เลือกบัญชีเพื่อสั่งเกิด เดินทาง หรือเปิดหน้าต่างเกม</p></div>
     </div>
     <div id="events" class="events" hidden></div>
     <div class="workspace">
-      <section class="viewer" aria-label="พื้นที่แสดงเกม">
-        <header class="vhead">
-          <div><span class="mono" id="v-num">จอ –</span><b id="v-name">–</b><span class="status" id="v-status">–</span></div>
-          <div class="vtools"><span class="mono" id="v-age"></span>
-            <button id="v-live" class="ghost-btn" aria-pressed="false">เปิดภาพเกม</button>
-            <button id="v-control" class="ctl-btn" aria-pressed="false" title="ให้จอนี้รับเมาส์และคีย์บอร์ด (กด Esc เพื่อหยุด)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span>เล่นจอนี้</span></button>
-            <button id="v-window" class="ghost-btn" title="เปิดเป็นหน้าต่างแยก (ใช้ GPU ของเกมเอง เหมาะกับตีบอส/ลงดัน)"><svg class="ico" aria-hidden="true"><use href="#i-window"/></svg><span>หน้าต่างแยก</span></button>
-          </div>
-        </header>
-        <section id="screens" class="screens">
-          <div class="scr-grid n1" id="scr-grid"></div>
-        </section>
-        <div class="film" id="film" role="group" aria-label="บัญชี"></div>
+      <section class="roster" aria-label="บัญชี">
+        <div id="watch-list" class="acct-list" role="group" aria-label="บัญชี"></div>
+        <div id="watch-detail" class="acct-detail"></div>
       </section>
       <aside class="queue" aria-labelledby="h-signals">
         <header><h2 id="h-signals">สัญญาณล่าสุด</h2><b class="status" id="sig-count"></b></header>
         <div id="signals"></div>
-        <button class="link" data-goto="log">ไปที่สมุดบันทึก <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
       </aside>
-    </div>
-    <div class="metricline" id="watch-metrics">
-      <div><small>ออนไลน์ตอนนี้</small><strong id="m-online">–</strong></div>
-      <div><small>เงินที่ได้รับจริง · คืนนี้ถึงตอนนี้</small><strong id="m-received">–</strong></div>
-      <div><small>ของที่ยังไม่ขาย · ราคา NPC โดยประมาณ</small><strong id="m-unsold">–</strong></div>
     </div>
   </section>
 
-  <!-- 02 สมุดบันทึก -->
-  <section id="pg-log" class="page" aria-labelledby="h-log" hidden>
-    <div class="titlebar">
-      <div><p class="eyebrow">02 / บันทึกการเล่น</p><h1 id="h-log">สมุดบันทึก</h1><p class="muted" id="log-sub"></p></div>
-      <div class="switch" role="group" aria-label="คืนไหน">
-        <button data-night="last" aria-pressed="true">เมื่อคืน</button>
-        <button data-night="tonight" aria-pressed="false">คืนนี้</button>
-      </div>
+  <!-- 02 แผนฟาร์ม -->
+  <section id="pg-plan" class="page" aria-labelledby="h-plan" hidden>
+    <div class="titlebar"><div><h1 id="h-plan">แผนฟาร์ม</h1><p class="muted">แยกตามบัญชีและตัวละคร</p></div></div>
+    <div id="plan-tabs" class="plan-tabs" role="group" aria-label="บัญชี"></div>
+    <div id="plan-status"></div>
+    <div id="plan-body" class="plan-body" hidden>
+      <section id="plan-routine" class="rsection"></section>
+      <section id="plan-queue" class="rsection"></section>
+      <section id="plan-gather" class="rsection"></section>
     </div>
-    <div class="logctl">
-      <label>ช่วงเวลา <input type="time" id="log-from" aria-label="เริ่ม"></label><span aria-hidden="true">–</span><label class="sr">ถึง</label><input type="time" id="log-to" aria-label="ถึง">
-      <button id="log-apply" class="btn soft">ใช้ช่วงนี้</button>
-      <span class="spacer"></span>
-      <button id="log-prev" class="btn soft">◀ คืนก่อน</button>
-      <button id="log-next" class="btn soft">คืนถัดไป ▶</button>
-    </div>
-    <div id="log-body"></div>
+    <details class="plan-more"><summary>การเดินทางของแผน</summary>
+      <p class="hint">ใช้วาร์ปเมื่อเกมบอกว่าฟรี ไม่เช่นนั้นเดิน ไม่จ่าย Gold · แผนหยุดเมื่อคุณเข้าควบคุมหน้าเกม ตัวละครตาย (ยกเว้นเปิดกลับหลังตายใน CH10 ไว้ แผนจะรอแล้วทำต่อ) เกมขอให้ยืนยัน เปลี่ยนตัวละคร หรือสั่งปิด AUTO · ตัวละครที่กำลังเดินอยู่ตอนกดหยุด อาจเดินต่อจนถึงปลายทาง</p>
+    </details>
   </section>
 
   <!-- 03 เครื่องมือ -->
   <section id="pg-tools" class="page" aria-labelledby="h-tools" hidden>
     <div id="tools-home">
-      <div class="titlebar"><div><p class="eyebrow">03 / เครื่องมือ</p><h1 id="h-tools">เครื่องมือ</h1><p class="muted">เข้าเครื่องมือที่ต้องใช้ แต่ละอันมีปุ่มกลับ และจำหน้าที่ค้างไว้เมื่อกลับมา</p></div></div>
+      <div class="titlebar"><div><h1 id="h-tools">เครื่องมือ</h1><p class="muted">เข้าเครื่องมือที่ต้องใช้ แต่ละอันมีปุ่มกลับ และจำหน้าที่ค้างไว้เมื่อกลับมา</p></div></div>
       <div class="tools" id="tools-list"></div>
     </div>
     <div id="tool-host" hidden>
@@ -157,7 +133,6 @@
               <div class="buffs" id="d-buffs"></div>
             </div>
             <div class="controls" id="d-controls"></div>
-            <div class="daily" id="d-daily"></div>
             <div class="advice" id="d-advice"></div>
           </section>
     
@@ -219,7 +194,7 @@
 
   <!-- 04 ตั้งค่า -->
   <section id="pg-setup" class="page" aria-labelledby="h-setup" hidden>
-    <div class="titlebar"><div><p class="eyebrow">04 / ตั้งค่าโปรแกรม</p><h1 id="h-setup">ตั้งค่า</h1><p class="muted">แยกเรื่องบัญชี การแจ้งเตือน และตัวโปรแกรม · ส่วนที่มีผลจริงอยู่แยกด้านล่าง</p></div></div>
+    <div class="titlebar"><div><h1 id="h-setup">ตั้งค่า</h1><p class="muted">แยกเรื่องบัญชี การแจ้งเตือน และตัวโปรแกรม · ส่วนที่มีผลจริงอยู่แยกด้านล่าง</p></div></div>
     <div class="prefs" id="setup-body"></div>
   </section>
   </main>
@@ -268,7 +243,8 @@
   <script src="farmlab.js"></script>
   <script src="sleep.js"></script>
   <script src="bots.js"></script>
-  <script src="screens.js"></script>
+  <script src="accounts.js"></script>
+  <script src="plan.js"></script>
   <script src="dashboard.js"></script>
   <script src="studio.js"></script>
 </body>

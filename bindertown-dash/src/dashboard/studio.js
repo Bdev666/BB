@@ -1,21 +1,15 @@
 /* global dash, bdTheme */
-// BinderDash Studio: the app shell. Four places on the top bar: 01 จอเฝ้าฟาร์ม · 02 สมุดบันทึก · 03 เครื่องมือ · 04 ตั้งค่า.
+// BinderDash Studio: the app shell. Four places on the top bar: 01 บัญชี · 02 แผนฟาร์ม · 03 เครื่องมือ · 04 ตั้งค่า.
 // Moving between them never sends anything to a game (navigation and game commands are separate buttons). The chosen account,
-// the page, the open tool and the logbook's night are kept when going away and coming back (and the page across restarts).
-// Loaded last: dashboard.js / screens.js ... are in place.
+// the page and the open tool are kept when going away and coming back (and the page across restarts).
+// Loaded last: dashboard.js / accounts.js ... are in place.
 
-const PAGES = ['watch', 'log', 'tools', 'setup'];
-const ui = { page: 'watch', tool: null, night: 'last', nightsAgo: 0 };
+const PAGES = ['watch', 'plan', 'tools', 'setup'];
+const ui = { page: 'watch', tool: null };
 try { const v = JSON.parse(localStorage.getItem('studio-ui') || '{}'); if (PAGES.includes(v.page)) ui.page = v.page; if (v.tool) ui.tool = v.tool; } catch { /* first run */ }
 try { const st = localStorage.getItem('studio-start'); if (PAGES.includes(st)) ui.page = st; } catch { /* default */ }
 const saveUi = () => { try { localStorage.setItem('studio-ui', JSON.stringify({ page: ui.page, tool: ui.tool })); } catch { /* private */ } };
 const svgIco = (name) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ico'); s.setAttribute('aria-hidden', 'true'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#i-${name}`); s.append(u); return s; };
-const G = (n) => `${Math.round(n || 0).toLocaleString('en-US')} G`;
-const NO_DATA = 'ไม่มีข้อมูล';
-const hm = (min) => (min == null ? NO_DATA : min >= 60 ? `${Math.floor(min / 60)} ชม. ${min % 60} นาที` : `${min} นาที`);
-const hhmm = (t) => new Date(t).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-const dayTime = (t) => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-
 // ---------- navigation ----------
 function goPage(id, opts = {}) {
   if (!PAGES.includes(id)) id = 'watch';
@@ -24,11 +18,9 @@ function goPage(id, opts = {}) {
     $(`#pg-${p}`).hidden = p !== id;
     const b = $(`#nav [data-page="${p}"]`); if (p === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
-  if (typeof screensShown === 'function') screensShown(id === 'watch');
   if (id === 'tools') showTool(opts.tool !== undefined ? opts.tool : ui.tool);
-  if (id === 'log') loadLog();
+  if (id === 'plan') loadPlan();
   if (id === 'setup') renderSetup();
-  if (id === 'watch') loadWatchMetrics();
   render();
   if (opts.focus !== false) { const h = $(`#pg-${id} h1:not([hidden])`); if (h && id !== 'tools') { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
 }
@@ -78,7 +70,7 @@ const ACT = { junk: 'ขาย NPC', list: 'ลงตลาด', salvage: 'แ�
 let rvTimer = null;
 function reviewAsk(p, changed) {
   const d = $('#review'); const v = p.preview || {};
-  $('#rv-title').textContent = (v.title || 'ตรวจรายการ').replace(/^\W+\s*/u, '');
+  $('#rv-title').textContent = (v.title || 'ตรวจรายการ').replace(/^[^\p{L}\p{N}]+/u, '');
   const body = $('#rv-body');
   const rows = [];
   if (changed) rows.push(el('p', { class: 'rv-changed', role: 'alert' }, '⚠ รายการเปลี่ยนไปจากที่แสดงก่อนหน้า (ของถูกล็อก/ขาย/หายไป หรือราคาเปลี่ยน) ยังไม่ได้ทำอะไร · นี่คือรายการใหม่'));
@@ -125,15 +117,13 @@ const WARN = new Set(['idle', 'maintenance', 'reconnectLimit', 'weight']);
 function signals() {
   const out = [];
   for (const a of (state && state.accounts) || []) {
-    const nm = (a.summary && a.summary.name) || a.name; const no = scrNo(a.id);
+    const nm = (a.summary && a.summary.name) || a.name; const no = acctNo(a.id);
     for (const k of a.alerts || []) {
       const lvl = NEED.has(k) ? 3 : WARN.has(k) || /^potion|^item/.test(k) ? 2 : 1;
-      out.push({ id: a.id, lvl, title: `${nm}: ${(a.alertTexts || {})[k] || alertText(k)}`, sub: `จอ ${no} · ${scrStat(a)[0]}` });
+      out.push({ id: a.id, lvl, title: `${nm}: ${(a.alertTexts || {})[k] || alertText(k)}`, sub: `บัญชี ${no} · ${acctStat(a)[0]}` });
     }
-    if (!(a.alerts || []).length && ['reconnecting', 'disconnected', 'offline', 'crashed', 'maintenance'].includes(a.status)) out.push({ id: a.id, lvl: 2, title: `${nm} ${scrStat(a)[0]}`, sub: `จอ ${no}` });
-    for (const x of a.screen || []) if (x.level === 'need' || x.level === 'warn') out.push({ id: a.id, lvl: x.level === 'need' ? 3 : 2, title: `${nm}: ${x.text}`, sub: `จอ ${no} · ผู้เฝ้าจอ` });
-    const age = scrAge(a.id);
-    if (scrIds.includes(a.id) && a.status === 'online' && age != null && age > 10) out.push({ id: a.id, lvl: 1, title: `ภาพจากจอ ${no} ไม่มาใหม่ ${age} วินาที`, sub: `${nm} · ไม่ได้แปลว่าเกมหลุด` });
+    if (!(a.alerts || []).length && ['reconnecting', 'disconnected', 'offline', 'crashed', 'maintenance'].includes(a.status)) out.push({ id: a.id, lvl: 2, title: `${nm} ${acctStat(a)[0]}`, sub: `บัญชี ${no}` });
+    for (const x of a.screen || []) if (x.level === 'need' || x.level === 'warn') out.push({ id: a.id, lvl: x.level === 'need' ? 3 : 2, title: `${nm}: ${x.text}`, sub: `บัญชี ${no} · ผู้เฝ้าจอ` });
   }
   const seen = new Set();
   return out.filter((x) => { const k = `${x.id}|${x.title}`; if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => y.lvl - x.lvl);
@@ -144,93 +134,8 @@ function renderSignals() {
   rebuild($('#signals'), JSON.stringify(list.map((x) => [x.id, x.lvl, x.title, x.sub])), () => (list.length ? list.slice(0, 12).map((x) => el('div', { class: `qitem l${x.lvl}` },
     el('span', { class: 'qsym', 'aria-hidden': 'true' }, x.lvl >= 3 ? '!' : x.lvl === 2 ? '▲' : 'i'),
     el('div', {}, el('b', {}, x.title), el('small', {}, x.sub),
-      el('button', { class: 'link', onclick: () => { setScrMode('single'); scrPick(x.id, true); } }, `ดูจอ ${scrNo(x.id)} `, svgIco('arrow'))))) : [el('div', { class: 'qitem l0' }, el('div', {}, el('b', {}, 'ไม่มีเรื่องต้องดู'), el('small', {}, 'ทุกบัญชีที่เปิดอยู่ปกติ')))]));
+      el('button', { class: 'link', onclick: () => acctPick(x.id) }, `ดูบัญชี ${acctNo(x.id)} `, svgIco('arrow'))))) : [el('div', { class: 'qitem l0' }, el('div', {}, el('b', {}, 'ไม่มีเรื่องต้องดู'), el('small', {}, 'ทุกบัญชีที่เปิดอยู่ปกติ')))]));
 }
-let watchNight = null; let watchNightAt = 0;
-async function loadWatchMetrics() {
-  if (Date.now() - watchNightAt < 55000 && watchNight) return;
-  watchNightAt = Date.now();
-  try { watchNight = await dash.invoke('overnight-summary', { which: 'tonight' }); } catch { watchNight = null; }
-  render();
-}
-function renderWatchMetrics() {
-  const accs = (state && state.accounts) || [];
-  const on = accs.filter((a) => a.status === 'online').length;
-  $('#m-online').textContent = `${on} / ${accs.length} บัญชี`;
-  const n = watchNight;
-  if (!n || n.state === 'notStarted') { $('#m-received').textContent = n ? `ยังไม่เริ่ม (${n.night.from})` : NO_DATA; $('#m-unsold').textContent = NO_DATA; return; }
-  const rec = n.accounts.filter((a) => a.received); const uv = n.accounts.filter((a) => a.unsold != null);
-  $('#m-received').textContent = rec.length ? G(rec.reduce((t, a) => t + a.received.net, 0)) : NO_DATA;
-  $('#m-unsold').textContent = uv.length ? G(uv.reduce((t, a) => t + a.unsold, 0)) : NO_DATA;
-}
-
-// ---------- 02 logbook (read only): the night on one time axis for every account ----------
-let logData = null;
-async function loadLog(extra = {}) {
-  const r = await dash.invoke('overnight-summary', { which: ui.night, nightsAgo: ui.nightsAgo, ...extra }).catch(() => null);
-  logData = r; renderLog();
-}
-function renderLog() {
-  const r = logData; const body = $('#log-body');
-  for (const b of document.querySelectorAll('[data-night]')) b.setAttribute('aria-pressed', String(b.dataset.night === ui.night));
-  $('#log-prev').hidden = ui.night !== 'last'; $('#log-next').hidden = ui.night !== 'last' || !ui.nightsAgo;
-  if (!r) { body.replaceChildren(el('p', { class: 'muted' }, 'อ่านบันทึกไม่ได้')); return; }
-  if (document.activeElement !== $('#log-from')) $('#log-from').value = r.night.from;
-  if (document.activeElement !== $('#log-to')) $('#log-to').value = r.night.to;
-  const which = r.which === 'tonight' ? (r.state === 'notStarted' ? 'คืนนี้ · ยังไม่เริ่ม' : 'คืนนี้ · กำลังบันทึก (ถึงตอนนี้)') : r.nightsAgo ? `ย้อนหลัง ${r.nightsAgo + 1} คืน` : 'เมื่อคืน';
-  $('#log-sub').textContent = `${which} · ${dayTime(r.from)} ถึง ${dayTime(r.to)} (เวลาเครื่องนี้) · อ่านอย่างเดียว`;
-  if (r.which === 'tonight' && r.state === 'notStarted') {
-    body.replaceChildren(el('section', { class: 'rsection' }, el('h2', {}, 'ยังไม่มีข้อมูลคืนนี้'), el('p', { class: 'muted' }, `เริ่มบันทึกเวลา ${r.night.from} · ยังไม่แสดงยอดเป็น 0`)));
-    return;
-  }
-  const A = r.accounts; const known = A.filter((a) => a.onlineMin != null);
-  const sum = (f) => known.reduce((t, a) => t + f(a), 0);
-  const rec = A.filter((a) => a.received);
-  const uc = A.filter((a) => a.unconfirmed > 0);
-  const uv = A.filter((a) => a.unsold != null);
-  const metrics = el('div', { class: 'metricline' },
-    el('div', {}, el('small', {}, `ออนไลน์รวมของ ${known.length} บัญชี (ผลรวมแต่ละบัญชี เฉพาะช่วงที่วัดได้)`), el('strong', {}, known.length ? hm(sum((a) => a.onlineMin)) : NO_DATA)),
-    el('div', {}, el('small', {}, 'เงินที่ได้รับจริง (หักค่าลงตลาดแล้ว)'), el('strong', {}, rec.length ? G(rec.reduce((t, a) => t + a.received.net, 0)) : NO_DATA)),
-    el('div', {}, el('small', {}, 'ยังยืนยันยอดไม่ได้ · ไม่นับเป็นรายได้'), el('strong', {}, uc.length ? G(uc.reduce((t, a) => t + a.unconfirmed, 0)) : rec.length ? '0 G' : NO_DATA)),
-    el('div', {}, el('small', {}, 'ของที่ยังไม่ขาย · ราคา NPC ประมาณ'), el('strong', {}, uv.length ? G(uv.reduce((t, a) => t + a.unsold, 0)) : NO_DATA)));
-  // the timeline: solid = online, the event colour = a real drop, hatched = not known (the app was closed), blank = not yet
-  const span = r.to - r.from; const end = Math.min(r.to, Date.now());
-  const pctOf = (t) => `${(((t - r.from) / span) * 100).toFixed(3)}%`;
-  const bar = (a) => {
-    const segs = []; let at = r.from;
-    for (const [x, y, k] of a.segments || []) { if (x > at) segs.push([at, x, 'unknown']); segs.push([x, y, k]); at = y; }
-    if (end > at) segs.push([at, end, 'unknown']);
-    const desc = segs.filter((s) => s[2] !== 'on').map((s) => `${s[2] === 'drop' ? 'หลุด' : s[2] === 'off' ? 'ไม่ได้ออนไลน์' : 'ไม่ทราบ'} ${hhmm(s[0])}–${hhmm(s[1])}`).join(', ');
-    const b = el('div', { class: 'tbar', role: 'img', 'aria-label': `${a.name}: ${a.onlineMin == null ? NO_DATA : `ออนไลน์ ${hm(a.onlineMin)}`}${desc ? ` · ${desc}` : ''}` });
-    for (const [x, y, k] of segs) { const i = el('i', { class: `t-${k}`, title: `${hhmm(x)}–${hhmm(y)} ${k === 'on' ? 'ออนไลน์' : k === 'drop' ? 'หลุด' : k === 'off' ? 'ไม่ได้ออนไลน์' : 'ไม่ทราบ (แอปปิด)'}` }); i.style.left = pctOf(x); i.style.width = `${(((y - x) / span) * 100).toFixed(3)}%`; b.append(i); }
-    return b;
-  };
-  const ticks = []; for (let t = r.from; t <= r.to; t += Math.max(3600000, Math.round(span / 6 / 3600000) * 3600000)) ticks.push(t);
-  const axis = el('div', { class: 'taxis', 'aria-hidden': 'true' }, ...ticks.map((t) => { const s = el('span', {}, hhmm(t)); s.style.left = pctOf(t); return s; }));
-  const tracks = el('div', { class: 'rails' }, ...A.map((a) => el('div', { class: 'track' }, el('b', { title: a.name }, a.name), bar(a))), el('div', { class: 'track' }, el('span', {}), axis));
-  const legend = el('p', { class: 'legend' }, el('span', { class: 'lg on' }, 'ออนไลน์'), el('span', { class: 'lg drop' }, 'หลุดจริง'), el('span', { class: 'lg off' }, 'ไม่ได้ออนไลน์ (ปิด/กำลังโหลด)'), el('span', { class: 'lg unknown' }, 'ไม่ทราบ · แอปปิด'));
-  // the same as words (to read without the picture), and the money per account
-  const back = { user: 'ผู้ใช้สั่งโหลดใหม่', self: 'กลับมาเอง', notYet: 'ยังไม่กลับ', unknown: 'ไม่ทราบว่ากลับเมื่อไร (แอปปิด)' };
-  const events = [];
-  for (const a of A) for (const d of a.drops || []) events.push([d.at, `${a.name} หลุด · ${d.cause}`, `${back[d.back] || d.back}${d.backAt ? ` เวลา ${hhmm(d.backAt)}` : ''}${d.outMin != null ? ` · หลุด ${hm(d.outMin)}` : ''}`]);
-  for (const a of A) if (a.missingMin > 0) events.push([Infinity, `${a.name} ไม่มีข้อมูล ${hm(a.missingMin)}`, 'แอปปิดหรือบัญชีไม่ได้เปิด · ยืนยันไม่ได้ว่าเกมหลุด']);
-  events.sort((x, y) => x[0] - y[0]);
-  const ledger = el('section', { class: 'rsection' }, el('h2', {}, 'เหตุการณ์สำคัญ'),
-    ...(events.length ? events.map(([t, title, sub]) => el('div', { class: 'ledger' }, el('time', {}, t === Infinity ? '–' : hhmm(t)), el('div', {}, el('b', {}, title), el('p', { class: 'muted' }, sub)))) : [el('p', { class: 'muted' }, known.length ? 'ไม่มีการหลุดในช่วงนี้' : NO_DATA)]));
-  const money = el('section', { class: 'rsection' }, el('h2', {}, 'แยกตามบัญชี'),
-    el('table', { class: 'acct-table' }, el('thead', {}, el('tr', {}, ...['บัญชี', 'ออนไลน์', 'หลุด', 'ได้รับจริง', 'ยังยืนยันไม่ได้', 'ของยังไม่ขาย'].map((h) => el('th', { scope: 'col' }, h)))),
-      el('tbody', {}, ...A.map((a) => el('tr', {}, el('th', { scope: 'row' }, a.name), el('td', {}, hm(a.onlineMin), a.missingMin > 0 && a.onlineMin != null ? el('small', { class: 'muted' }, ` (ไม่มีข้อมูล ${hm(a.missingMin)})`) : null),
-        el('td', {}, a.drops == null ? NO_DATA : `${a.drops.length} ครั้ง`),
-        el('td', {}, a.received ? G(a.received.net) : NO_DATA, a.received ? el('small', { class: 'muted' }, ` มอน ${G(a.received.kill)} · NPC ${G(a.received.npc)} · ย่อย ${G(a.received.salvage)} · ตลาด ${G(a.received.market)}${a.received.fee ? ` · ค่าลงตลาด −${G(a.received.fee)}` : ''}`) : null),
-        el('td', {}, a.unconfirmed == null ? NO_DATA : G(a.unconfirmed)), el('td', {}, a.unsold == null ? NO_DATA : G(a.unsold)))))));
-  body.replaceChildren(metrics, el('div', { class: 'report' }, el('section', { class: 'rsection' }, el('h2', {}, 'ภาพทั้งคืน'), el('p', { class: 'muted' }, 'ทุกบัญชีบนแกนเวลาเดียวกัน'), tracks, legend), ledger), money,
-    el('p', { class: 'foot' }, 'นับเงินจากเหตุการณ์ที่เกิดจริง (มอน · ขาย NPC · ย่อย · รับเงินตลาดที่ตลาดยืนยัน) ไม่ใช้ยอด Gold คงเหลือ · ช่วงที่แอปปิดแสดง "ไม่มีข้อมูล" ไม่ใช่ 0'));
-}
-for (const b of document.querySelectorAll('[data-night]')) b.addEventListener('click', () => { ui.night = b.dataset.night; ui.nightsAgo = 0; loadLog(); });
-$('#log-prev').addEventListener('click', () => { ui.nightsAgo = Math.min(13, ui.nightsAgo + 1); loadLog(); });
-$('#log-next').addEventListener('click', () => { ui.nightsAgo = Math.max(0, ui.nightsAgo - 1); loadLog(); });
-$('#log-apply').addEventListener('click', () => loadLog({ from: $('#log-from').value, to: $('#log-to').value }));
-
 // ---------- 04 settings ----------
 function renderSetup() {
   const accs = (state && state.accounts) || [];
@@ -238,13 +143,13 @@ function renderSetup() {
   const themeSel = el('select', { id: 'theme-setup' }); fillTheme(themeSel);
   let startPage = 'last'; try { startPage = localStorage.getItem('studio-start') || 'last'; } catch { /* */ }
   const startSel = el('select', { id: 'start-page', onchange: (e) => { try { if (e.target.value === 'last') localStorage.removeItem('studio-start'); else localStorage.setItem('studio-start', e.target.value); } catch { /* */ } } },
-    ...[['last', 'หน้าที่เปิดค้างไว้'], ['watch', 'จอเฝ้าฟาร์ม'], ['log', 'สมุดบันทึก']].map(([v, t]) => el('option', { value: v, ...(v === startPage ? { selected: '' } : {}) }, t)));
+    ...[['last', 'หน้าที่เปิดค้างไว้'], ['watch', 'บัญชี'], ['plan', 'แผนฟาร์ม']].map(([v, t]) => el('option', { value: v, ...(v === startPage ? { selected: '' } : {}) }, t)));
   const row = (label, ctl, hint) => el('div', { class: 'pairline' }, el('div', {}, el('label', { for: ctl.id }, label), hint ? el('small', {}, hint) : null), ctl);
   const go = (icon, name, hint, fn) => el('button', { class: 'tool-row', onclick: fn }, el('span', { class: 'tile' }, svgIco(icon)), el('span', {}, el('b', {}, name), el('small', {}, hint)), el('span', { class: 'go' }, svgIco('arrow')));
-  const accRows = accs.map((a) => el('div', { class: 'pairline' }, el('div', {}, el('b', {}, `${scrNo(a.id)} · ${a.name}`), el('small', {}, scrStat(a)[0])),
+  const accRows = accs.map((a) => el('div', { class: 'pairline' }, el('div', {}, el('b', {}, `${acctNo(a.id)} · ${a.name}`), el('small', {}, acctStat(a)[0])),
     el('div', { class: 'btnrow' },
       el('button', { class: 'btn soft', onclick: (e) => renameInline(a, e.target) }, 'เปลี่ยนชื่อ'),
-      a.status === 'closed' ? el('button', { class: 'btn soft', onclick: () => dash.invoke('open', a.id) }, 'เปิดเกม') : el('button', { class: 'btn soft', onclick: () => openScreens([a.id]) }, 'ดูจอ'))));
+      a.status === 'closed' ? el('button', { class: 'btn soft', onclick: () => dash.invoke('open', a.id) }, 'เปิดเกม') : el('button', { class: 'btn soft', onclick: () => dash.invoke('show', a.id) }, 'เปิดหน้าต่างเกม'))));
   $('#setup-body').replaceChildren(
     el('div', {},
       el('section', { class: 'rsection' }, el('h2', {}, 'บัญชีและหน้าต่างเกม'), ...accRows,
@@ -286,10 +191,11 @@ bdTheme.onChange((v) => { for (const s of document.querySelectorAll('#theme-top,
 
 // ---------- render hook (dashboard.js render -> here) ----------
 function studioRender() {
-  if (ui.page === 'watch') { renderSignals(); renderWatchMetrics(); }
+  if (ui.page === 'watch') { renderAccounts(); renderSignals(); }
+  if (ui.page === 'plan') renderPlan();
   if (ui.page === 'setup' && !document.activeElement.closest('#setup-body')) renderSetup();
 }
-setInterval(() => { if (ui.page === 'watch') loadWatchMetrics(); }, 60000);
+setInterval(() => { if (ui.page === 'plan' && !document.hidden && Date.now() - planAt > 9000) loadPlan(); }, 10000);
 
 for (const b of document.querySelectorAll('#nav [data-page]')) b.addEventListener('click', () => goPage(b.dataset.page));
 for (const b of document.querySelectorAll('[data-goto]')) b.addEventListener('click', () => goPage(b.dataset.goto));

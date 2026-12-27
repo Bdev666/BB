@@ -107,6 +107,8 @@ function publicState() {
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
         driver: (() => { const d = HUB.driverOf(g); return d ? HUB.DRIVE_TH[d] : ''; })(),
         deaths: HUB.deathCost(a.id, g),
+        plan: HUB.farmPlanState(a.id), pvp: HUB.pvpState(a.id), gather: HUB.gatherState(a.id), trip: g.trip || null, lastActionAt: HUB.lastAction(g) || null, mapName: g.inGame ? HUB.mapName(HUB.mapOf(g)) : '',
+        farmSpot: (() => { const spot = HUB.farmSpot(a.id, g); return spot ? { map: spot.map, name: HUB.mapName(spot.map) } : null; })(),
         autoRespawn: g.autoRespawn ? { on: !!g.autoRespawn.on, why: g.autoRespawn.why || '', count: g.autoRespawns || 0 } : null,
         alerts: [...g.alerts],
         alertTexts: Object.fromEntries(g.alertTexts || []), // what each alert says, in Thai with the item's real name
@@ -189,7 +191,7 @@ const VIS_JS = (hidden) => `(() => { try { const h = ${hidden ? 'true' : 'false'
   document.dispatchEvent(new Event('visibilitychange')); return true; } catch (e) { return false; } })()`;
 HUB.syncVisibility = function syncVisibility(g) {
   if (!g || !g.win || g.win.isDestroyed()) return;
-  const hidden = HUB.store.data.settings.lowFpsHidden !== false && (!g.win.isVisible() || g.win.isMinimized()) && !g.screenOn; // shown in 📺: full rate
+  const hidden = HUB.store.data.settings.lowFpsHidden !== false && (!g.win.isVisible() || g.win.isMinimized());
   if (g.pageHidden === hidden) return;
   g.pageHidden = hidden;
   g.win.webContents.executeJavaScript(VIS_JS(hidden), true).catch(() => { g.pageHidden = undefined; });
@@ -270,11 +272,6 @@ function openGame(id, opts = {}) {
   const sync = () => HUB.syncVisibility(g);
   // the Dashboard shows "hidden" from the window state: tell it at every show / hide / minimize / restore
   for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, () => { sync(); HUB.pushState(); });
-  // the previews were paused while a game window had the focus: bring them back when no game window has it any more
-  // (hidden, minimized, closed, or the player went to another app). A short wait: game A -> game B is one focus change, not two.
-  const gameFocused = () => HUB.openGames().some(([, x]) => x.win && !x.win.isDestroyed() && x.win.isFocused());
-  const resumeIdle = () => setTimeout(() => HUB.resumeScreenPreviewsIfIdle(gameFocused), 300);
-  for (const ev of ['blur', 'hide', 'minimize', 'closed']) win.on(ev, resumeIdle);
   win.webContents.on('did-finish-load', () => { g.pageHidden = undefined; sync(); });
   win.on('close', (e) => {
     if (quitting) return;
@@ -305,7 +302,7 @@ function openGame(id, opts = {}) {
     updateSleepBlocker();
     HUB.pushState();
   });
-  win.on('focus', () => { HUB.pauseScreenPreviews(); sync(); });
+  win.on('focus', () => { sync(); });
   if (startHidden) sync();
 
   const wc = win.webContents;
@@ -515,6 +512,7 @@ function handleEvents(id, events) {
         if (ev.type === 'hit') { HUB.fightHit(g, ev); HUB.selftest.combatHit(id, ev); HUB.abHit(g, ev); }
         if (ev.type === 'kill' && g.ab && g.ab.phase) HUB.abBucket(g).kills++;
         if (ev.type === 'kill') HUB.bountyOnKill(id, g, ev);
+        if (ev.type === 'kill') HUB.farmPlanOnKill?.(id, g, ev);
         if (ev.type === 'kill' && g.fight && ev.target === HUB.pretty(g.fight.mob)) HUB.fightEnd(g, true);
         if (ev.type === 'hit' && g.measure && Date.now() < g.measure.until) { const m = g.measure; if (!m.first) m.first = Date.now(); m.last = Date.now(); m.hits.push({ dmg: ev.dmg, sid: ev.sid, mob: ev.mob, pet: ev.pet, crit: ev.crit }); }
         if (g.alerts.has('idle')) HUB.setAlert(id, 'idle', false);
@@ -556,7 +554,8 @@ function handleEvents(id, events) {
         clearTimeout(g.deathAlertTimer);
         { const by = ev.by; const at = g.deadSince;
           g.deathAlertTimer = setTimeout(() => { if (g.deadSince === at) HUB.setAlert(id, 'death', true, by ? `ตัวละครตายค้าง (เกิน 10 วิ) · โดย ${by}` : 'ตัวละครตายค้าง (เกิน 10 วิ)'); }, 10000); }
-        g.respawnTries = 0; g.respawnClicked = false; g.respawnWhy = false; g.respawnSends = 0; // a new death: start over (send again)
+        g.respawnTries = 0; g.respawnClicked = false; g.respawnWhy = false; // a new death: start over
+        HUB.pvpOnDeath?.(id, g, { fresh: true }); // before the respawn presser: on CH10 the town button is its job
         HUB.backupRespawn(id);
         break;
       case 'revive':
@@ -567,7 +566,7 @@ function handleEvents(id, events) {
         // 14 hours (4 damage/s, reflect only), AUTO was not running any more and nothing put it back
         if (g.autoAtDeath) setTimeout(async () => {
           try {
-            if (!g.inGame || g.status !== 'online' || g.data.stats.dead || !HUB.isFieldMap(HUB.mapOf(g)) || HUB.inRaid(g)) return;
+            if (!g.inGame || g.status !== 'online' || g.data.stats.dead || !HUB.isFieldMap(HUB.mapOf(g)) || HUB.inRaid(g) || g.pvp?.active || g.pvp?.hold) return;
             const ui = await HUB.liveUi(id); if (ui.auto || ui.sleeping || g.potionStopped) return;
             HUB.log.info(`acc ${id}: AUTO was on at the death and is off after the respawn -> AUTO on`); HUB.selftest.count(id, 'autoAfterRespawn');
             await HUB.gameCommand(id, 'auto', {}); g.autoSeenOffAt = Date.now();
@@ -624,7 +623,8 @@ function handleEvents(id, events) {
         break;
       }
       case 'worldBoss': HUB.onWorldBoss(ev); break;
-      case 'roamMinis': { // a Nacreon mini-boss that changes map every respawn: say where it stands now (once per monster + map)
+      case 'roamMinis': {
+        for (const m of ev.list) (HUB.roam || (HUB.roam = new Map())).set(m.mob, { map: m.map, at: Date.now() }); // the queue checks the board against it // a Nacreon mini-boss that changes map every respawn: say where it stands now (once per monster + map)
         const seen = HUB.roamSeen || (HUB.roamSeen = new Set());
         for (const m of ev.list) {
           const key = `${m.mob}@${m.map}`; if (seen.has(key)) continue;
@@ -828,6 +828,7 @@ async function commandAll(cmd, arg) {
     if (cmd === 'autoOn' || cmd === 'autoOff') {
       const want = cmd === 'autoOn';
       r = (await HUB.liveUi(id)).auto === want ? { ok: true, skipped: true } : await HUB.gameCommand(id, 'auto', {});
+      if (!want) HUB.farmSpotAuto(id, false); else HUB.pvpCancel?.(id, 'ผู้เล่นสั่ง AUTO เอง', { release: true });
     } else if (cmd === 'sleep') {
       r = (await HUB.liveUi(id)).sleeping ? { ok: true, skipped: true } : await HUB.gameCommand(id, 'sleep', {});
     } else if (cmd === 'buy') {
@@ -896,14 +897,17 @@ require('./features/auditor');
 require('./features/keeper');
 require('./features/listing-check');
 require('./features/watcher');
-require('./features/screens');
+require('./features/farm-trip');
+require('./features/farm-plan');
+require('./features/pvp-return');
+require('./features/gather');
 require('./features/gear-wishlist');
 require('./features/by-name');
 require('./features/assistant');
 require('./features/farm-lab'); // Farm Lab: farm A vs B on the measured minutes (read-only)
 require('./features/market-ledger'); // Market Ledger: net Gold after the market tax (maths only, nothing sent to a game)
 require('./features/approvals'); // one confirm step: salvage / sell / market take-down / restart (app + Telegram)
-require('./features/overnight'); // "สรุปเมื่อคืน": a line a minute per account in userData/journal, summarized read-only
+require('./features/overnight'); // HUB.earn only; the night report is gone and old userData/journal files stay as they are
 
 // ---------- problem report ----------
 function makeReport() {
@@ -1012,7 +1016,7 @@ function tick() {
         HUB.setAuto(id, false).catch(() => {});
         HUB.log.info(`acc ${id}: no HP potion left and ${dead5} deaths in 5 min -> AUTO off until potions are back`);
         HUB.notify(id, 'potion', '🧪 ยา HP หมดและตายซ้ำ · ปิด AUTO ให้แล้ว จะเปิดใหม่เมื่อมียา');
-      } else if (g.potionStopped && hpQty > 0) {
+      } else if (g.potionStopped && hpQty > 0 && !g.pvp?.active && !g.pvp?.hold) {
         g.potionStopped = false;
         HUB.setAuto(id, true, { unlessSleeping: true }).catch(() => {});
         HUB.log.info(`acc ${id}: HP potions are back (${hpQty}) -> AUTO on`);
@@ -1112,10 +1116,7 @@ function createDashboard() {
       toggleDashboard(); e.preventDefault();
     }
   });
-  HUB.dashboard.on('focus', () => HUB.resumeScreenPreviews());
-  HUB.dashboard.on('closed', () => { HUB.dashboard = null; HUB.screensWatch([]); });
-  // the game screens stop with the Dashboard out of sight (the page sends its list again when it is seen)
-  for (const ev of ['hide', 'minimize']) HUB.dashboard.on(ev, () => HUB.screensWatch([]));
+  HUB.dashboard.on('closed', () => { HUB.dashboard = null; });
 }
 function toggleDashboard() {
   if (HUB.dashboard && !HUB.dashboard.isDestroyed() && HUB.dashboard.isVisible() && HUB.dashboard.isFocused()) HUB.dashboard.close();
@@ -1200,12 +1201,9 @@ function registerIpc() {
     return { warnFreeLimit: nonPremiumWarning };
   });
   handle('show', (id) => showGame(id));
-  handle('screens', (ids) => HUB.screensWatch(ids));
-  handle('screen-input', (id, ev) => HUB.screenInput(id, ev));
   handle('reload', (id) => { const g = HUB.rt(id); HUB.userTouched(g); if (g.win && !g.win.isDestroyed()) g.win.webContents.reload(); });
   // the theme the player picked (theme.js): kept for the windows' background; nothing else reads it
   handle('ui-theme', (v) => { if (!['system', 'light', 'dark'].includes(v)) return false; const s = HUB.store.data.settings; if (s.uiTheme !== v) { s.uiTheme = v; HUB.store.save(); } for (const w of [HUB.dashboard, settingsWin]) if (w && !w.isDestroyed()) w.setBackgroundColor(themeBg()); return true; });
-  handle('overnight-summary', (opts) => HUB.overnightSummary(opts || {}));
   handle('toggle-all', () => toggleAllGames());
   // the Dashboard's sleep view: hide the game windows that are showing (they keep playing; a hidden window
   // draws nothing, so the PC runs cooler and the other games smoother), show them again on the way out
@@ -1263,7 +1261,7 @@ function registerIpc() {
     const s = HUB.store.data.settings;
     if (patch.reconnectMinutes !== undefined) s.reconnectMinutes = Math.min(60, Math.max(1, Number(patch.reconnectMinutes) || 3));
     if (patch.startWithWindows !== undefined) { s.startWithWindows = !!patch.startWithWindows; applyStartWithWindows(); }
-    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'guardDigest', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'materialBank', 'materialWalk', 'lootGearOff', 'autoJunk', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
+    for (const k of ['gpuBoost', 'lowFpsHidden', 'openDashboardOnStart', 'openAllOnStart', 'autoRam', 'stopNoPotion', 'autoResume', 'openHidden', 'telegramRemote', 'autoReconnect', 'statsLog', 'deathLoopGuard', 'bountyAutoClaim', 'bountyOnlyTarget', 'stuckFix', 'bagAuto', 'materialBank', 'materialWalk', 'lootGearOff', 'autoJunk', 'watcher', 'watcherHourly', 'marketBot', 'keeper', 'keeperRespawn', 'keeperKick', 'keeperTell', 'auditReview']) if (patch[k] !== undefined) s[k] = !!patch[k];
     if (patch.lowFpsHidden !== undefined) for (const [, gg] of HUB.games) { gg.pageHidden = undefined; HUB.syncVisibility(gg); } // applies at once
     if (patch.autoBuy !== undefined) s.autoBuy = { on: !!patch.autoBuy.on, below: Math.max(1, Math.min(9999, Number(patch.autoBuy.below ?? (s.autoBuy || {}).below) || 50)), rounds: Math.max(1, Math.min(10, Number(patch.autoBuy.rounds) || 3)), keepSilver: Math.max(0, Number(patch.autoBuy.keepSilver ?? (s.autoBuy || {}).keepSilver ?? 5000) || 0) };
     if (patch.autoRespawnHere !== undefined) s.autoRespawnHere = !!patch.autoRespawnHere;
@@ -1339,7 +1337,35 @@ function registerIpc() {
       items: (a.items || []).map((i) => ({ label: i.label, qty: i.qty || 1, price: i.price || 0, act: i.act || '', loose: !!i.loose })) })) });
   // what cannot be undone never runs straight from a button: approval-ask (a preview + code) then approval-confirm (approvals.js)
   const RISKY = new Set(['salvage', 'sell', 'sellNpc', 'sellEtc', 'marketList', 'marketCancel', 'salvageAll']);
-  handle('game-cmd', (id, cmd, arg) => (RISKY.has(cmd) ? { ok: false, error: 'ต้องดูรายการและยืนยันก่อน' } : HUB.gameCommand(id, cmd, arg || {})));
+  handle('game-cmd', async (id, cmd, arg) => {
+    if (RISKY.has(cmd)) return { ok: false, error: 'ต้องดูรายการและยืนยันก่อน' };
+    const r = await HUB.gameCommand(id, cmd, arg || {});
+    if (cmd === 'auto' && r.ok) HUB.farmSpotAuto(id, (await HUB.liveUi(id)).auto);
+    return r;
+  });
+  handle('farm-plan', async (id, action, arg) => {
+    if (action === 'view') return HUB.farmPlanView(id);
+    if (action === 'save') return HUB.farmPlanSave(id, arg || {});
+    if (action === 'remember') return HUB.farmPlanRemember(id);
+    if (action === 'stop') { HUB.pvpCancel(id, 'สั่งหยุดแผนแล้ว'); return HUB.farmPlanStop(id); }
+    if (action === 'pvp') return HUB.pvpReturnSet(id, arg === true);
+    if (action === 'pvpStop') { HUB.pvpCancel(id); HUB.farmPlanStop(id, 'สั่งหยุดการกลับแล้ว'); return { ok: true }; }
+    if (action !== 'start') return { ok: false, error: 'ไม่รู้จักคำสั่ง' };
+    const { done, ...r } = await HUB.farmPlanStart(id); // goes on by itself; its progress is in the state
+    return r;
+  });
+  handle('gather', async (id, action, arg) => {
+    if (action === 'set') return HUB.gatherSet(id, arg || {});
+    if (action === 'mark') return HUB.gatherMark(id);
+    if (action === 'return') return HUB.gatherReturn(id);
+    return { ok: false, error: 'ไม่รู้จักคำสั่ง' };
+  });
+  handle('farm-trip', async (id, action, arg) => {
+    if (action === 'depositPreview') return HUB.depositPreview(id);
+    const job = action === 'town' ? HUB.tripToTown(id) : action === 'farm' ? HUB.tripToFarm(id) : action === 'deposit' ? HUB.depositRun(id, arg?.rows, arg?.char) : { ok: false, error: 'ไม่รู้จักคำสั่ง' };
+    const { done, ...r } = await job; // the trip goes on by itself; its progress is in the state
+    return r;
+  });
   handle('game-cmd-all', (cmd, arg) => (RISKY.has(cmd) ? [] : commandAll(cmd, arg || {})));
   handle('approval-ask', (a) => HUB.approvalAsk('app', a && a.kind, (a && a.args) || {}).then((r) => ({ ok: r.ok, code: r.code, completed:r.completed, text: r.text, empty: r.empty, preview: r.preview ? viewOf(r.preview) : null, ttlMs: r.ttlMs })));
   handle('approval-confirm', async (code) => { const r = await HUB.approvalConfirm('app', code); return { ok: r.ok, status: r.status || (r.ok ? 'ok' : 'failed'), text: r.text, error: r.ok ? '' : r.text, done: r.done || [], notDone: r.notDone || [], results: r.results || [], changed: r.changed, code: r.pending, preview: r.preview ? viewOf(r.preview) : null, ttlMs: r.ttlMs }; });
@@ -1542,7 +1568,7 @@ HUB.beaconJunk = () => (HUB.beacon && HUB.beacon.buffUntil > Date.now() ? HUB.BE
 // ---------- app lifecycle ----------
 app.on('second-instance', () => createDashboard());
 app.on('window-all-closed', () => { /* stay in the tray */ });
-app.on('before-quit', () => { quitting = true; try { HUB.farmSaveTick(); } catch { /* closing */ } if (HUB.journalFlush && HUB.userDataDir) HUB.journalFlush(); });
+app.on('before-quit', () => { quitting = true; try { HUB.farmSaveTick(); } catch { /* closing */ } });
 
 // Google refuses sign-in in browsers that announce Electron: every window (game pages and
 // their sign-in popups) presents itself as plain Chrome
@@ -1561,7 +1587,7 @@ app.whenReady().then(() => {
   if (HUB.store.tokenLost) HUB.log.warn('settings: the saved Telegram token could not be decrypted (another PC or user?) - type it again in Settings');
   if (HUB.store.needsScrub || HUB.store.data.settings.telegram.token) HUB.store.save(); // an older plain token: encrypted, or off the disk
   if (!Store.secretCodec) HUB.log.warn('settings: this OS cannot encrypt the Telegram KEY - it is kept only while the program runs, never written to disk');
-  HUB.userDataDir = app.getPath('userData'); HUB.journalStart(); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
+  HUB.userDataDir = app.getPath('userData'); HUB.loadGameData(); // the wiki's data from the last download (names, monsters) over what ships in the app
   if (HUB.store.loadError) HUB.log.warn(`settings: ${HUB.store.loadError}${HUB.store.loadedFrom ? ' -> loaded the backup ' + HUB.path.basename(HUB.store.loadedFrom) : ' -> started with defaults'}`);
   gameUrl = HUB.store.data.settings.gameUrl || DEFAULT_GAME_URL;
   registerIpc();
@@ -1626,7 +1652,9 @@ app.whenReady().then(() => {
     ['health line per account', healthTick, 30 * 60000, 5 * 60000],
     ['guard: what would be locked / salvaged', () => HUB.guardTick(), 30 * 60000, 3 * 60000],
     ['advice per character', () => HUB.adviseTick(), 5 * 60000, 2 * 60000],
-    ['guard: morning summary', () => HUB.guardDigest(), 10 * 60000, 5 * 60000],
+    ['farm plan: farm spot and mini boss queue', detach(() => HUB.farmPlanTick()), 3000, 5000],
+    ['CH10 PvP return: channel and spot while farming', detach(() => HUB.pvpTick()), 3000, 5000],
+    ['gather: collecting check, one deposit round when heavy, back to the spot', detach(() => HUB.gatherTick()), 5000, 8000],
     ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
     ['game data from the wiki', () => HUB.gameDataTick(), 6 * 3600000, 60000],
   ];
