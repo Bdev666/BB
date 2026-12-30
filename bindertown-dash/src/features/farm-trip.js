@@ -142,6 +142,7 @@ HUB.tripToFarm = async function tripToFarm(id) {
   const name = HUB.mapName(spot.map);
   return run(id, g, `กำลังกลับ ${name}`, async (say, check) => {
     await goTo(id, g, spot.map, check);
+    if (spot.ch) await HUB.switchChannel(id, g, spot.ch, check); // a spot kept by a deposit round remembers its channel
     g.materialTrip = true; g.bagBusy = true; // the walk to the exact spot: the same walk the deposit round uses
     try { await HUB.walkToSpot(id, g, spot.map, spot, true, check); } finally { g.materialTrip = false; g.bagBusy = false; }
     check();

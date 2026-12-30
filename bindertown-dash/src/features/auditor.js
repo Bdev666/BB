@@ -43,12 +43,14 @@ HUB.auditCheck = function auditCheck(id, obj) {
   if (['bankItem', 'bankQuery', 'moveTo'].includes(type)) {
     const game = HUB.games.get(id);
     const settings = HUB.store.data.settings;
-    if (!game?.materialTrip || !game.bagBusy || HUB.atWindow(game) || game.humanCheck || HUB.inEvent(game))
+    // a round the account's own deposit switch owns carries its permission with it; nothing is opened for the other paths
+    const hand = game?.depositOwner ? HUB.handsSince(game, game.depositOwner.at) : HUB.atWindow(game);
+    if (!game?.materialTrip || !game.bagBusy || hand || game.humanCheck || HUB.inEvent(game))
       return { ok: false, why: 'ไม่มีรอบฝากวัตถุดิบที่กำลังทำงาน' };
     // The return walk is allowed even when the player turned off future deposits mid-trip.
     if (type === 'moveTo') return Number.isFinite(obj.x) && Number.isFinite(obj.y)
       ? { ok: true } : { ok: false, why: 'พิกัดเดินไม่ถูกต้อง' };
-    if (!game.manualDeposit && (settings.materialBank !== true || settings.bagAuto === false)) return { ok: false, why: 'ปิดฝากวัตถุดิบ' };
+    if (!game.manualDeposit && !game.depositOwner && (settings.materialBank !== true || settings.bagAuto === false)) return { ok: false, why: 'ปิดฝากวัตถุดิบ' };
     if (type === 'bankItem' && (HUB.wantedGear?.(obj.itemId, game) || HUB.bossHeld?.(game, obj.itemId) || obj.action !== 'deposit' || !Number.isInteger(obj.vault) ||
         !game.adapter?.bank?.vaults?.[obj.vault] || !HUB.canDepositMaterial?.(id, game.adapter, obj.itemId, obj.qty, obj.vault)))
       return { ok: false, why: 'อนุญาตเฉพาะฝากวัตถุดิบที่ไม่ล็อกตามยอดจริง' };

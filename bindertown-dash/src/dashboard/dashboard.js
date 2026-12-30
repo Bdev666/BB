@@ -972,29 +972,51 @@ async function openMarketSell(opt = {}) {
   }
 }
 
-// skill spam: which hotbar keys to press over and over, and how often
+// skill spam: skill keys, one of two per account: repeat the chosen hotbar keys, or a macro (slots in order, each with its own wait)
 function openSpam(a) {
   const cur = a.spam || { on: false, slots: [], everyMs: 300 };
+  let mode = cur.mode === 'macro' ? 'macro' : 'repeat';
   const picks = new Set(cur.slots || []);
+  const steps = (cur.steps || []).map((x) => ({ slot: x.slot, waitMs: x.waitMs }));
+  const names = new Map(); // slot -> skill name, when the game lets us read it (the number alone always works)
+  const label = (n) => (names.get(n) ? `${n} · ${names.get(n)}` : n === 9 ? '9 (Ult)' : String(n));
   const chips = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
-    const b = el('button', { class: 'ctl spam-key' + (picks.has(n) ? ' on' : ''), title: n === 9 ? 'ช่อง 9 = Ultimate ของคลาส 2' : `ปุ่ม ${n} บนแถบสกิล` }, n === 9 ? '9 (Ult)' : String(n));
-    b.onclick = () => { if (picks.has(n)) picks.delete(n); else picks.add(n); b.classList.toggle('on', picks.has(n)); };
+    const b = el('button', { class: 'ctl spam-key' + (picks.has(n) ? ' on' : ''), 'aria-pressed': String(picks.has(n)), title: n === 9 ? 'ช่อง 9 = Ultimate ของคลาส 2' : `ปุ่ม ${n} บนแถบสกิล` }, label(n));
+    b.onclick = () => { if (picks.has(n)) picks.delete(n); else picks.add(n); b.classList.toggle('on', picks.has(n)); b.setAttribute('aria-pressed', String(picks.has(n))); };
     return b;
   });
-  // the skill on each slot (read from the game's AUTO settings): "2 · Ice Lance"
-  dash.invoke('spam-slots', a.id).then((list) => {
-    for (const x of list || []) { const b = chips[x.slot - 1]; if (!b || !x.name) continue; b.textContent = `${x.slot} · ${x.name}${x.auto ? '' : ' (AUTO ไม่ใช้)'}`; b.title = x.auto ? 'AUTO ของเกมใช้สกิลนี้อยู่' : 'ปิดไว้ในตั้งค่า AUTO ของเกม: สแปมจะกดให้เอง'; }
-  }).catch(() => {});
   const speed = el('select', {}, ...[[200, 'ถี่มาก (0.2 วิ)'], [300, 'ปกติ (0.3 วิ)'], [500, 'ช้า (0.5 วิ)'], [1000, 'ช้ามาก (1 วิ)']].map(([v, t]) => el('option', { value: String(v), selected: Number(cur.everyMs) === v ? '' : null }, t)));
-  const save = async (on) => { await dash.invoke('spam-set', a.id, { on, slots: [...picks], everyMs: +speed.value }); closeModal(); }; // the button on the account shows the new state
-  openModal(`⚡ สแปมสกิล · ${a.name}`, [
-    el('p', { class: 'hint' }, 'เลือกปุ่มบนแถบสกิลของเกมที่จะกดซ้ำๆ ให้ร่ายทันทีที่คูลดาวน์หมด (AUTO ของเกมยังเลือกเป้าและเดินเอง) · ปุ่มที่ไม่เลือก AUTO ใช้ตามปกติ'),
-    el('div', { class: 'ctl-row' }, ...chips),
-    el('label', {}, 'ความถี่ ', speed),
-    el('p', { class: 'hint' }, 'กดเฉพาะตอน AUTO เปิดและกำลังฟาร์ม/ตีบอส/ทำค่าหัว · หยุดเองตอนตาย พักจอ เดินทาง กลับจุดฟาร์ม หรือมีช่องพิมพ์แชทเปิดอยู่ · ตั้งต่อบัญชี จำไว้หลังปิดโปรแกรม'),
+  const list = el('ol', { class: 'spam-steps' });
+  const draw = () => {
+    list.replaceChildren(...steps.map((s, i) => el('li', { class: 'ctl-row' }, el('b', {}, `ช่อง ${label(s.slot)}`),
+      el('label', {}, 'รอ ', el('input', { type: 'number', class: 'w100', min: '0.15', max: '60', step: '0.05', value: String(s.waitMs / 1000), onchange: (e) => { s.waitMs = Math.round((Number(e.target.value) || 1) * 1000); } }), ' วิ'),
+      el('button', { class: 'ctl', disabled: i === 0 ? '' : null, 'aria-label': `เลื่อนขั้น ${i + 1} ขึ้น`, onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; draw(); } }, '↑'),
+      el('button', { class: 'ctl', 'aria-label': `ลบขั้น ${i + 1}`, onclick: () => { steps.splice(i, 1); draw(); } }, '✕'))));
+  };
+  const adders = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => el('button', { class: 'ctl spam-key', title: `เพิ่มช่อง ${n} ต่อท้าย`, onclick: () => { if (steps.length < 30) { steps.push({ slot: n, waitMs: 1000 }); draw(); } } }, `+ ${n}`));
+  const loop = el('input', { type: 'checkbox', checked: cur.loop === false ? null : '' });
+  const repeatPane = el('div', {}, el('div', { class: 'ctl-row' }, ...chips), el('label', {}, 'ความถี่ ', speed));
+  const macroPane = el('div', {}, el('p', { class: 'hint' }, 'กดช่องตามลำดับที่ต้องการ (ช่องเดิมซ้ำได้) แล้วตั้งเวลารอหลังแต่ละขั้น'), el('div', { class: 'ctl-row' }, ...adders), list, el('label', {}, loop, ' วนซ้ำ (ไม่ติ๊ก = เล่นครั้งเดียว)'));
+  const tabs = [['repeat', 'กดสกิลซ้ำ'], ['macro', 'มาโคร']].map(([m, t]) => el('button', { class: 'ctl', onclick: () => pick(m) }, t));
+  const pick = (m) => { mode = m; repeatPane.hidden = m !== 'repeat'; macroPane.hidden = m !== 'macro'; tabs.forEach((b, i) => { const on = (i === 1) === (m === 'macro'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); };
+  const problem = el('p', { class: 'hint', role: 'alert' }, '');
+  const save = async (on) => {
+    const r = await dash.invoke('spam-set', a.id, { on, mode, slots: [...picks], everyMs: +speed.value, steps, loop: loop.checked }).catch(() => ({ ok: false, error: 'บันทึกไม่สำเร็จ' }));
+    if (r && r.ok === false) { problem.textContent = r.error; return; } // the dialog stays so it can be put right
+    closeModal(); // the button on the account shows the new state
+  };
+  dash.invoke('spam-slots', a.id).then((found) => {
+    for (const x of found || []) { const b = chips[x.slot - 1]; if (!b || !x.name) continue; names.set(x.slot, x.name); b.textContent = `${label(x.slot)}${x.auto ? '' : ' (AUTO ไม่ใช้)'}`; }
+    draw();
+  }).catch(() => {});
+  draw(); pick(mode);
+  openModal(`⚡ สกิลและมาโคร · ${a.name}`, [
+    el('p', { class: 'hint' }, 'โปรแกรมกดเฉพาะปุ่มสกิลบนแถบสกิล ใช้ได้ทั้งตอน AUTO เปิดและปิด ไม่เปิด AUTO ไม่เลือกเป้าหมาย ไม่สั่งเดิน · คูลดาวน์เป็นไปตามเกม'),
+    el('div', { class: 'ctl-row' }, ...tabs), repeatPane, macroPane, problem,
+    el('p', { class: 'hint' }, 'พักเองตอนตาย พักจอ เดินทาง ฝากคลัง พิมพ์ในเกม หรือมีหน้าต่างยืนยันเปิดอยู่ · ตั้งแยกต่อบัญชี'),
     el('div', { class: 'ctl-row' },
-      el('button', { class: 'primary', onclick: () => save(true) }, picks.size || cur.on ? '✓ เปิด / บันทึก' : '✓ เปิด'),
-      el('button', { class: 'ctl', onclick: () => save(false) }, '■ ปิด')),
+      el('button', { class: 'primary', onclick: () => save(true) }, '▶ เปิด'),
+      el('button', { class: 'ctl', onclick: () => save(false) }, '■ หยุด')),
   ]);
 }
 
@@ -1021,8 +1043,8 @@ function renderControls(a) {
       el('button', { class: 'ctl' + (a.premium ? ' on' : ''), title: 'Premium ของบัญชีนี้: ใช้ตัดสินใจหลายระบบ (เกิดที่เดิม วาร์ปฟรี ซื้อ/ขายผ่าน HUD วาร์ปเข้าเมืองก่อนบอสโลก) · กดเพื่อสลับ: อัตโนมัติ (ตามที่เกมบอก) → มี → ไม่มี',
         onclick: () => dash.invoke('account-premium', a.id, a.premiumMode === 'auto' || !a.premiumMode ? 'yes' : a.premiumMode === 'yes' ? 'no' : 'auto') },
         `👑 Premium: ${a.premiumMode === 'yes' ? 'มี (ตั้งเอง)' : a.premiumMode === 'no' ? 'ไม่มี (ตั้งเอง)' : `อัตโนมัติ · ${a.premiumGame === true ? 'มี' : a.premiumGame === false ? 'ไม่มี' : 'ยังไม่รู้ = ถือว่ามี'}`}`),
-      el('button', { class: 'ctl' + (a.spam && a.spam.on ? ' on' : ''), title: 'กดปุ่มสกิลที่เลือก (1–9) ซ้ำๆ ให้ร่ายทันทีที่พร้อม ระหว่างที่ AUTO ตีอยู่' + (a.spam && a.spam.on && a.spam.state ? ` · ตอนนี้: ${a.spam.state}` : ''), onclick: () => openSpam(a) },
-        a.spam && a.spam.on ? `⚡ สแปมสกิล ${a.spam.slots.join(' ')}${a.spam.state && a.spam.state !== 'กดอยู่' ? ' · ' + a.spam.state : ''}` : '⚡ สแปมสกิล'),
+      el('button', { class: 'ctl' + (a.spam && a.spam.on ? ' on' : ''), title: 'กดสกิลซ้ำหรือเล่นมาโคร ใช้ได้แม้ปิด AUTO' + (a.spam && a.spam.on && a.spam.state ? ` · ตอนนี้: ${a.spam.state}` : ''), onclick: () => openSpam(a) },
+        a.spam && a.spam.on ? `⚡ ${a.spam.mode === 'macro' ? 'มาโคร' : `สแปมสกิล ${a.spam.slots.join(' ')}`}${a.spam.state ? ' · ' + a.spam.state : ''}` : a.spam && a.spam.state === 'จบแล้ว' ? '⚡ มาโครจบแล้ว' : '⚡ สกิล / มาโคร'),
       el('button', { class: 'ctl', title: 'เลือกแมพปลายทาง แล้วเลือกวาร์ปหรือเดินตามที่แผนที่โลกของเกมมีให้', onclick: () => openTravel(a) }, '🧭 เดินทาง'),
       farmButtons(a),
       a.autoRespawn ? el('span', { class: 'ctl-chip' + (a.autoRespawn.on ? ' on' : ''), title: a.autoRespawn.on ? 'ตัวเลือก "เกิดที่เดิมอัตโนมัติ" ของเกมเปิดอยู่ · ตายตอน AUTO ในแมพฟิลด์ = ลุกที่เดิม' : 'เปิดตัวเลือกของเกมไม่ได้' }, a.autoRespawn.on ? `↺ เกิดที่เดิม: เปิด${a.autoRespawn.count ? ` (${a.autoRespawn.count} ครั้ง)` : ''}` : (a.autoRespawn.why === 'premium' ? '↺ เกิดที่เดิม: ต้อง Premium' : '↺ เกิดที่เดิม: -')) : null,

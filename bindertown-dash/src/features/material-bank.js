@@ -84,35 +84,53 @@ HUB.walkToSpot = async function walkToSpot(id, g, map, target, returning, check)
 
 // manual.confirmed (Map item -> quantity): the player pressed "deposit" and confirmed that list. No weight threshold, no
 // automatic-round switches, and the character stays at the bank: going back is the player's own button.
-HUB.materialBank = async function materialBank(id, g, manual = null) {
+// owned (the per-account switch "ใกล้เต็มให้ฝากแล้วกลับ" and its button): { now } — the switch alone allows the deposit AND the walk, AUTO may be
+// on or off; bagAuto / materialBank / materialWalk are not asked. An account that never chose the switch keeps the old global settings.
+HUB.materialBank = async function materialBank(id, g, manual = null, owned = null) {
+  const startedAt = Date.now();
   const settings = () => HUB.store.data.settings;
-  const heavy = () => !!manual || g.data.stats.weightPct >= (settings().weightFullPct ?? 90);
-  const preview = !heavy();
+  const heavy = () => !!manual || !!owned?.now || g.data.stats.weightPct >= (settings().weightFullPct ?? 90);
+  const preview = !owned && !heavy();
   const rows = (bankKnown) => rowsFor(id, a, manual?.confirmed, bankKnown);
   const a = g.adapter;
   const account = HUB.account(id);
-  const safe = () => HUB.mayAct(g, manual ? 'manual' : 'material') && account && HUB.account(id) === account && HUB.games.get(id) === g && g.adapter === a && g.inGame && !g.demo && g.status === 'online' &&
-    !g.data.stats.dead && !g.humanCheck && !HUB.atWindow(g) && !HUB.inRaid(g) && !HUB.WORLD_ARENAS.has(HUB.mapOf(g));
-  const enabled = () => !!manual || (settings().bagAuto !== false && settings().materialBank === true);
+  // the round belongs to the character and the game window it started with: no command goes for anyone else
+  const who = () => String(g.data.stats.name || '');
+  const char = who(), win = g.win;
+  const same = () => account && HUB.account(id) === account && HUB.games.get(id) === g && g.adapter === a && g.win === win && who() === char;
+  // switching the deposit off cancels the round under way for good (switching it on again gives nothing back to it)
+  const cancelAt = g.depositCancel || 0;
+  const cancelled = () => !manual && (g.depositCancel || 0) !== cancelAt;
+  const safe = () => HUB.mayAct(g, manual ? 'manual' : 'material') && same() && g.inGame && !g.demo && g.status === 'online' &&
+    !g.data.stats.dead && !g.humanCheck && !(owned ? HUB.handsSince(g, startedAt) : HUB.atWindow(g)) && !HUB.inRaid(g) && !HUB.WORLD_ARENAS.has(HUB.mapOf(g));
+  // the account's own switch wins over the global settings once it has been chosen (on: its own round does it; off: none)
+  const enabled = () => !!manual || (!cancelled() && (owned ? !!owned.now || account?.depositAuto === true
+    : account?.depositAuto === undefined && settings().bagAuto !== false && settings().materialBank === true));
+  if (owned && !heavy()) return { ok: false, moved: 0, reason: 'ยังไม่ถึงเกณฑ์ฝาก' };
   if (manual ? g.bagBusy || !safe() || g.travelling || !a?.inv
     : !enabled() || (preview && (!(g.data.stats.weightPct >= 80) || Date.now() < g.bankPreviewAt)) || g.bagBusy || !safe() || HUB.driverOf(g) || g.travelling ||
-      Date.now() < g.bankRetryAt || !a?.inv || !stacks(a).length) return manual ? { ok: false, moved: 0, reason: 'ตอนนี้ฝากไม่ได้ (เกมไม่พร้อม ตัวละครตาย หรือมีผู้เล่นอยู่หน้าเกม)' } : undefined;
-  const origin = HUB.mapOf(g); const startedAt = Date.now();
+      (!owned && Date.now() < g.bankRetryAt) || !a?.inv || !stacks(a).length) {
+    if (owned) return { ok: false, moved: 0, reason: a?.inv && !stacks(a).length ? 'ไม่มีวัตถุดิบที่ฝากได้' : 'รอ: เกมไม่พร้อม กำลังเดินทาง หรือมีงานอื่นของบัญชีนี้' };
+    return manual ? { ok: false, moved: 0, reason: 'ตอนนี้ฝากไม่ได้ (เกมไม่พร้อม ตัวละครตาย หรือมีผู้เล่นอยู่หน้าเกม)' } : undefined;
+  }
+  const origin = HUB.mapOf(g);
   // the player's stop (dashboard / game) or switching the collecting off during the round: AUTO is not turned on again
-  const noResume = () => (g.userStopAt || 0) >= startedAt || (g.gatherOffAt || 0) >= startedAt;
+  const noResume = () => cancelled() || (g.userStopAt || 0) >= startedAt || (g.gatherOffAt || 0) >= startedAt;
   // Existing entitlement only. Never open a purchase dialog or buy a vault.
   const unavailable = Error('อ่านคลังจากจุดนี้ไม่ได้');
   const denied = Error('เกมไม่อนุญาตให้ฝากจากจุดนี้');
-  if (!HUB.isFieldMap(origin) && !HUB.isTown(origin)) return manual ? { ok: false, moved: 0, reason: 'ฝากจากแมพนี้ไม่ได้' } : undefined;
+  if (!HUB.isFieldMap(origin) && !HUB.isTown(origin)) return manual || owned ? { ok: false, moved: 0, reason: 'ฝากจากแมพนี้ไม่ได้' } : undefined;
   g.bagBusy = true;
   g.materialTrip = true;
+  if (owned) g.depositOwner = { at: startedAt }; // the auditor lets this round (and only it) deposit and walk
   if (preview) g.bankPreviewAt = Date.now() + 10 * 60000;
+  g.bankLive = !manual && !preview; // a round the deposit switch can cancel
   const receipts = [];
   const noMatch = 'ไม่มีรายการตามกฎฝาก หรือคลังไม่มีที่ว่าง';
-  let moved = 0, kinds = 0, reason = '', home = null, resume = false;
+  let moved = 0, kinds = 0, reason = '', home = null, resume = false, channel = null;
   const remote = () => !home && a.remoteBankUntil > Date.now();
   const check = () => { if (!safe()) throw Error('หยุดเพราะสถานะเกมเปลี่ยนหรือผู้เล่นกลับมา'); };
-  const active = () => !!manual || (enabled() && settings().materialWalk === true);
+  const active = () => !!manual || (enabled() && (!!owned || settings().materialWalk === true));
   async function waitFor(test, rounds, ms, message) {
     for (let i = 0; i < rounds; i++) {
       check();
@@ -165,7 +183,11 @@ HUB.materialBank = async function materialBank(id, g, manual = null) {
     const spot = await position(g);
     check();
     if (!active() || !heavy() || !rows(false).length || ui.sleeping || !valid(spot) || spot.map !== origin || HUB.mapOf(g) !== origin ||
-        (!manual && HUB.isFieldMap(origin) && ui.auto !== true)) throw Error('รอ AUTO ฟาร์มและพิกัดที่ยืนยันได้');
+        (!manual && !owned && HUB.isFieldMap(origin) && ui.auto !== true)) throw Error(owned ? 'รอพิกัดที่ยืนยันได้' : 'รอ AUTO ฟาร์มและพิกัดที่ยืนยันได้');
+    // the game's own CH chip; null = it cannot be read, and then only map and position are checked on the way back
+    const ch = await HUB.readChannel?.(g) ?? null;
+    check();
+    channel = ch;
     resume = ui.auto === true;
     home = spot;
     if (resume && !await HUB.setAuto(id, false)) throw Error('พัก AUTO ไม่สำเร็จ');
@@ -179,7 +201,7 @@ HUB.materialBank = async function materialBank(id, g, manual = null) {
   async function depositHere() {
     const done = new Set(receipts.map(r => r.key));
     for (const { key } of rows(true).filter(r => !done.has(r.key)).slice(0, 20 - kinds)) {
-      if (!enabled() || (!manual && g.data.stats.weightPct < (settings().bagAt ?? 60))) break;
+      if (!enabled() || (!manual && !owned && g.data.stats.weightPct < (settings().bagAt ?? 60))) break;
       const viaRemote = remote();
       if (!viaRemote && !nearby(await HUB.findNpc(g, { act: 'bank' }))) throw denied;
       check();
@@ -222,21 +244,29 @@ HUB.materialBank = async function materialBank(id, g, manual = null) {
     try {
       if (home && !manual) {
         await travel(origin, true);
+        // back to the channel it left (free, the game's own menu), before the walk to the exact spot
+        if (channel && await HUB.readChannel(g) !== channel) await HUB.switchChannel(id, g, channel, check);
         await approach(origin, home, true);
+        if (channel && await HUB.readChannel(g) !== channel) throw Error(`ยังยืนยัน CH${channel} ไม่ได้`);
         check();
-        if (resume && noResume()) reason = [reason, 'ไม่เปิด AUTO คืน เพราะคุณสั่งหยุดหรือปิดการเก็บ'].filter(Boolean).join(' · ');
+        if (resume && noResume()) reason = [reason, `ไม่เปิด AUTO คืน เพราะคุณสั่งหยุดหรือปิด${cancelled() ? 'การฝาก' : 'การเก็บ'}`].filter(Boolean).join(' · ');
         else if (resume) {
           if (!await HUB.setAuto(id, true, { unlessSleeping: true })) throw Error('เปิด AUTO คืนไม่ได้');
           await waitFor(async () => (await HUB.liveUi(id)).auto === true, 10, 250, 'ยืนยันการเปิด AUTO คืนไม่ได้');
         }
-      } else if (manual && resume && !noResume() && HUB.mapOf(g) === origin) {
+      } else if (manual && resume && same() && !noResume() && HUB.mapOf(g) === origin) {
         // the player's deposit ended without leaving the farm map: the pause for the walk is undone
         await HUB.setAuto(id, true, { unlessSleeping: true });
       }
-    } catch (e) { reason += ' กลับจุดฟาร์มไม่สำเร็จ ' + e.message; }
+    } catch (e) {
+      reason += ' กลับจุดฟาร์มไม่สำเร็จ ' + e.message;
+      // the spot is kept for the "กลับไปฟาร์มจุดเดิม" button
+      if (owned && home && account === HUB.account(id)) { account.farmSpot = { char, map: origin, x: home.x, y: home.y, ...(channel ? { ch: channel } : {}), auto: resume && !noResume(), pending: true }; HUB.store.save(); }
+    }
     finally {
       if (home) g.travelling = null;
-      g.materialTrip = false; g.bagBusy = false;
+      if (owned) g.depositOwner = null;
+      g.materialTrip = false; g.bagBusy = false; g.bankLive = false;
       if (!preview && !manual) g.bankRetryAt = Date.now() + (home || reason ? 10 : 1) * 60000;
     }
     if (preview) {
@@ -250,7 +280,7 @@ HUB.materialBank = async function materialBank(id, g, manual = null) {
       const why = ['ฝากวัตถุดิบ ' + moved + ' ชิ้น (' + kinds + ' ชนิด)', reason].filter(Boolean).join(' · ');
       g.sysBag = { at: Date.now(), ok: !!moved && !reason, why };
       g.data.log('other', '🏦 ' + why);
-      if (reason && reason !== noMatch && !manual) {
+      if (reason && reason !== noMatch && !manual && !owned?.now) {
         const sent = g.bankNoticeAt || (g.bankNoticeAt = new Map()); const k = reason.trim().replace(/\d+/g, '#');
         if (reason.includes('กลับจุดฟาร์มไม่สำเร็จ') || Date.now() - (sent.get(k) || 0) >= NOTICE_EVERY) {
           sent.set(k, Date.now()); HUB.notify(id, 'bag', '🏦 ' + why);
@@ -260,4 +290,64 @@ HUB.materialBank = async function materialBank(id, g, manual = null) {
     }
   }
   return { ok: !!moved && !reason, moved, kinds, reason };
+};
+
+// ---------- "ใกล้เต็มให้ฝากแล้วกลับ": the per-account switch, its button and its own round ----------
+// One round per account at a time; it does not depend on the bag run, on AUTO or on the collecting plan. It waits while something else
+// drives the account or a hand is on the game, and after a round that moved nothing it waits for something relevant to change.
+const HAND_QUIET_MS = 20000;
+const depositNote = (g, text, busy = false) => { const d = g.deposit || (g.deposit = { text: '', busy: false }); if (d.text !== text || d.busy !== busy) { d.text = text; d.busy = busy; HUB.pushState?.(); } };
+// what a new attempt could find different: the kinds that can go, the rules for them, the vaults and their fill
+const signature = (id, g) => JSON.stringify([stacks(g.adapter).map(([k]) => k).sort(), policy(id), (g.adapter.bank?.vaults || []).map((v) => v.length), HUB.account(id)?.depositAuto]);
+HUB.depositState = (id) => {
+  const a = HUB.account(id); const d = HUB.games.get(id)?.deposit;
+  return { on: a?.depositAuto === true, chosen: a?.depositAuto !== undefined, text: d?.text || '', busy: !!d?.busy };
+};
+HUB.depositSet = function depositSet(id, on) {
+  const a = HUB.account(id);
+  if (!a) return { ok: false, error: 'ไม่พบบัญชี' };
+  a.depositAuto = !!on; HUB.store.save();
+  const g = HUB.games.get(id);
+  if (g && !on) {
+    g.depositCancel = (g.depositCancel || 0) + 1;
+    // the macro this round is holding does not come back by itself; the player may start it again
+    if (g.bankLive && HUB.spamCfg?.(id).on) { HUB.spamSet(id, { on: false }); g.spamState = 'หยุด: ยกเลิกรอบฝาก'; }
+  }
+  if (g) { g.depositRest = null; if (!g.depositBusy) depositNote(g, ''); }
+  HUB.pushState?.();
+  return { ok: true, text: on ? 'เปิดแล้ว · ใกล้เต็มจะฝากแล้วกลับจุดเดิม' : 'ปิดแล้ว' };
+};
+async function depositRound(id, g, now) {
+  g.depositBusy = true; depositNote(g, 'กำลังฝากแล้วกลับ', true);
+  let r;
+  try { r = await HUB.materialBank(id, g, null, { now }); } catch (e) { r = { ok: false, moved: 0, reason: e.message }; }
+  const moved = r?.moved || 0; const why = r?.reason || '';
+  g.depositBusy = false;
+  if (g.adapter?.inv) g.depositRest = { sig: signature(id, g), until: Date.now() + (moved ? 2 : 30) * 60000 };
+  depositNote(g, moved ? `ฝากแล้ว ${moved} ชิ้น${why ? ' · ' + why : ' · กลับจุดเดิมแล้ว'}` : why || 'ไม่ได้ฝาก');
+  return r;
+}
+// the button: the same round now, also under the weight threshold
+HUB.depositNow = async function depositNow(id) {
+  const { g, error } = HUB.tripReady(id);
+  if (error) return { ok: false, error };
+  if (g.depositBusy) return { ok: false, error: 'กำลังฝากอยู่' };
+  if (!g.adapter?.inv) return { ok: false, error: 'ยังอ่านกระเป๋าไม่ได้' };
+  if (!stacks(g.adapter).length) return { ok: false, error: 'ไม่มีวัตถุดิบที่ฝากได้' };
+  HUB.farmPlanStop?.(id, 'ผู้เล่นสั่งฝากของเอง');
+  depositRound(id, g, true); // goes on by itself; its progress is in the state
+  return { ok: true, text: 'เริ่มฝากแล้ว' };
+};
+HUB.depositTick = async function depositTick() {
+  const rounds = [];
+  for (const [id, g] of HUB.openGames()) {
+    if (HUB.account(id)?.depositAuto !== true || g.depositBusy || !HUB.playing(g) || !g.adapter?.inv) continue;
+    const at = HUB.store.data.settings.weightFullPct ?? 90; const w = Number(g.data.stats.weightPct);
+    if (!(w >= at)) { g.depositRest = null; continue; }
+    if (g.data.stats.dead || g.humanCheck || g.travelling || g.bagBusy || HUB.driverOf(g)) { depositNote(g, 'รอเดินทางหรืองานอื่นของบัญชีนี้'); continue; }
+    if (HUB.handsSince(g, Date.now() - HAND_QUIET_MS)) { depositNote(g, 'รอคุณหยุดควบคุมเกม'); continue; }
+    if (g.depositRest && Date.now() < g.depositRest.until && g.depositRest.sig === signature(id, g)) continue;
+    rounds.push(depositRound(id, g, false));
+  }
+  await Promise.all(rounds);
 };

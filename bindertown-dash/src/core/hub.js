@@ -30,6 +30,8 @@ H.HANDS_MS = 3 * 60000;
 
 H.atWindow = (g, now = Date.now()) => !!(g && ((g.embedHandsAt && now - g.embedHandsAt < H.HANDS_MS)
   || (g.win && !g.win.isDestroyed() && g.win.isFocused() && g.handsAt && now - g.handsAt < H.HANDS_MS)));
+// a real hand on the game window after moment t (a window that is only visible, or focused long ago, is not a hand)
+H.handsSince = (g, t) => !!(g && ((g.embedHandsAt || 0) > t || (g.win && !g.win.isDestroyed() && g.win.isFocused() && (g.handsAt || 0) > t)));
 // the character's name as the player knows it
 H.charName = (id, g) => (g && g.data && g.data.stats && g.data.stats.name) || ((H.account && H.account(id)) || {}).name || String(id);
 // at a world boss arena or in a raid: no market or bag work there

@@ -691,7 +691,8 @@ async function remoteCommand(text, ctx = {}) {
       const on = /^(on|เปิด)$/i.test(onoff);
       const slots = keys ? keys.split(/[,]+/).map(Number) : cur.slots;
       if (on && !slots.filter((x) => x >= 1 && x <= 9).length) return 'บอกช่องสกิลด้วย เช่น /spam 1 on 1,2,3';
-      const c = HUB.spamSet(id, { on, slots, everyMs: ms || cur.everyMs });
+      const c = HUB.spamSet(id, { on, slots, everyMs: ms || cur.everyMs, ...(on && cur.mode === 'macro' ? { mode: 'repeat' } : {}) });
+      if (c.ok === false) return c.error;
       return `${c.on ? '✅ กดสกิลเอง' : '⬜ หยุดกดสกิล'} · ${HUB.rt(id).data.stats.name || HUB.account(id).name} · ช่อง ${c.slots.join(',') || '-'} · ทุก ${c.everyMs} ms`;
     }
     case '/refine': {

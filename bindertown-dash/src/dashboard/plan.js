@@ -71,6 +71,12 @@ function planQueue(d) {
 }
 // เก็บทรัพยากร: the state comes with the account (gather.js); a click waits for the app's answer like the switches above
 const GATHER_PHASE = { off: ['ปิดอยู่', 'off'], wait: ['รอ', 'ok'], collecting: ['กำลังเก็บ', 'ok'], banking: ['กำลังฝาก', 'ok'], blocked: ['ติดขัด', 'warn'] };
+async function depositDo(action, arg) {
+  const id = selected;
+  const r = await dash.invoke('deposit', id, action, arg).catch(() => ({ ok: false, error: 'ทำไม่สำเร็จ' }));
+  planMsg = !r || !r.ok ? (r && r.error) || 'ทำไม่สำเร็จ' : r.text || '';
+  planRev++; renderPlan();
+}
 async function gatherDo(action, arg) {
   const id = selected;
   const r = await dash.invoke('gather', id, action, arg).catch(() => ({ ok: false, error: 'ทำไม่สำเร็จ' }));
@@ -108,6 +114,7 @@ function planSwitch(id, title, note, on, disabled, save) {
 function planSwitches(a, d, run) {
   const ok = !!(d && d.ok); const hunt = ok && !!d.plan.hunt; const p = a.pvp || {};
   const queued = ok ? d.plan.bosses.length : 0;
+  const dep = a.deposit || { on: false, chosen: false, text: '', busy: false };
   return [
     el('div', { class: 'pairline pvp-row' }, planSwitch('plan-toggle', 'ฟาร์มตามแผน', run.running ? 'แผนทำงานอยู่' : 'ปิดอยู่ · ตั้งแผนแล้วเปิดเพื่อเริ่ม',
       run.running, !run.running && !ok, (on) => planDo(on ? 'start' : 'stop'))),
@@ -117,6 +124,10 @@ function planSwitches(a, d, run) {
     el('div', { class: 'pairline pvp-row' }, planSwitch('plan-pvp', 'กลับฟาร์มหลังตายใน CH10',
       pvpLine(a) || (p.on ? 'CH10: เกิดในเมือง → กลับแมพและจุดเดิม → ฟาร์มต่อ' : 'ปิดอยู่ · ใช้การเกิดแบบเดิม'), !!p.on, false, (on) => planDo('pvp', on)),
       p.active ? el('button', { id: 'plan-pvp-stop', class: 'btn danger', onclick: () => planDo('pvpStop') }, 'หยุดกลับ') : null),
+    el('div', { class: 'pairline pvp-row' }, planSwitch('plan-deposit', 'ใกล้เต็มให้ฝากแล้วกลับ',
+      dep.text || (dep.on ? 'ถึงเกณฑ์น้ำหนัก → เดินไปคลังทางฟรี → ฝากวัตถุดิบ → กลับจุดเดิม' : dep.chosen ? 'ปิดอยู่' : 'ยังไม่ได้เลือก · ใช้การตั้งค่าเดิมของโปรแกรม'),
+      dep.on, false, (on) => depositDo('set', on)),
+      el('button', { id: 'plan-deposit-now', class: 'btn soft', disabled: dep.busy ? '' : null, onclick: () => depositDo('now') }, dep.busy ? 'กำลังฝาก…' : 'ฝากแล้วกลับตอนนี้')),
   ];
 }
 function renderPlan() {
@@ -129,7 +140,7 @@ function renderPlan() {
   if (seen !== planSeen) { planSeen = seen; loadPlan(); }
   const d = planFor === a.id ? planData : null;
   const run = a.plan || { running: false, phase: 'off', note: '' }; const [label, tone] = PHASE[run.phase] || PHASE.off;
-  redraw($('#plan-status'), JSON.stringify([a.id, run, a.pvp, planMsg, planRev, d && d.ok, d && d.error, d && d.ok && [d.plan.hunt, d.plan.bosses.length]]), () => [
+  redraw($('#plan-status'), JSON.stringify([a.id, run, a.pvp, a.deposit, planMsg, planRev, d && d.ok, d && d.error, d && d.ok && [d.plan.hunt, d.plan.bosses.length]]), () => [
     el('div', { class: 'plan-head' }, el('span', { class: `status ${tone}` }, label), el('p', { role: 'status' }, [run.note, planMsg].filter(Boolean).join(' · '))),
     ...planSwitches(a, d, run),
     d && !d.ok ? el('p', { class: 'hint' }, d.error) : null,

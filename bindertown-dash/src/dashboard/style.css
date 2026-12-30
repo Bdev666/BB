@@ -460,3 +460,6 @@ body.sleeping-view .stage, body.sleeping-view .rail { visibility: hidden; }
 .night-card h4 { margin: 0 0 6px; }
 .night-card p { margin: 4px 0; }
 .night-drops { margin: 2px 0 6px 18px; padding: 0; font-size: .92em; }
+
+.spam-steps { margin: 8px 0; padding-left: 22px; max-height: 240px; overflow: auto; }
+.spam-steps input[type="number"] { width: 80px; }

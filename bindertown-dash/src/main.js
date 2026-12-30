@@ -107,7 +107,7 @@ function publicState() {
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
         driver: (() => { const d = HUB.driverOf(g); return d ? HUB.DRIVE_TH[d] : ''; })(),
         deaths: HUB.deathCost(a.id, g),
-        plan: HUB.farmPlanState(a.id), pvp: HUB.pvpState(a.id), gather: HUB.gatherState(a.id), trip: g.trip || null, lastActionAt: HUB.lastAction(g) || null, mapName: g.inGame ? HUB.mapName(HUB.mapOf(g)) : '',
+        plan: HUB.farmPlanState(a.id), pvp: HUB.pvpState(a.id), gather: HUB.gatherState(a.id), deposit: HUB.depositState(a.id), trip: g.trip || null, lastActionAt: HUB.lastAction(g) || null, mapName: g.inGame ? HUB.mapName(HUB.mapOf(g)) : '',
         farmSpot: (() => { const spot = HUB.farmSpot(a.id, g); return spot ? { map: spot.map, name: HUB.mapName(spot.map) } : null; })(),
         autoRespawn: g.autoRespawn ? { on: !!g.autoRespawn.on, why: g.autoRespawn.why || '', count: g.autoRespawns || 0 } : null,
         alerts: [...g.alerts],
@@ -298,6 +298,7 @@ function openGame(id, opts = {}) {
   win.on('focus', () => { const r = HUB.rt(id); r.focusAt = r.handsAt = Date.now(); });
   win.on('blur', () => { HUB.rt(id).focusAt = Date.now(); });
   win.on('closed', () => {
+    HUB.spamEnd?.(id); // the macro or key repeat started for this window ends with it
     HUB.games.set(id, { ...blankRuntime(), accId: id }); // accId too: without it a boss fight was logged for "acc undefined"
     updateSleepBlocker();
     HUB.pushState();
@@ -1354,6 +1355,11 @@ function registerIpc() {
     const { done, ...r } = await HUB.farmPlanStart(id); // goes on by itself; its progress is in the state
     return r;
   });
+  handle('deposit', async (id, action, arg) => {
+    if (action === 'set') return HUB.depositSet(id, arg === true);
+    if (action === 'now') return HUB.depositNow(id);
+    return { ok: false, error: 'ไม่รู้จักคำสั่ง' };
+  });
   handle('gather', async (id, action, arg) => {
     if (action === 'set') return HUB.gatherSet(id, arg || {});
     if (action === 'mark') return HUB.gatherMark(id);
@@ -1655,6 +1661,7 @@ app.whenReady().then(() => {
     ['farm plan: farm spot and mini boss queue', detach(() => HUB.farmPlanTick()), 3000, 5000],
     ['CH10 PvP return: channel and spot while farming', detach(() => HUB.pvpTick()), 3000, 5000],
     ['gather: collecting check, one deposit round when heavy, back to the spot', detach(() => HUB.gatherTick()), 5000, 8000],
+    ['deposit switch: near full -> deposit and back', detach(() => HUB.depositTick()), 10000, 12000],
     ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
     ['game data from the wiki', () => HUB.gameDataTick(), 6 * 3600000, 60000],
   ];
