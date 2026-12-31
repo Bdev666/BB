@@ -1,14 +1,31 @@
 const HUB = require('../core/hub');
+require('./auto-window');
 
 // ---------- respawn in place when dead while hidden (Premium) ----------
 // The game has its own "Auto Respawn" option (AUTO settings, Premium): dying in a field map with AUTO on
 // = up again on the spot for a Gold fee. BinderDash ticks that option for every account (through the
 // game's own checkbox, so the game saves it and tells the server), and as a backup presses the game's
 // respawn button when a hidden character still lies dead (other maps, AUTO off).
-const AUTO_RESPAWN_JS = (premium) => `(() => { const c = document.getElementById('au-respawn'); if (!c) return { ok: false, why: 'none' };
+const OLD_AUTO_RESPAWN_JS = (premium) => `(() => { const c = document.getElementById('au-respawn'); if (!c) return { ok: false, why: 'none' };
   if (c.checked) return { ok: true, on: true };
   let unlocked = false; if (c.disabled) { if (!${premium ? 'true' : 'false'}) return { ok: false, why: 'premium' }; c.disabled = false; unlocked = true; }
   c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); return { ok: true, on: c.checked, changed: true, unlocked }; })()`;
+// five-page layout: ฟื้นฟู › [data-awsw="autoRespawn"]. The saved setting is read first, so the window opens only when it is
+// off, and never under the player's hands.
+const AUTO_RESPAWN_JS = (premium, mayOpen) => `(() => {
+  if (!document.getElementById('autowin')) return ${OLD_AUTO_RESPAWN_JS(premium)};
+  try { const saved = Object.keys(localStorage).filter((k) => /\\.pref\\.autoCfg$/.test(k)).map((k) => JSON.parse(localStorage.getItem(k) || '{}'));
+    if (saved.length && saved.every((c) => c.autoRespawn === true)) return { ok: true, on: true }; } catch { /* read it from the window */ }
+  if (!${mayOpen ? 'true' : 'false'}) return { ok: false, why: 'busy' };
+  return ${HUB.autoWindowJS('heal', `
+    const sw = () => win.querySelector('.awpane [data-awsw="autoRespawn"]'); const b = sw();
+    if (!b) return { ok: false, why: 'none' };
+    if (b.getAttribute('aria-checked') === 'true') return { ok: true, on: true, opened: true };
+    if (b.disabled) return { ok: false, why: 'premium', opened: true };
+    await click('.awpane [data-awsw="autoRespawn"]');
+    const on = !!sw() && sw().getAttribute('aria-checked') === 'true';
+    return { ok: on, on, changed: on, opened: true, why: on ? '' : 'unconfirmed' };`)};
+})()`;
 // death loop: up on the spot, killed again, again (seen: 8 deaths in a minute, 5,000 G each).
 // 4 deaths within 2 minutes = turn the game's "respawn in place" off for this account for 10 minutes,
 // so the next death goes back to town like normal, and say so
@@ -17,10 +34,11 @@ async function ensureAutoRespawn(id) {
   const g = HUB.games.get(id);
   if (!g || !g.inGame || g.demo || !g.win || g.win.isDestroyed()) return;
   if (g.respawnPausedUntil && Date.now() < g.respawnPausedUntil) return; // death loop pause
-  if (g.autoRespawnAt && Date.now() - g.autoRespawnAt < 60000) return;
+  if (g.autoRespawnAt && Date.now() - g.autoRespawnAt < (g.autoRespawn?.opened ? 30 * 60000 : 60000)) return;
   g.autoRespawnAt = Date.now();
   const premium = HUB.isPremium(id, g);
-  let r; try { r = await g.win.webContents.executeJavaScript(AUTO_RESPAWN_JS(premium), true); } catch { return; }
+  let r; try { r = await g.win.webContents.executeJavaScript(AUTO_RESPAWN_JS(premium, !g.win.isFocused?.()), true); } catch { return; }
+  if (!r || r.why === 'busy') return;
   const before = g.autoRespawn && g.autoRespawn.on;
   g.autoRespawn = r;
   if (r.changed) { HUB.log.info(`acc ${id}: turned on the game's Auto Respawn (respawn in place)${r.unlocked ? ' · its box was greyed out by the game (drawn before Premium was known)' : ''}`); g.data.log('other', '↺ เปิด "เกิดที่เดิมอัตโนมัติ" ของเกมคืนให้แล้ว'); }

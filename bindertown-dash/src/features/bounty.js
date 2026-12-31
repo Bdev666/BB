@@ -1,4 +1,5 @@
 const HUB = require('../core/hub');
+require('./auto-window');
 
 // ---------- daily bounties (ค่าหัว): claim what is done, then go and hunt the next one ----------
 // Everything goes through the game's own hunt window: its list (map, monster, progress), its
@@ -48,7 +49,7 @@ HUB.answerWarpBox = async function answerWarpBox(id, g, stop = null) {
 };
 // the game's own AUTO settings "targets on this map" (one switch per monster kind, off = AUTO never hits it):
 // keep only the bounty monster on, or put back the ones BinderDash switched off. Bosses are left alone.
-const MOB_FILTER_JS = (mode, names, offNames = []) => `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
+const OLD_MOB_FILTER_JS = (mode, names, offNames = []) => `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const was = win.style.display === 'block'; if (!was) open.click();
   await wait(400);
@@ -69,11 +70,42 @@ const MOB_FILTER_JS = (mode, names, offNames = []) => `(async () => { const win 
   }
   if (!was) win.style.display = 'none';
   return { ok: true, changed, turnedOn, found: mode === 'only' ? found : true }; })()`;
+// five-page layout: the target page lists each monster kind as [data-awmobt="<id>"] (aria-pressed = AUTO hits it). The wanted
+// one must carry the exact name; with two of that name, the id decides. Success = the switches read back as wanted.
+// Saved lists hold ids here, names from the earlier layout: both are understood.
+const MOB_PAGE_BODY = (mode, names, offNames, wantId) => `
+  const mode = ${JSON.stringify(mode)}; const names = ${JSON.stringify(names)}; const offNames = ${JSON.stringify(offNames)}; const wantId = ${JSON.stringify(wantId)};
+  const rows = () => [...win.querySelectorAll('.awpane [data-awmobt]')].filter((b) => !b.querySelector('.r-boss'));
+  const key = (b) => b.dataset.awmobt; const label = (b) => ((b.querySelector('span b') || {}).textContent || '').trim();
+  const on = (b) => b.getAttribute('aria-pressed') === 'true';
+  const changed = []; const turnedOn = []; const ids = {}; for (const b of rows()) ids[label(b)] = key(b);
+  if (!rows().length) return { ok: mode === 'only', changed, turnedOn, found: false, why: 'no monster list (AUTO not in hunt mode?)' };
+  let target = null;
+  if (mode === 'only') {
+    const same = rows().filter((b) => label(b) === names[0]);
+    const hit = same.find((b) => key(b) === wantId) || (same.length === 1 ? same[0] : null);
+    if (!hit) return { ok: true, changed, turnedOn, found: false, ids };
+    target = key(hit);
+  }
+  const listed = (list, b) => list.includes(key(b)) || list.includes(label(b));
+  const wanted = (b) => (target ? key(b) === target : listed(names, b) ? true : listed(offNames, b) ? false : on(b));
+  const plan = rows().map((b) => [key(b), on(b), wanted(b)]);
+  for (const [k, was, want] of plan) {
+    if (was === want) continue;
+    await click('.awpane [data-awmobt="' + k + '"]');
+    const now = rows().find((b) => key(b) === k);
+    if (now && on(now) === want) (want ? turnedOn : changed).push(k);
+  }
+  const good = plan.every(([k, , want]) => rows().some((b) => key(b) === k && on(b) === want));
+  if (mode === 'only') return { ok: good, changed, turnedOn, found: good, ids, why: good ? '' : 'switches did not change' };
+  return { ok: good, changed: turnedOn, turnedOn: [], found: good };`;
+const MOB_FILTER_JS = (mode, names, offNames = []) => HUB.autoWindowJS('target', MOB_PAGE_BODY(mode, names, offNames, mode === 'only' ? MOB_BY_NAME[names[0]] || '' : ''), OLD_MOB_FILTER_JS(mode, names, offNames));
 async function bountyFilterOn(id, g, map, name) {
   let r; try { r = await g.win.webContents.executeJavaScript(MOB_FILTER_JS('only', [name]), true); } catch (e) { r = { ok: false, why: e.message }; }
-  if (r && r.ok && (r.changed.length || r.turnedOn?.length)) { const old = g.mobFilter && g.mobFilter.map === map ? g.mobFilter : {};
+  if (r && (r.changed?.length || r.turnedOn?.length)) { const old = g.mobFilter && g.mobFilter.map === map ? g.mobFilter : {};
     // a switch flipped back and forth ends where the player had it: it is in neither list
-    const on = new Set(old.names || []); const off = new Set(old.off || []);
+    const asId = (n) => r.ids?.[n] || n;
+    const on = new Set((old.names || []).map(asId)); const off = new Set((old.off || []).map(asId));
     for (const n of r.changed) if (!off.delete(n)) on.add(n);
     for (const n of r.turnedOn || []) if (!on.delete(n)) off.add(n);
     g.mobFilter = { map, names: [...on], off: [...off] }; HUB.store.data.mobFilter = { ...(HUB.store.data.mobFilter || {}), [id]: g.mobFilter }; HUB.store.save(); }
@@ -95,7 +127,14 @@ const MOB_SPOT_JS = (type) => `(() => { try { const g = window.__game; const me 
 // the game's AUTO range (AUTO settings: N tiles around the start point, or 0 = whole map); returns the old one
 const FARM_R_JS = (v) => `(() => { const box = document.getElementById('au-farm'); if (!box) return null; const on = box.querySelector('[data-farm].on'); const prev = on ? Number(on.dataset.farm) : null;
   const b = box.querySelector('[data-farm="' + ${JSON.stringify(String(v))} + '"]'); if (b && prev !== ${Number(v)}) b.click(); return prev; })()`;
-HUB.setFarmRange = async function setFarmRange(g, v) { try { return await g.win.webContents.executeJavaScript(FARM_R_JS(v), true); } catch { return null; } };
+// five-page layout: [data-awfarm="<tiles, 0 = whole map>"] on the target page. onlyFrom: change only while it still reads that
+HUB.farmRangeJS = (v, onlyFrom = null) => HUB.autoWindowJS('target', `
+  const read = () => { const b = win.querySelector('.awpane [data-awfarm][aria-checked="true"]'); return b ? Number(b.dataset.awfarm) : null; };
+  const prev = read(); if (prev === null) return null;
+  if (${JSON.stringify(onlyFrom)} !== null && prev !== ${JSON.stringify(onlyFrom)}) return null;
+  if (prev !== ${Number(v)}) { await click('.awpane [data-awfarm="${Number(v)}"]'); if (read() !== ${Number(v)}) return null; }
+  return prev;`, onlyFrom === null ? FARM_R_JS(v) : 'null');
+HUB.setFarmRange = async function setFarmRange(g, v) { try { return await g.win.webContents.executeJavaScript(HUB.farmRangeJS(v), true); } catch { return null; } };
 async function bountyRestore(g, id) {
   if (id != null) await bountyFilterOff(id, g); const B = g.bounty; if (B && B.prevFarm != null && g.win && !g.win.isDestroyed()) { await HUB.setFarmRange(g, B.prevFarm); B.prevFarm = null; } }
 async function bountyList(id) {
@@ -296,7 +335,7 @@ async function bountyStep(id) {
         looking = false;
         if (m === to) { clearInterval(watch); g.travelling = null;
           // AUTO on the moment it lands; the bounty step then keeps it to the bounty monster
-          await HUB.sleep(800); { const prev = await HUB.setFarmRange(g, 0); if (prev != null && prev !== 0 && g.bounty && g.bounty.prevFarm == null) g.bounty.prevFarm = prev; } await HUB.setAuto(id, true); g.bountyArrivedAt = Date.now(); HUB.log.info(`acc ${id}: bounty arrived at ${to} (${Math.round((Date.now() - t0) / 1000)} s)`); const kick = (n) => { if (g.bounty && g.bounty.busy && n < 40) { setTimeout(() => kick(n + 1), 500); return; } bountyStep(id).catch(() => {}); }; setTimeout(() => kick(0), 300); } // the step may be busy (another tick): try again shortly
+          await HUB.sleep(800); { const prev = await HUB.setFarmRange(g, 0); if (prev != null && prev !== 0 && g.bounty && g.bounty.prevFarm == null) g.bounty.prevFarm = prev; } if (HUB.store.data.settings.bountyOnlyTarget === false) await HUB.setAuto(id, true); g.bountyArrivedAt = Date.now(); HUB.log.info(`acc ${id}: bounty arrived at ${to} (${Math.round((Date.now() - t0) / 1000)} s)`); const kick = (n) => { if (g.bounty && g.bounty.busy && n < 40) { setTimeout(() => kick(n + 1), 500); return; } bountyStep(id).catch(() => {}); }; setTimeout(() => kick(0), 300); } // the step may be busy (another tick): try again shortly
       }, 1000);
       return;
     }
@@ -306,8 +345,12 @@ async function bountyStep(id) {
       // AUTO on at once over the whole map (it walks to the monsters itself), then keep it to the bounty monster.
       // (it used to walk to the monster with AUTO off first: up to 20 s more of standing around)
       { const prev = await HUB.setFarmRange(g, 0); if (prev != null && prev !== 0 && B.prevFarm == null) B.prevFarm = prev; } // whole map while on a bounty
+      if (HUB.store.data.settings.bountyOnlyTarget !== false) { // AUTO hits only the bounty monster, confirmed before it goes on
+        const r = await bountyFilterOn(id, g, cur.map, cur.name);
+        if (g.bounty !== B || !B.on) return;
+        if (!r?.ok || !r.found) { await HUB.setAuto(id, false); B.phase = 'pick'; B.note = `ยังยืนยันเป้าหมาย ${cur.name} ใน AUTO ไม่ได้ (ตรวจว่า AUTO อยู่โหมดล่ามอน) · ไม่เปิด AUTO`; return; }
+      }
       await HUB.setAuto(id, true);
-      if (HUB.store.data.settings.bountyOnlyTarget !== false) await bountyFilterOn(id, g, cur.map, cur.name); // AUTO hits only the bounty monster
       let spot = await HUB.pageRun(g, MOB_SPOT_JS(type), 'MOB_SPOT_JS');
       await HUB.setAuto(id, true); // the settings window can pause it: make sure
       B.phase = 'hunt';

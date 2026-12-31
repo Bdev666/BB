@@ -93,7 +93,7 @@ HUB.adviseFor = function adviseFor(id, g) {
     if (n >= 100) add('junkManual', 1, `ขยะมอนค้างในกระเป๋า ${fmt(n)} ชิ้น (กระเป๋า ${Math.round(Number(st.weightPct))}%)`, 'ไม่มี Premium: เกมไม่ให้ขายจากที่ไหนก็ได้และวาร์ปเข้าเมืองไม่ได้ โปรแกรมจึงขายให้ไม่ได้ · เดินไปขายที่ร้านค้าในเมืองเอง (กระเป๋าเต็ม = เก็บขยะเพิ่มไม่ได้ = รายได้หยุด) หรือเปิด Premium แล้วโปรแกรมจะขายให้เองตรงจุดที่ยืน', 'game');
   }
   // the game's own AUTO sell would sell Rare / Epic pieces with an Inscription (patch 10 Dec), which this app's guard keeps
-  if (HUB.gameSellRisk(g.gameSell)) add('gameSellIns', 1, 'AUTO ขายของเกมจะขายของ Rare/Epic ที่มี Inscription ทิ้ง', `ตั้งขาย ${g.gameSell.equip.join(' / ')} ไว้ แต่ "เก็บไว้เสมอ" ไม่ได้ติ๊ก "มี Inscription" · ตั้งแต่ 10 ธ.ค. เกมขายชิ้น Rare/Epic ที่มี Inscription ด้วย → หน้า AUTO ของเกม › ขายอัตโนมัติ › เก็บไว้เสมอ › ติ๊ก "มี Inscription"`, 'game');
+  if (HUB.gameSellRisk(g.gameSell)) add('gameSellIns', 1, 'AUTO ขายของเกมจะขายของ Rare/Epic ที่มี Inscription ทิ้ง', `ตั้งขาย ${g.gameSell.equip.join(' / ')} ไว้ แต่ "เก็บไว้เสมอ" ไม่ได้ติ๊ก "มี Inscription" · ตั้งแต่ 10 ธ.ค. เกมขายชิ้น Rare/Epic ที่มี Inscription ด้วย → หน้า AUTO ของเกม › ของดรอป › กันของดี › เปิด Inscription ในรายการไม่ขาย`, 'game');
   // what the player hid stays hidden (7 days)
   const hidden = (HUB.account(id) || {}).adviceHidden || {};
   return out.filter((a) => !(hidden[a.key] && hidden[a.key] > now)).sort((a, b) => a.prio - b.prio).slice(0, 8);
@@ -104,7 +104,7 @@ HUB.adviseFor = function adviseFor(id, g) {
 // Inscription is sold when Rare / Epic is ticked.
 const GAME_SELL_JS = `(() => { try { const k = Object.keys(localStorage).find((x) => /\\.pref\\.autoCfg$/.test(x)); if (!k) return { saved: false };
   const c = JSON.parse(localStorage.getItem(k) || '{}'); const f = c.sellFilter || {};
-  return { saved: true, on: !!c.autoSell, equip: Array.isArray(f.equip) ? f.equip : [], keep: Array.isArray(f.keep) ? f.keep : null }; } catch (e) { return null; } })()`;
+  return { saved: true, on: !!c.autoSell, equip: [...(Array.isArray(f.equip) ? f.equip : []), ...Object.values(f.slots || {}).flat()], keep: Array.isArray(f.keep) ? f.keep : null }; } catch (e) { return null; } })()`;
 HUB.gameSellRisk = (gs) => !!(gs && gs.on && gs.equip.some((r) => r === 'rare' || r === 'epic') && !(gs.keep || ['edition', 'look']).includes('ins'));
 // every 5 minutes: refresh the advice; the character sheet (a page read) at most every 30 minutes
 HUB.adviseTick = async function adviseTick() {

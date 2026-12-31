@@ -107,7 +107,7 @@ function publicState() {
         premium: HUB.isPremium(a.id, g), premiumMode: a.premium || 'auto', premiumGame: g.data && g.data.stats ? g.data.stats.premium : undefined,
         driver: (() => { const d = HUB.driverOf(g); return d ? HUB.DRIVE_TH[d] : ''; })(),
         deaths: HUB.deathCost(a.id, g),
-        plan: HUB.farmPlanState(a.id), pvp: HUB.pvpState(a.id), gather: HUB.gatherState(a.id), deposit: HUB.depositState(a.id), trip: g.trip || null, lastActionAt: HUB.lastAction(g) || null, mapName: g.inGame ? HUB.mapName(HUB.mapOf(g)) : '',
+        plan: HUB.farmPlanState(a.id), pvp: HUB.pvpState(a.id), gather: HUB.gatherState(a.id), deposit: HUB.depositState(a.id), worldBoss: HUB.worldBossTripState(a.id), trip: g.trip || null, lastActionAt: HUB.lastAction(g) || null, mapName: g.inGame ? HUB.mapName(HUB.mapOf(g)) : '',
         farmSpot: (() => { const spot = HUB.farmSpot(a.id, g); return spot ? { map: spot.map, name: HUB.mapName(spot.map) } : null; })(),
         autoRespawn: g.autoRespawn ? { on: !!g.autoRespawn.on, why: g.autoRespawn.why || '', count: g.autoRespawns || 0 } : null,
         alerts: [...g.alerts],
@@ -902,6 +902,7 @@ require('./features/farm-trip');
 require('./features/farm-plan');
 require('./features/pvp-return');
 require('./features/gather');
+require('./features/worldboss-trip');
 require('./features/gear-wishlist');
 require('./features/by-name');
 require('./features/assistant');
@@ -1360,6 +1361,11 @@ function registerIpc() {
     if (action === 'now') return HUB.depositNow(id);
     return { ok: false, error: 'ไม่รู้จักคำสั่ง' };
   });
+  handle('world-boss', async (id, action, arg) => {
+    if (action === 'set') return HUB.worldBossSet(id, arg || {});
+    if (action === 'return') return HUB.worldBossReturn(id);
+    return { ok: false, error: 'ไม่รู้จักคำสั่ง' };
+  });
   handle('gather', async (id, action, arg) => {
     if (action === 'set') return HUB.gatherSet(id, arg || {});
     if (action === 'mark') return HUB.gatherMark(id);
@@ -1662,6 +1668,7 @@ app.whenReady().then(() => {
     ['CH10 PvP return: channel and spot while farming', detach(() => HUB.pvpTick()), 3000, 5000],
     ['gather: collecting check, one deposit round when heavy, back to the spot', detach(() => HUB.gatherTick()), 5000, 8000],
     ['deposit switch: near full -> deposit and back', detach(() => HUB.depositTick()), 10000, 12000],
+    ['world boss: reminder, round trip on the live event', detach(() => HUB.worldBossTripTick()), 3000, 5000],
     ['delete old reports', () => HUB.selftest.prune(), 6 * 3600000, 120000],
     ['game data from the wiki', () => HUB.gameDataTick(), 6 * 3600000, 60000],
   ];

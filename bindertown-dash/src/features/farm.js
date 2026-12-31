@@ -92,7 +92,8 @@ HUB.farmSaveTick = function farmSaveTick() { if (farmDirtyStore) { farmDirtyStor
 // ---------- does this game build still have what each automation uses? ----------
 const UI_CHECK_JS = `(() => { const g = window.__game; const has = (id) => !!document.getElementById(id);
   const fn = (k) => !!(g && typeof g[k] === 'function');
-  return { api: fn('me') && fn('state') && fn('mapId'), sell: fn('sell'), autoPanel: has('autoopt') && has('autoopts'), farmRange: has('au-farm'), targets: has('au-targets'), respawnBox: has('au-respawn'),
+  const pages = !!document.querySelector('#autowin .awtabs'); // five-page AUTO window: its controls are drawn only while open
+  return { api: fn('me') && fn('state') && fn('mapId'), sell: fn('sell'), autoPanel: has('autoopt') && (has('autowin') || has('autoopts')), farmRange: pages || has('au-farm'), targets: pages || has('au-targets'), respawnBox: pages || has('au-respawn'),
     hunt: has('openhunt') && has('huntwin'), channel: has('chbtn'), worldMap: has('worldwin') && !!document.querySelector('#worldwin [data-wm="go"]'), worldBtn: has('worldbtn') }; })()`;
 const UI_USES = { api: 'อ่านข้อมูลตัวละคร (ทุกระบบ)', sell: 'ขายของให้ NPC', autoPanel: 'ตั้งค่า AUTO (ระยะฟาร์ม, เลือกมอน, เกิดที่เดิม)', farmRange: 'ระยะฟาร์ม (ค่าหัว)', targets: 'ตีเฉพาะมอนค่าหัว', respawnBox: 'เปิดเกิดที่เดิมอัตโนมัติ', hunt: 'ทำค่าหัว', channel: 'ย้าย CH เมื่อคนเยอะ', worldMap: 'เดินทางไปแมพ (หาที่ฟาร์ม / ไปฟาร์ม / กลับจุดเดิม)', worldBtn: 'แผนที่โลก' };
 HUB.uiCheck = async function uiCheck(id, g) {
@@ -109,8 +110,8 @@ HUB.uiCheck = async function uiCheck(id, g) {
 
 // ---------- who drives this character now ----------
 // Material trips run only when idle. Raid takes priority, other drivers wait until the return.
-const DRIVE_PRIO = { raid: 6, manual: 5.5, pvp: 5.2, material: 5, plan: 4.5, bounty: 4, refine: 2, stuck: 1, ram: 0 };
-HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', manual: 'ทำคำสั่งเดินทาง/ฝากของที่สั่งไว้', material: 'ฝากวัตถุดิบและกลับจุดเดิม', pvp: 'กลับหลังตายใน PvP', plan: 'ทำตามแผนฟาร์ม', bounty: 'ทำค่าหัว', refine: 'ตีบวก', stuck: 'แก้ AUTO ค้าง', ram: 'โหลดหน้าเกมใหม่' };
+const DRIVE_PRIO = { raid: 6, manual: 5.5, pvp: 5.2, worldboss: 5.1, material: 5, plan: 4.5, bounty: 4, refine: 2, stuck: 1, ram: 0 };
+HUB.DRIVE_TH = { raid: 'อยู่ในห้อง Raid', manual: 'ทำคำสั่งเดินทาง/ฝากของที่สั่งไว้', material: 'ฝากวัตถุดิบและกลับจุดเดิม', pvp: 'กลับหลังตายใน PvP', worldboss: 'ไป World Boss และกลับจุดเดิม', plan: 'ทำตามแผนฟาร์ม', bounty: 'ทำค่าหัว', refine: 'ตีบวก', stuck: 'แก้ AUTO ค้าง', ram: 'โหลดหน้าเกมใหม่' };
 // A Raid room (the game's new auto queue takes the account there from wherever it farms): AUTO in it only keeps the buffs up, so
 // nothing is hit and nothing should be "fixed" until the account is out again
 HUB.inRaid = (g) => /^raid_/.test(HUB.mapOf(g));
@@ -120,6 +121,7 @@ HUB.driverOf = function driverOf(g) {
   if (g.manualTrip) list.push('manual');
   if (g.materialTrip) list.push('material');
   if (g.pvpDrive) list.push('pvp');
+  if (g.wbDrive) list.push('worldboss');
   if (g.turbo && g.turbo.running) list.push('refine');
   if (g.planDrive) list.push('plan');
   if (g.bounty && g.bounty.on) list.push('bounty');

@@ -1,4 +1,5 @@
 const HUB = require('../core/hub');
+require('./auto-window');
 
 require('./material-bank');
 // Gear is never salvaged or listed by the program. A separate opt-in material trip may follow an automatic run.
@@ -406,7 +407,7 @@ HUB.cancelListings = async function cancelListings(id, g, ids) {
 const LOOT_OFF = ['normal', 'magic'];
 const LOOT_READ_JS = `(() => { try { const k = Object.keys(localStorage).filter((x) => /\\.pref\\.autoCfg$/.test(x)); if (!k.length) return { saved: false };
   return { saved: true, off: k.map((x) => { const c = JSON.parse(localStorage.getItem(x) || '{}'); return Array.isArray(c.lootOff) ? c.lootOff : []; }) }; } catch (e) { return null; } })()`;
-const LOOT_SET_JS = (kinds, on) => `(async () => { const CLICK_IF_ON = ${on ? 'false' : 'true'}; const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
+const OLD_LOOT_SET_JS = (kinds, on) => `(async () => { const CLICK_IF_ON = ${on ? 'false' : 'true'}; const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return { ok: false, why: 'no auto settings' };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const was = win.style.display === 'block'; if (!was) open.click();
   await wait(400);
@@ -415,8 +416,33 @@ const LOOT_SET_JS = (kinds, on) => `(async () => { const CLICK_IF_ON = ${on ? 'f
     if (b.classList.contains('on') === CLICK_IF_ON) { b.click(); changed.push(k); await wait(80); } }
   if (!was) win.style.display = 'none';
   return { ok: seen > 0, changed, why: seen ? '' : 'no loot buttons' }; })()`;
-HUB.lootNeedsOff = (read) => !!(read && read.saved !== undefined && (!read.saved || read.off.some((o) => LOOT_OFF.some((k) => !o.includes(k)))));
-HUB.lootNeedsOn = (read) => !!(read && read.saved && read.off.some((o) => LOOT_OFF.some((k) => o.includes(k))));
+// five-page layout: ของดรอป › อุปกรณ์ is a table of [data-awcell="<part>:<rarity>"] (class a-keep / a-sell / a-forge / a-leave),
+// set by choosing an action (data-awbr) and pressing cells. Off changes "keep" cells only, so the player's sell / forge
+// choices stay; on turns "leave" cells back to "keep".
+const LOOT_PARTS = ['weapon', 'offhand', 'headgear', 'face', 'mouth', 'armor', 'boots', 'belt', 'necklace', 'accessory'];
+const LOOT_SET_JS = (kinds, on) => HUB.autoWindowJS('drop', `
+  const picked = (sel, attr) => { const b = win.querySelector('.awpane ' + sel); return b ? b.dataset[attr] : null; };
+  const prevSub = picked('[data-awsub][aria-checked="true"]', 'awsub');
+  await click('.awpane [data-awsub="gear"]');
+  const prevBrush = picked('[data-awbr][aria-pressed="true"]', 'awbr');
+  const changed = []; let seen = 0;
+  if (await click('.awpane [data-awbr="${on ? 'keep' : 'leave'}"]')) {
+    for (const k of ${JSON.stringify(kinds)}) {
+      const cells = [...win.querySelectorAll('.awpane [data-awcell$=":' + k + '"]')].map((b) => b.dataset.awcell);
+      for (const c of cells) { seen++;
+        const read = () => win.querySelector('.awpane [data-awcell="' + c + '"]');
+        if (!read() || !read().classList.contains('${on ? 'a-leave' : 'a-keep'}')) continue;
+        await click('.awpane [data-awcell="' + c + '"]');
+        if (read() && read().classList.contains('${on ? 'a-keep' : 'a-leave'}') && !changed.includes(k)) changed.push(k);
+      }
+    }
+  }
+  if (prevBrush) await click('.awpane [data-awbr="' + prevBrush + '"]');
+  if (prevSub) await click('.awpane [data-awsub="' + prevSub + '"]');
+  return { ok: seen > 0, changed, why: seen ? '' : 'no loot table' };`, OLD_LOOT_SET_JS(kinds, on));
+const offers = (o, k) => o.includes(k) || LOOT_PARTS.every((p) => o.includes(`${p}:${k}`));
+HUB.lootNeedsOff = (read) => !!(read && read.saved !== undefined && (!read.saved || read.off.some((o) => LOOT_OFF.some((k) => !offers(o, k)))));
+HUB.lootNeedsOn = (read) => !!(read && read.saved && read.off.some((o) => LOOT_OFF.some((k) => o.some((x) => x === k || String(x).endsWith(`:${k}`)))));
 // The player's own button only (never a timer): switch Normal / Magic pickup back on in every open account.
 HUB.lootRestore = async function lootRestore() {
   if (HUB.store.data.settings.lootGearOff === true) return { ok: false, error: 'ปิดสวิตช์ “ไม่เก็บอุปกรณ์ Normal / Magic” ก่อน' };

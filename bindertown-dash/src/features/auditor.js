@@ -16,7 +16,7 @@ const HUB = require('../core/hub');
 
 const ALLOWED = new Set(['bankItem', 'bankQuery', 'moveTo', 'beaconQuery', 'bountyClaim', 'dailyClaim', 'weeklyClaim', 'fieldBossQuery', 'huntQuery', 'lockItem', 'mailClaim', 'mailQuery',
   'marketCancel', 'marketCollect', 'marketGuide', 'marketItem', 'marketList', 'marketQuery', 'passBonusOpen', 'passClaimAll', 'passQuery',
-  'refine', 'respawn', 'salvage', 'sell', 'vendorBuy', 'chat', 'keyDown', 'keyUp']); // every type the program's own code sends (grep, 1.9.3)
+  'refine', 'respawn', 'salvage', 'sell', 'vendorBuy', 'chat', 'keyDown', 'keyUp', 'worldBossWarp']); // every type the program's own code sends (grep, 1.9.3)
 const ITEM_TYPES = new Set(['bankItem', 'lockItem', 'marketCancel', 'marketCollect', 'marketList', 'refine', 'salvage', 'sell', 'vendorBuy', 'mailClaim']);
 const PER_HOUR = { bankItem: 120, salvage: 300, marketList: 40, sell: 800, lockItem: 400 };
 
@@ -40,11 +40,17 @@ HUB.priceRef = (p) => { if (!p) return 0; const q = p.q; if (q && q.src === 'sal
 HUB.auditCheck = function auditCheck(id, obj) {
   const type = obj && obj.type;
   if (!type || !ALLOWED.has(type)) return { ok: false, why: `ชนิดคำสั่งที่โปรแกรมไม่เคยใช้ (${type || '?'}) · กันการใช้เพชร/ซื้อของโดยไม่ตั้งใจ` };
+  if (type === 'worldBossWarp') { // the free join / leave of a World Boss round, and only while that round holds the account
+    const g = HUB.games.get(id);
+    return g?.wb && g.wb.kind === obj.kind && typeof obj.enter === 'boolean' && !g.humanCheck
+      ? { ok: true } : { ok: false, why: 'ไม่มีรอบ World Boss ที่กำลังทำงาน' };
+  }
   if (['bankItem', 'bankQuery', 'moveTo'].includes(type)) {
     const game = HUB.games.get(id);
     const settings = HUB.store.data.settings;
     // a round the account's own deposit switch owns carries its permission with it; nothing is opened for the other paths
-    const hand = game?.depositOwner ? HUB.handsSince(game, game.depositOwner.at) : HUB.atWindow(game);
+    const owner = game?.depositOwner || game?.wb?.owner; // a World Boss round carries its own too: the fight's hands are not the way back's
+    const hand = owner ? HUB.handsSince(game, owner.at) : HUB.atWindow(game);
     if (!game?.materialTrip || !game.bagBusy || hand || game.humanCheck || HUB.inEvent(game))
       return { ok: false, why: 'ไม่มีรอบฝากวัตถุดิบที่กำลังทำงาน' };
     // The return walk is allowed even when the player turned off future deposits mid-trip.

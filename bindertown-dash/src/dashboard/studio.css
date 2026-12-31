@@ -150,4 +150,10 @@ dialog.review .actions { display: flex; gap: 10px; justify-content: end; margin-
 #plan-routine .pairline small { display: block; color: var(--muted); }
 .pvp-row label { display: flex; gap: 10px; align-items: flex-start; flex: 1; cursor: pointer; }
 .pvp-row small { display: block; color: var(--muted); }
+.wb-rounds { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 4px 0 8px 28px; border: 0; border-bottom: 1px solid var(--line); }
+.wb-rounds legend { float: left; width: 100%; padding: 6px 0 2px; font-weight: 700; }
+.wb-rounds label { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; }
+.wb-rounds input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.wb-rounds small { display: block; color: var(--muted); }
+.wb-rounds .hint { width: 100%; margin: 0; }
 .acct-detail h3 { margin: 18px 0 8px; }

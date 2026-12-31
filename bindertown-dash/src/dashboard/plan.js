@@ -77,6 +77,26 @@ async function depositDo(action, arg) {
   planMsg = !r || !r.ok ? (r && r.error) || 'ทำไม่สำเร็จ' : r.text || '';
   planRev++; renderPlan();
 }
+async function worldBossDo(action, arg) {
+  const id = selected;
+  const r = await dash.invoke('world-boss', id, action, arg).catch(() => ({ ok: false, error: 'ทำไม่สำเร็จ' }));
+  planMsg = !r || !r.ok ? (r && r.error) || 'ทำไม่สำเร็จ' : '';
+  planRev++; renderPlan();
+}
+// World Boss: one opt-in switch; its daily rounds show once it is on
+function planWorldBoss(a) {
+  const w = a.worldBoss || { on: false, rounds: [], all: [], note: '', live: [], fight: '', active: false };
+  const note = w.note || (w.on ? ['เตือนก่อนรอบ 3 นาที · ออกเดินทางเมื่อเกมเปิดบอสจริง', w.live.length ? `เกมแจ้ง: ${w.live.join(' · ')}` : ''].filter(Boolean).join(' · ') : 'ปิดอยู่ · แอปพาไปและกลับเท่านั้น คุณตีบอสเอง');
+  return [
+    el('div', { class: 'pairline pvp-row' }, planSwitch('plan-wb', 'ไป World Boss แล้วกลับ', note, w.on, false, (on) => worldBossDo('set', { on })),
+      w.active ? el('button', { id: 'plan-wb-return', class: 'btn soft', onclick: () => worldBossDo('return') }, 'กลับตอนนี้') : null),
+    w.on || w.active ? el('fieldset', { class: 'wb-rounds' }, el('legend', {}, 'รอบที่ไป (เวลาไทย)'),
+      ...w.all.map((r) => el('label', {}, el('input', { id: `wb-round-${r.id}`, type: 'checkbox', checked: w.rounds.includes(r.id) ? '' : null,
+        onchange: (e) => worldBossDo('set', { rounds: e.target.checked ? [...w.rounds, r.id] : w.rounds.filter((x) => x !== r.id) }) }),
+        el('span', {}, el('b', {}, r.id), el('small', {}, `${r.name}${r.level > 1 ? ` · Lv ${r.level}+` : ''}`)))),
+      el('p', { class: 'hint' }, `${w.fight} · รอบ 22:00 เป็นเวลาเตรียมตัว เกมประกาศ Pearlheart 22:30`)) : null,
+  ];
+}
 async function gatherDo(action, arg) {
   const id = selected;
   const r = await dash.invoke('gather', id, action, arg).catch(() => ({ ok: false, error: 'ทำไม่สำเร็จ' }));
@@ -128,6 +148,7 @@ function planSwitches(a, d, run) {
       dep.text || (dep.on ? 'ถึงเกณฑ์น้ำหนัก → เดินไปคลังทางฟรี → ฝากวัตถุดิบ → กลับจุดเดิม' : dep.chosen ? 'ปิดอยู่' : 'ยังไม่ได้เลือก · ใช้การตั้งค่าเดิมของโปรแกรม'),
       dep.on, false, (on) => depositDo('set', on)),
       el('button', { id: 'plan-deposit-now', class: 'btn soft', disabled: dep.busy ? '' : null, onclick: () => depositDo('now') }, dep.busy ? 'กำลังฝาก…' : 'ฝากแล้วกลับตอนนี้')),
+    ...planWorldBoss(a),
   ];
 }
 function renderPlan() {
@@ -140,7 +161,7 @@ function renderPlan() {
   if (seen !== planSeen) { planSeen = seen; loadPlan(); }
   const d = planFor === a.id ? planData : null;
   const run = a.plan || { running: false, phase: 'off', note: '' }; const [label, tone] = PHASE[run.phase] || PHASE.off;
-  redraw($('#plan-status'), JSON.stringify([a.id, run, a.pvp, a.deposit, planMsg, planRev, d && d.ok, d && d.error, d && d.ok && [d.plan.hunt, d.plan.bosses.length]]), () => [
+  redraw($('#plan-status'), JSON.stringify([a.id, run, a.pvp, a.deposit, a.worldBoss, planMsg, planRev, d && d.ok, d && d.error, d && d.ok && [d.plan.hunt, d.plan.bosses.length]]), () => [
     el('div', { class: 'plan-head' }, el('span', { class: `status ${tone}` }, label), el('p', { role: 'status' }, [run.note, planMsg].filter(Boolean).join(' · '))),
     ...planSwitches(a, d, run),
     d && !d.ok ? el('p', { class: 'hint' }, d.error) : null,

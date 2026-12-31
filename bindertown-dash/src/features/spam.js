@@ -1,4 +1,5 @@
 const HUB = require('../core/hub');
+require('./auto-window');
 
 // ---------- skill keys: repeat the chosen hotbar keys (1-9), or play a macro (slots in order, each with its own wait), one per account ----------
 // Real key presses (they reach a hidden window too: tested). Only the skill keys: AUTO is never switched on, no target is picked, nobody walks.
@@ -44,13 +45,17 @@ HUB.spamEnd = (id) => {
 };
 // what is on each slot of the skill bar: the game's own AUTO settings list the hotbar skills with their slot number
 // (the panel is opened and put back the way it was)
-const SKILL_SLOTS_JS = `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return null;
+const OLD_SKILL_SLOTS_JS = `(async () => { const win = document.getElementById('autoopts'); const open = document.getElementById('autoopt'); if (!win || !open) return null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const was = win.style.display === 'block'; if (!was) open.click(); await wait(300);
   const out = [...document.querySelectorAll('#autoopts .auskill')].map((b) => { const img = b.querySelector('img'); const m = /skill\\/([\\w-]+)\\.png/.exec((img && img.getAttribute('src')) || '');
     return { slot: Number(((b.querySelector('.auslot') || {}).textContent || '').trim()) || 0, sid: m ? m[1] : '', name: ((b.querySelector('small') || {}).textContent || '').trim(), auto: b.classList.contains('on') }; });
   if (!was) win.style.display = 'none';
   return out; })()`;
+// five-page layout: the skill page's bar is [data-awskill] with its slot number; class "n" = AUTO never uses it
+const SKILL_SLOTS_JS = HUB.autoWindowJS('skill', `
+  return [...win.querySelectorAll('.awpane [data-awskill]')].map((b) => ({ slot: Number(((b.querySelector('i') || {}).textContent || '').trim()) || 0,
+    sid: b.dataset.awskill, name: ((b.querySelector('span') || {}).textContent || '').trim(), auto: !b.classList.contains('n') })).filter((x) => x.slot);`, OLD_SKILL_SLOTS_JS);
 HUB.spamSlots = async (id) => { const g = HUB.games.get(id); if (!g || !g.inGame) return null; return HUB.pageRun(g, SKILL_SLOTS_JS, 'SKILL_SLOTS_JS'); };
 // '' = keys may go; 'typing' = a text box has the cursor; 'dialog' = a confirm window of the game is up
 const TYPING_JS = `(() => { const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return 'typing';

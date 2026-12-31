@@ -73,7 +73,8 @@ const RANGE_BACK_JS = (v) => `(() => { const box = document.getElementById('au-f
 async function restoreRange(g, run) {
   if (run.prevRange == null) return;
   const v = run.prevRange; run.prevRange = null;
-  await HUB.pageRun(g, RANGE_BACK_JS(v), 'plan range back');
+  await HUB.pageRun(g, HUB.farmRangeJS ? HUB.farmRangeJS(v, 0) : RANGE_BACK_JS(v), 'plan range back');
+  await HUB.pageRun(g, RANGE_BACK_JS(v), 'plan range back (earlier layout)');
 }
 async function restoreAll(id, g, run) {
   await restoreRange(g, run);
@@ -107,7 +108,7 @@ function guard(id, g, run) {
     if (g.data.stats.dead) throw Error('ตัวละครตาย');
     if (huntRevoked(id, g, run)) throw Error('ปิดการล่า Mini Boss แล้ว');
     if (g.humanCheck) throw Error('เกมขอยืนยันว่าเป็นคน');
-    if (HUB.atWindow(g)) throw Error('ผู้เล่นเข้าควบคุมหน้าเกม');
+    if (HUB.atWindow(g) && (!g.wbFightEnd || HUB.handsSince(g, g.wbFightEnd))) throw Error('ผู้เล่นเข้าควบคุมหน้าเกม'); // hands of a World Boss fight do not count
   };
 }
 // switch AUTO on for the plan; an order to stop that lands while the click is on its way wins
@@ -201,6 +202,7 @@ function finishRound(run, result) {
 
 async function step(id, g, run) {
   if (run.busy || !run.on) return;
+  if (g.wbDrive) return; // a World Boss round: the plan waits; the player's hands and deaths in that arena are not its concern
   // a CH10 death: the plan waits while the return leads the character, then goes on from the farm
   if (HUB.pvpOwnsDeath?.(id, g) || (g.data.stats.dead && HUB.pvpOnDeath?.(id, g))) { await suspend(g, run); return; }
   run.busy = true;
