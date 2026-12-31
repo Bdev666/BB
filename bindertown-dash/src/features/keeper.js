@@ -67,7 +67,7 @@ HUB.keeperCheck = async function keeperCheck(id, g) {
   const map = HUB.mapOf(g); const L = HUB.keeperLearned(id); const here = L.maps[map];
   const field = HUB.isFieldMap && HUB.isFieldMap(map) && !(HUB.WORLD_ARENAS && HUB.WORLD_ARENAS.has(map));
   const driver = HUB.driverOf(g);
-  if (!field || driver || g.humanCheck || g.pvp?.hold) { k.state = 'ok'; k.note = driver ? `ระบบอื่นคุมอยู่ (${HUB.DRIVE_TH[driver] || driver})` : 'ไม่ได้อยู่แมพฟาร์ม'; k.lowSince = 0; return; }
+  if (!field || driver || g.humanCheck || g.pvp?.hold || HUB.depositHeld?.(g)) { k.state = 'ok'; k.note = driver ? `ระบบอื่นคุมอยู่ (${HUB.DRIVE_TH[driver] || driver})` : 'ไม่ได้อยู่แมพฟาร์ม'; k.lowSince = 0; return; }
   if (!here || here.minutes < MIN_LEARNED) { k.state = 'learn'; k.note = `กำลังเรียนรู้แมพนี้ (${here ? here.minutes : 0}/${MIN_LEARNED} นาที)`; k.lowSince = 0; return; }
   // nothing done at all for 3 minutes is the AUTO-stuck fix's (farm.js stuckCheck: off/on, then a reload): not done twice
   if (now - HUB.lastAction(g) > 3 * 60000 || (g.kickAt && now - g.kickAt < 10 * 60000 && !(k.kickedAt && g.kickAt === k.kickedAt))) { k.state = 'fix'; k.note = 'ระบบแก้ AUTO ค้างกำลังดูแล'; return; }

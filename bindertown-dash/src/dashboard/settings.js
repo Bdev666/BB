@@ -4,10 +4,22 @@ const $$ = (sel) => document.querySelectorAll(sel);
 let info = null;
 
 // ---------- tabs ----------
+// "deposit:<account id>" (the farm plan's advanced rules): the general page with that panel open on that account
+let depositFor = null;
 function showTab(tab) {
+  const deposit = /^deposit(?::(\d+))?$/.exec(tab || '');
   if (!document.querySelector(`[data-page="${tab}"]`)) tab = 'general';
   for (const p of $$('[data-page]')) p.hidden = p.dataset.page !== tab;
   for (const a of $$('[data-tab]')) a.classList.toggle('on', a.dataset.tab === tab);
+  if (deposit) { depositFor = deposit[1] || ''; openDepositRules(); }
+}
+function openDepositRules() {
+  const select = $('#deposit-account');
+  if (depositFor === null || !select.options.length) return; // the accounts are not here yet: render() comes back
+  if (depositFor) { select.value = depositFor; select.onchange(); }
+  depositFor = null;
+  $('#deposit-panel').open = true;
+  $('#deposit-panel').scrollIntoView();
 }
 for (const a of $$('[data-tab]')) {
   a.addEventListener('click', (e) => { e.preventDefault(); showTab(a.dataset.tab); });
@@ -19,9 +31,11 @@ showTab(location.hash.slice(1));
 function render(state) {
   renderBossAccounts(state.accounts);
   renderDepositAccounts(state.accounts);
+  openDepositRules();
   const s = state.settings;
   const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
   for (const box of $$('[data-set]')) box.checked = !!s[box.dataset.set];
+  $('#legacy-bank').hidden = !s.materialBank; // the old all-accounts switch shows only while it is still on
   for (const box of $$('[data-notify]')) box.checked = !!s.notify[box.dataset.notify];
   if (!typing) {
     $('#idleMinutes').value = s.idleMinutes;

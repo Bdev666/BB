@@ -12,7 +12,7 @@ const acctLine = (a) => {
 };
 function acctPick(id) { selectAccount(id); goPage('watch', { focus: false }); }
 
-// the three farm buttons of one account (also in the character tool's controls)
+// the two farm buttons of one account (also in the character tool's controls)
 function farmButtons(a) {
   const busy = !!(a.trip && a.trip.busy); const off = a.status !== 'online' || busy || !!(a.summary && a.summary.dead);
   const start = async (action, arg) => {
@@ -20,18 +20,8 @@ function farmButtons(a) {
     if (!r || !r.ok) showBanner(`${a.name}: ${(r && r.error) || 'ทำไม่สำเร็จ'}`);
     else if (r.text) showBanner(`${a.name}: ${r.text}`);
   };
-  const deposit = async (e) => {
-    e.target.disabled = true;
-    const r = await dash.invoke('farm-trip', a.id, 'depositPreview');
-    e.target.disabled = false;
-    if (!r || !r.ok) { showBanner(`${a.name}: ${(r && r.error) || 'ดูรายการฝากไม่ได้'}`); return; }
-    const yes = await reviewConfirm(`ฝากวัตถุดิบ · ${a.name}`, [...r.rows.map((x) => `${x.name} × ${num(x.qty)}`),
-      r.known ? 'ฝากเฉพาะรายการนี้ ตามกฎฝากและจำนวนสำรองของบัญชี' : 'ยังอ่านคลังจากจุดนี้ไม่ได้ · จะเดินไปหาผู้ดูแลคลังแล้วตรวจอีกครั้ง ฝากไม่เกินรายการนี้'], `ยืนยันฝาก ${r.rows.length} รายการ`);
-    if (yes) start('deposit', { rows: r.rows, char: r.char });
-  };
   return [
     el('button', { class: 'ctl', disabled: off ? '' : null, title: 'จำแมพ พิกัด และ AUTO ไว้ แล้วเดินทางเข้าเมืองของภูมิภาค', onclick: () => start('town') }, '🏙 กลับเมือง'),
-    el('button', { class: 'ctl', disabled: off ? '' : null, title: 'ดูรายการก่อน แล้วยืนยันจึงฝาก', onclick: deposit }, '🏦 ฝากวัตถุดิบเข้าคลัง'),
     el('button', { class: 'ctl', disabled: off || !a.farmSpot ? '' : null, title: a.farmSpot ? 'กลับแมพและพิกัดที่บันทึกไว้ แล้วคืน AUTO ถ้าเคยเปิด' : 'ยังไม่มีจุดฟาร์มที่บันทึกไว้', onclick: () => start('farm') },
       a.farmSpot ? `↩ กลับไปฟาร์มจุดเดิม · ${a.farmSpot.name}` : '↩ ยังไม่มีจุดฟาร์มที่บันทึกไว้'),
   ];

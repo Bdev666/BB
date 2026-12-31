@@ -143,14 +143,14 @@ async function look(id, g, c) {
   if (!ui.auto) return say(g, 'blocked', g.userStopAt ? 'คุณสั่งหยุด AUTO แล้ว · ไม่เปิดคืนให้ เปิดเองในเกมหรือกด "กลับจุดเก็บ" เมื่อจะเก็บต่อ' : 'AUTO ปิดอยู่ · ไม่เปิดให้เอง กด "กลับจุดเก็บ" หรือเปิดเองในเกม');
   if (ui.mode !== spot.mode) return say(g, 'blocked', `โหมดในเกมคือ ${ui.mode || 'อ่านไม่ได้'} ไม่ใช่${MODE_TH[spot.mode]} · ไม่ทำอะไร`);
   if (HUB.mapOf(g) !== spot.map) return say(g, 'blocked', `ไม่ได้อยู่ ${HUB.mapName(spot.map)} (อยู่ ${HUB.mapName(HUB.mapOf(g))}) · กด "กลับจุดเก็บ"`);
-  const s = HUB.store.data.settings; const at = s.weightFullPct ?? 90; const w = Number(g.data.stats.weightPct);
+  const s = HUB.store.data.settings; const at = s.weightFullPct ?? 90; const w = Number(g.data.stats.weightPct ?? NaN); // unread is not 0 %
   const r = run(g);
-  // the account's "ใกล้เต็มให้ฝากแล้วกลับ" switch owns the deposit then (material-bank.js): never a second round from here
+  // the account's deposit-at-capacity switch owns the deposit then (material-bank.js): never a second round from here
   const owned = HUB.account(id)?.depositAuto === true;
   if (!(w >= at)) return say(g, 'collecting', `กำลัง${ACTIVITY[c.activity]?.label || 'เก็บ'} · กระเป๋า ${Number.isFinite(w) ? Math.round(w) : '?'}% (ฝากเมื่อถึง ${at}%)`);
-  if (owned) return say(g, 'collecting', `กระเป๋า ${Math.round(w)}% · ฝากโดยสวิตช์ "ใกล้เต็มให้ฝากแล้วกลับ"`);
-  if (HUB.account(id)?.depositAuto === false) return say(g, 'collecting', `กระเป๋า ${Math.round(w)}% ถึงเกณฑ์ แต่ปิดสวิตช์ "ใกล้เต็มให้ฝากแล้วกลับ" ของบัญชีนี้ไว้`);
-  if (s.bagAuto === false || s.materialBank !== true) return say(g, 'collecting', `กระเป๋า ${Math.round(w)}% ถึงเกณฑ์ แต่ปิดฝากวัตถุดิบไว้ · เปิด "ฝากวัตถุดิบ" ในตั้งค่า`);
+  if (owned) return say(g, 'collecting', `กระเป๋า ${Math.round(w)}% · ฝากโดยสวิตช์ "ฝากเมื่อกระเป๋าถึงความจุ"`);
+  if (HUB.account(id)?.depositAuto === false) return say(g, 'collecting', `กระเป๋า ${Math.round(w)}% ถึงเกณฑ์ แต่ปิดสวิตช์ "ฝากเมื่อกระเป๋าถึงความจุ" ของบัญชีนี้ไว้`);
+  if (s.bagAuto === false || s.materialBank !== true) return say(g, 'collecting', `กระเป๋า ${Math.round(w)}% ถึงเกณฑ์ แต่ปิดฝากอยู่ · เปิด "ฝากเมื่อกระเป๋าถึงความจุ" ในแผนฟาร์ม`);
   if (Date.now() < r.bankAt) return say(g, 'collecting', `กระเป๋า ${Math.round(w)}% · รอรอบฝากถัดไป ${Math.max(1, Math.ceil((r.bankAt - Date.now()) / 60000))} นาที`);
   if (g.bagBusy) return say(g, 'wait', 'รอจัดกระเป๋าให้เสร็จ');
   await bankRound(id, g, spot);

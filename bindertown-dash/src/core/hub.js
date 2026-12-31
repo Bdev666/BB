@@ -32,6 +32,13 @@ H.atWindow = (g, now = Date.now()) => !!(g && ((g.embedHandsAt && now - g.embedH
   || (g.win && !g.win.isDestroyed() && g.win.isFocused() && g.handsAt && now - g.handsAt < H.HANDS_MS)));
 // a real hand on the game window after moment t (a window that is only visible, or focused long ago, is not a hand)
 H.handsSince = (g, t) => !!(g && ((g.embedHandsAt || 0) > t || (g.win && !g.win.isDestroyed() && g.win.isFocused() && (g.handsAt || 0) > t)));
+// like handsSince, but only a click, key, wheel or touch: a mouse merely resting or passing over the window is not the player playing
+H.actedSince = (g, t) => !!(g && ((g.embedHandsAt || 0) > t || (g.win && !g.win.isDestroyed() && g.win.isFocused() && (g.actedAt || 0) > t)));
+// after a deposit round that left the farm spot and failed, hunting and AUTO stay paused until AUTO is on again (the player's doing)
+H.depositHeld = (g) => {
+  if (g?.depositHold && g.data?.stats?.auto === true && Date.now() - g.depositHold > 5000) g.depositHold = 0;
+  return !!g?.depositHold;
+};
 // the character's name as the player knows it
 H.charName = (id, g) => (g && g.data && g.data.stats && g.data.stats.name) || ((H.account && H.account(id)) || {}).name || String(id);
 // at a world boss arena or in a raid: no market or bag work there

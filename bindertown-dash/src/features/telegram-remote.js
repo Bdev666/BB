@@ -86,7 +86,7 @@ function accDetail(id) {
     `📍 ${HUB.mapName(HUB.mapOf(g))} · ${st.dead ? '💀 ตาย' : st.auto ? '▶ AUTO' : '■ หยุด'}${dr ? ` · กำลัง${HUB.DRIVE_TH[dr] || dr}` : ''}`,
     `❤ HP ${pctText(st.hp, st.maxHp)} · EXP ${typeof st.expPct === 'number' ? st.expPct.toFixed(1) + '%' : '-'}${r.levelEtaMs ? ` · เลเวลถัดไป ~${mins(r.levelEtaMs)}` : ''}`,
     `💰 ~${shortNum(f ? f.netHr : r.incomePerHour)}/ชม. · ฆ่า ${Math.round(r.killsPerHour)}/ชม. · DPS ${shortNum(r.dpsNow)} · ตาย ${deaths} ครั้ง/ชม.`,
-    `🎒 กระเป๋า ${Math.round(Number(st.weightPct) || 0)}% · Gold ${shortNum(st.silver)} · หน้าเกม ${g.memoryMB || '-'}MB · ping ${(g.data.net && g.data.net.ping) || '-'}ms`,
+    `🎒 กระเป๋า ${typeof st.weightPct === 'number' ? `${Math.round(st.weightPct)}%` : 'ยังอ่านไม่ได้'} · Gold ${shortNum(st.silver)} · หน้าเกม ${g.memoryMB || '-'}MB · ping ${(g.data.net && g.data.net.ping) || '-'}ms`,
     g.alerts.size ? `⚠ ${[...g.alerts].map((k) => ALERT_TH[k.replace(/:.*/, '')] || k).join(', ')}` : '✅ ไม่มีปัญหา'].join('\n');
 }
 const HELP = [
@@ -564,7 +564,7 @@ async function remoteCommand(text, ctx = {}) {
         const junk = HUB.junkStacks(g).reduce((t, x) => t + x.qty, 0); const salv = HUB.salvageCandidates(g); const lst = HUB.listCandidates(g);
         const last = g.sysBag ? `\n   ล่าสุด ${clock(g.sysBag.at)}: ${g.sysBag.why}` : '';
         const ml = g.myListings; const mk = ml ? `\n   ในตลาด ${ml.list.length} ชิ้น${ml.pending ? ` · เงินรอรับ ${ml.pending.toLocaleString('en-US')} G` : ''}` : '';
-        return `🎒 ${name}: กระเป๋า ${Math.round(Number(g.data.stats.weightPct) || 0)}%\n   ขยะมอน ${junk} ชิ้น · แนะนำย่อย ${salv.length} · แนะนำลงตลาด ${lst.length} (สั่งเอง)${mk}${last}\n   📒 วันนี้: ${HUB.ledgerText(HUB.bagLedger(id))}`;
+        return `🎒 ${name}: กระเป๋า ${typeof g.data.stats.weightPct === 'number' ? `${Math.round(g.data.stats.weightPct)}%` : 'ยังอ่านไม่ได้'}\n   ขยะมอน ${junk} ชิ้น · แนะนำย่อย ${salv.length} · แนะนำลงตลาด ${lst.length} (สั่งเอง)${mk}${last}\n   📒 วันนี้: ${HUB.ledgerText(HUB.bagLedger(id))}`;
       }).join('\n') || 'ไม่มีบัญชีที่เลือก';
     }
     case '/bank':

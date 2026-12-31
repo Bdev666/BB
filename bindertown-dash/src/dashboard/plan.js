@@ -131,11 +131,31 @@ function planSwitch(id, title, note, on, disabled, save) {
     onchange: (e) => { const want = e.target.checked; e.target.checked = on; e.target.disabled = true; save(want); } }),
     el('span', {}, el('b', {}, `${title} · ${on ? 'เปิด' : 'ปิด'}`), el('small', { role: 'status' }, note)));
 }
+// the account's one deposit switch, with what the bag reads, what comes next and what is in the way
+let depositRulesOpen = false; // the panel is drawn again while the weight changes
+function planDeposit(a, dep) {
+  const bag = dep.bag; const last = dep.last;
+  const read = !bag ? 'ยังอ่านกระเป๋าไม่ได้'
+    : `น้ำหนัก ${bag.weight === null ? 'ยังอ่านไม่ได้' : `${bag.weight}%`} · ช่อง ${bag.used === null ? 'ยังอ่านไม่ได้' : `${bag.used}/${bag.max}`}`;
+  return [
+    el('div', { class: 'pvp-row' }, planSwitch('plan-deposit', 'ฝากเมื่อกระเป๋าถึงความจุ',
+      'เดินไปคลังทางฟรี → ฝากวัตถุดิบทุกชนิดที่อนุญาต → กลับ CH จุดเดิม และ AUTO โหมดเดิม · ไม่ขาย ไม่ย่อย ไม่เสียเงิน', dep.on, false, (on) => depositDo('set', on))),
+    el('dl', { class: 'deposit-state', role: 'status' },
+      el('dt', {}, 'กระเป๋า'), el('dd', {}, read),
+      dep.text ? el('dt', {}, dep.busy ? 'กำลังทำ' : 'ติดอยู่ที่') : null, dep.text ? el('dd', {}, dep.text) : null,
+      el('dt', {}, 'ต่อไป'), el('dd', {}, dep.next || '–'),
+      last && !dep.busy ? el('dt', {}, `รอบล่าสุด ${new Date(last.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`) : null,
+      last && !dep.busy ? el('dd', { id: 'plan-deposit-last', class: last.ok ? null : 'bad' }, last.text) : null),
+    el('details', { class: 'deposit-rules', open: depositRulesOpen ? '' : null, ontoggle: (e) => { depositRulesOpen = e.target.open; } },
+      el('summary', { id: 'plan-deposit-rules' }, 'กฎวัตถุดิบ (ขั้นสูง)'),
+      el('p', { class: 'hint' }, 'สวิตช์นี้ฝากวัตถุดิบคราฟต์และเก็บของที่โปรแกรมรู้จักทุกชนิด รวมชนิดใหม่ แม้กฎเดิมจะตั้ง "เฉพาะของที่มีในคลัง" หรือ "เฉพาะที่เลือก" · จำนวนสำรองยังเก็บติดตัว · ของล็อก ผูกตัว อุปกรณ์ และของบอสไม่ฝาก'),
+      el('button', { id: 'plan-deposit-edit', class: 'btn soft', onclick: () => dash.invoke('open-settings', `deposit:${a.id}`) }, 'แก้กฎของบัญชีนี้')),
+  ];
+}
 function planSwitches(a, d, run) {
   const ok = !!(d && d.ok); const hunt = ok && !!d.plan.hunt; const p = a.pvp || {};
   const queued = ok ? d.plan.bosses.length : 0;
-  const dep = a.deposit || { on: false, chosen: false, text: '', busy: false };
-  const last = dep.last;
+  const dep = a.deposit || { on: false, text: '', busy: false };
   return [
     el('div', { class: 'pairline pvp-row' }, planSwitch('plan-toggle', 'ฟาร์มตามแผน', run.running ? 'แผนทำงานอยู่' : 'ปิดอยู่ · ตั้งแผนแล้วเปิดเพื่อเริ่ม',
       run.running, !run.running && !ok, (on) => planDo(on ? 'start' : 'stop'))),
@@ -145,11 +165,7 @@ function planSwitches(a, d, run) {
     el('div', { class: 'pairline pvp-row' }, planSwitch('plan-pvp', 'กลับฟาร์มหลังตายใน CH10',
       pvpLine(a) || (p.on ? 'CH10: เกิดในเมือง → กลับแมพและจุดเดิม → ฟาร์มต่อ' : 'ปิดอยู่ · ใช้การเกิดแบบเดิม'), !!p.on, false, (on) => planDo('pvp', on)),
       p.active ? el('button', { id: 'plan-pvp-stop', class: 'btn danger', onclick: () => planDo('pvpStop') }, 'หยุดกลับ') : null),
-    el('div', { class: 'pairline pvp-row' }, planSwitch('plan-deposit', 'ใกล้เต็มให้ฝากแล้วกลับ',
-      dep.text || (dep.on ? 'ถึงเกณฑ์น้ำหนัก → เดินไปคลังทางฟรี → ฝากวัตถุดิบ → กลับจุดเดิม' : dep.chosen ? 'ปิดอยู่' : 'ยังไม่ได้เลือก · ใช้การตั้งค่าเดิมของโปรแกรม'),
-      dep.on, false, (on) => depositDo('set', on)),
-      el('button', { id: 'plan-deposit-now', class: 'btn soft', disabled: dep.busy ? '' : null, onclick: () => depositDo('now') }, dep.busy ? 'กำลังฝาก…' : 'ฝากแล้วกลับตอนนี้')),
-    last && !dep.busy ? el('p', { id: 'plan-deposit-last', class: last.ok ? 'hint' : 'hint bad', role: 'status' }, `ผลฝากรอบล่าสุด ${new Date(last.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} · ${last.text}`) : null,
+    ...planDeposit(a, dep),
     ...planWorldBoss(a),
   ];
 }

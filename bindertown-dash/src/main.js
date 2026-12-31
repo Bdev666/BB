@@ -315,7 +315,11 @@ function openGame(id, opts = {}) {
     return { action: 'deny' };
   });
   // a real hand on the game (not the program's own key presses): what HUB.atWindow counts as "the player is here"
-  wc.on('input-event', () => { const r = HUB.rt(id); if (Date.now() - (r.synthAt || 0) > 500) r.handsAt = Date.now(); });
+  wc.on('input-event', (_e, input) => {
+    const r = HUB.rt(id); if (Date.now() - (r.synthAt || 0) <= 500) return;
+    r.handsAt = Date.now();
+    if (/^(mouseDown|mouseWheel|keyDown|rawKeyDown|touchStart|pointerDown|gestureTap)/.test(input?.type || '')) r.actedAt = r.handsAt; // HUB.actedSince
+  });
   wc.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     if ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'd') { toggleDashboard(); e.preventDefault(); }
@@ -1358,7 +1362,6 @@ function registerIpc() {
   });
   handle('deposit', async (id, action, arg) => {
     if (action === 'set') return HUB.depositSet(id, arg === true);
-    if (action === 'now') return HUB.depositNow(id);
     return { ok: false, error: 'ไม่รู้จักคำสั่ง' };
   });
   handle('world-boss', async (id, action, arg) => {

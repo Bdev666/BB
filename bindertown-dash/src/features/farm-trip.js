@@ -35,6 +35,7 @@ HUB.farmSpotAuto = (id, on) => {
   if (!on) HUB.farmPlanStop?.(id, 'สั่งหยุด AUTO แล้ว');
   HUB.pvpCancel?.(id, on ? 'ผู้เล่นสั่ง AUTO เอง' : 'สั่งหยุด AUTO แล้ว', { release: on });
   const g = HUB.games.get(id); if (g) g.userStopAt = on ? 0 : Date.now();
+  if (g && on) g.depositHold = 0;
   const spot = g && HUB.farmSpot(id, g);
   if (spot?.pending && spot.auto !== on) { spot.auto = on; HUB.store.save(); }
 };
@@ -148,6 +149,7 @@ HUB.tripToFarm = async function tripToFarm(id) {
     check();
     if (spot.auto && !await HUB.setAuto(id, true, { unlessSleeping: true })) throw Error(`ถึง ${name} แล้ว แต่เปิด AUTO คืนไม่ได้`);
     spot.pending = false; HUB.store.save();
+    g.depositHold = 0;
     return `กลับถึง ${name} จุดเดิมแล้ว${spot.auto ? ' · เปิด AUTO' : ''}`;
   });
 };

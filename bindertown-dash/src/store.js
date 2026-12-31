@@ -146,6 +146,16 @@ class Store {
       // 16 Dec, the player: "pick up everything, salvage it or sell it - skipping the pickup loses income, keep it simple". One rule:
       // locked / marked / invested = never touched; sells for real = the market; the rest = salvaged. Pickup of everything back on.
       if (!this.data.settings.simpleBag1) { const st = this.data.settings; st.lootGearOff = false; st.simpleBag1 = true; }
+      // one deposit switch per account: whoever had the old global deposit AND walking on keeps it, with the rule it behaved by.
+      // Everyone else stays as they were (nothing is switched on for them); a remote-bank-only setup keeps its old global switch.
+      if (!this.data.settings.oneDeposit) {
+        const st = this.data.settings;
+        if (st.materialBank === true && st.materialWalk !== false && st.bagAuto !== false) {
+          for (const a of this.data.accounts || []) if (a.depositAuto === undefined) { a.depositAuto = true; a.materialPolicy ||= { mode: 'existing', items: {} }; }
+          st.materialBank = false;
+        }
+        st.oneDeposit = true;
+      }
       // 1.9.1: one salvage rule (the guard's verdict) for the bag run, the buttons and Telegram: the old price-limit settings and the
       // per-account salvage sets were a second, different rule (salvage under 1,000,000 G) and are gone
       for (const k of ['salvageByPrice', 'salvageMaxPrice', 'salvageKeepVol', 'salvageUnknownOk', 'salvageKeepTide']) delete this.data.settings[k];

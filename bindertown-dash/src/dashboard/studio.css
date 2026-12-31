@@ -150,6 +150,12 @@ dialog.review .actions { display: flex; gap: 10px; justify-content: end; margin-
 #plan-routine .pairline small { display: block; color: var(--muted); }
 .pvp-row label { display: flex; gap: 10px; align-items: flex-start; flex: 1; cursor: pointer; }
 .pvp-row small { display: block; color: var(--muted); }
+.deposit-state { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 14px; margin: 8px 0; }
+.deposit-state dt { color: var(--muted); }
+.deposit-state dd { margin: 0; }
+.deposit-state dd.bad { color: var(--st-warn); }
+.deposit-rules { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.deposit-rules summary { cursor: pointer; }
 .wb-rounds { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 4px 0 8px 28px; border: 0; border-bottom: 1px solid var(--line); }
 .wb-rounds legend { float: left; width: 100%; padding: 6px 0 2px; font-weight: 700; }
 .wb-rounds label { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; }

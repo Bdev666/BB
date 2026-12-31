@@ -380,7 +380,10 @@ const SNAPSHOT_JS = `(() => {
   }
   const wf = document.querySelector('.wfill');
   const dead = document.getElementById('deathoverlay');
+  // the bag's own "used / cap" slot count (Essence and Spirit Cards take none): null when it cannot be read
+  const slots = /^\\s*(\\d+)\\s*\\/\\s*(\\d+)\\s*$/.exec(txt('bagcount'));
   const ui = {
+    slots: slots ? [Number(slots[1]), Number(slots[2])] : null,
     auto: document.body.classList.contains('auto-on'), // the game's own flag while AUTO runs
     sleeping: document.body.classList.contains('sleeping'),
     weightPct: wf && wf.style.width ? parseFloat(wf.style.width) : null,
@@ -822,7 +825,9 @@ class BinderTownAdapter {
       str: num(me.str), agi: num(me.agi), vit: num(me.vit), int: num(me.int), dex: num(me.dex), luk: num(me.luk),
       map: s.mapId || undefined, dead: me.state === 'dead',
       auto: s.ui ? s.ui.auto ?? undefined : undefined, sleeping: s.ui ? s.ui.sleeping : undefined,
-      weightPct: s.ui && typeof s.ui.weightPct === 'number' ? s.ui.weightPct : undefined, premium: typeof me.premium === 'boolean' ? me.premium : undefined,
+      // null (not undefined) once the page was read without it: an old number must not pass for a live one
+      weightPct: s.ui ? (typeof s.ui.weightPct === 'number' ? s.ui.weightPct : null) : undefined,
+      slotsUsed: s.ui ? (s.ui.slots ? s.ui.slots[0] : null) : undefined, slotsMax: s.ui ? (s.ui.slots ? s.ui.slots[1] : null) : undefined, premium: typeof me.premium === 'boolean' ? me.premium : undefined,
     };
     for (const k of Object.keys(self)) if (self[k] === undefined) delete self[k];
     out.push(self);

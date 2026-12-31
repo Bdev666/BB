@@ -160,6 +160,7 @@ HUB.bountyStart = async function bountyStart(id, on = true) {
   if (!on) { if (g.bounty) { g.bounty.on = false; g.bounty.phase = 'off'; await bountyRestore(g, id); } HUB.log.info(`acc ${id}: bounties off`); HUB.pushState(); return { ok: true }; }
   HUB.farmPlanStop?.(id, 'เปิดทำค่าหัว'); // one of them leads the character
   await HUB.pvpCancel?.(id, 'เปิดทำค่าหัว', { release: true });
+  g.depositHold = 0;
   const bounty = g.bounty = { on: true, phase: 'start', claimedN: 0, skip: [], at: Date.now(), note: '' };
   await HUB.sendInput(id, { type: 'huntQuery' });
   HUB.log.info(`acc ${id}: bounties on`);
@@ -272,6 +273,7 @@ async function bountyStep(id) {
   const g = HUB.games.get(id); const B = g && g.bounty;
   if (!B || !B.on || !g.inGame || g.demo || !g.win || g.win.isDestroyed() || B.busy) return;
   if (!HUB.mayAct(g, 'bounty')) { B.note = HUB.waitNote(g) || 'พักไว้'; return; } // a world boss (or the way back from it) first
+  if (HUB.depositHeld?.(g)) { B.note = 'พักค่าหัว: รอบฝากไม่สำเร็จ · เปิด AUTO เองเมื่อพร้อม'; return; }
   B.busy = true;
   try {
     const fromServer = huntBounties(g.hunt, B.cur).filter(claimable);

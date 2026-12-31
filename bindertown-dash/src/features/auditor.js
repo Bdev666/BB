@@ -50,7 +50,8 @@ HUB.auditCheck = function auditCheck(id, obj) {
     const settings = HUB.store.data.settings;
     // a round the account's own deposit switch owns carries its permission with it; nothing is opened for the other paths
     const owner = game?.depositOwner || game?.wb?.owner; // a World Boss round carries its own too: the fight's hands are not the way back's
-    const hand = owner ? HUB.handsSince(game, owner.at) : HUB.atWindow(game);
+    const since = owner && owner === game.depositOwner ? HUB.actedSince : HUB.handsSince;
+    const hand = owner ? since(game, owner.at) : HUB.atWindow(game);
     if (!game?.materialTrip || !game.bagBusy || hand || game.humanCheck || HUB.inEvent(game))
       return { ok: false, why: 'ไม่มีรอบฝากวัตถุดิบที่กำลังทำงาน' };
     // The return walk is allowed even when the player turned off future deposits mid-trip.

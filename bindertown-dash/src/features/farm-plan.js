@@ -214,7 +214,7 @@ async function step(id, g, run) {
     const plan = planOf(id, g);
     if (run.phase === 'farm' || run.phase === 'wait') {
       const due = dueBoss(run, plan.hunt ? plan.bosses : []);
-      const lock = HUB.driverOf(g) || (g.bagBusy ? 'material' : null) || (g.travelling ? 'manual' : null);
+      const lock = HUB.driverOf(g) || (g.bagBusy || HUB.depositHeld?.(g) ? 'material' : null) || (g.travelling ? 'manual' : null);
       if (!due) say(g, run, run.phase, run.last || '');
       else if (lock) say(g, run, run.phase, `${due.name} ใกล้เกิด · รอ: กำลัง${HUB.DRIVE_TH[lock]}`);
       else if (!HUB.farmSpot(id, g)) say(g, run, run.phase, 'ยังไม่มีจุดกลับ · กด "จำจุดนี้" ก่อนจึงออกล่า');
@@ -272,6 +272,7 @@ HUB.farmPlanStart = async function farmPlanStart(id) {
   const { g, error } = HUB.tripReady(id);
   if (error) return { ok: false, error };
   if (active(g)) return { ok: false, error: 'แผนทำงานอยู่แล้ว' };
+  g.depositHold = 0; // the player starts farming again
   await HUB.pvpCancel?.(id, 'ผู้เล่นเริ่มแผนใหม่', { release: true });
   const plan = planOf(id, g);
   if (!plan.map && !plan.bosses.length) return { ok: false, error: 'เลือกแมพและมอน หรือติ๊ก Mini Boss ก่อน' };

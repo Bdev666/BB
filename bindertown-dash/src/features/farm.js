@@ -146,6 +146,7 @@ HUB.waitNote = function waitNote(g) { const d = HUB.driverOf(g); return d ? `ร
 HUB.lastAction = (g) => Math.max(g.lastCastAt || 0, g.lastKillAt || 0, g.lastGatherAt || 0);
 async function stuckCheck(id, g) {
   const s = HUB.store.data.settings;
+  if (HUB.depositHeld?.(g)) return; // a failed deposit round left AUTO off on purpose
   if (!s.stuckFix || !g.inGame || g.demo || g.status !== 'online' || g.alerts.has('death') || g.humanCheck || g.data.stats.dead || g.pvp?.hold) return;
   const d0 = HUB.driverOf(g); if (d0 && d0 !== 'bounty') return; // something else runs it (a bounty standing on its map may be helped)
   if (g.bounty && g.bounty.on && g.bounty.phase === 'travel') return;
@@ -262,6 +263,13 @@ async function travelTo(id, g, map, stop = null, opt = {}) {
   HUB.log.info(`acc ${id}: travel ${HUB.mapOf(g)} -> ${map} (${r.via})`);
   return { ok: true, via: r.via };
 }
+// "travelling" still true? A trip whose owner stopped watching (a bounty switched off or timed out on the way) ends here
+HUB.travellingNow = function travellingNow(g) {
+  const trip = g.travelling;
+  if (!trip) return false;
+  if (HUB.mapOf(g) === trip.map || Date.now() - (trip.at || 0) > 6 * 60000) { g.travelling = null; return false; }
+  return true;
+};
 // a travel the player started: "travelling" ends on arrival (or is given up), so the other systems go on
 HUB.watchArrival = function watchArrival(id, g, map, limit = 6 * 60000) {
   const trip = g.travelling;
