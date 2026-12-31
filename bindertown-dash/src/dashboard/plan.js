@@ -135,6 +135,7 @@ function planSwitches(a, d, run) {
   const ok = !!(d && d.ok); const hunt = ok && !!d.plan.hunt; const p = a.pvp || {};
   const queued = ok ? d.plan.bosses.length : 0;
   const dep = a.deposit || { on: false, chosen: false, text: '', busy: false };
+  const last = dep.last;
   return [
     el('div', { class: 'pairline pvp-row' }, planSwitch('plan-toggle', 'ฟาร์มตามแผน', run.running ? 'แผนทำงานอยู่' : 'ปิดอยู่ · ตั้งแผนแล้วเปิดเพื่อเริ่ม',
       run.running, !run.running && !ok, (on) => planDo(on ? 'start' : 'stop'))),
@@ -148,6 +149,7 @@ function planSwitches(a, d, run) {
       dep.text || (dep.on ? 'ถึงเกณฑ์น้ำหนัก → เดินไปคลังทางฟรี → ฝากวัตถุดิบ → กลับจุดเดิม' : dep.chosen ? 'ปิดอยู่' : 'ยังไม่ได้เลือก · ใช้การตั้งค่าเดิมของโปรแกรม'),
       dep.on, false, (on) => depositDo('set', on)),
       el('button', { id: 'plan-deposit-now', class: 'btn soft', disabled: dep.busy ? '' : null, onclick: () => depositDo('now') }, dep.busy ? 'กำลังฝาก…' : 'ฝากแล้วกลับตอนนี้')),
+    last && !dep.busy ? el('p', { id: 'plan-deposit-last', class: last.ok ? 'hint' : 'hint bad', role: 'status' }, `ผลฝากรอบล่าสุด ${new Date(last.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} · ${last.text}`) : null,
     ...planWorldBoss(a),
   ];
 }

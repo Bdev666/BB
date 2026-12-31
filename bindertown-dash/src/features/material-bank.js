@@ -5,6 +5,11 @@ const drops = require('../mob-drops');
 const materials = new Set(Object.values(drops).flatMap(m => m.d)
   .filter(([kind, key]) => kind === 'm' || (kind === 'v' && /^(essence_|(?:copper|iron|mithril)_ore$)/.test(key)))
   .map(([, key]) => key));
+// What the game's own gathering nodes give, and each job's rare bonus (game code, build 20261231: the node list and item table).
+// Mob drops alone left out wood, herbs and most fish: a gatherer's full bag counted as "nothing to deposit".
+for (const key of ['wood', 'resin_wood', 'ironwood', 'elderwood', 'spiritwood', 'stone', 'copper_ore', 'iron_ore', 'mithril_ore', 'star_shard',
+  'herb_leaf', 'moonleaf', 'frost_mint', 'ember_root', 'spirit_bloom', 'raw_fish', 'river_trout', 'silverfin', 'frost_koi', 'spirit_koi',
+  'amber_resin', 'raw_gem', 'golden_pollen', 'old_pearl']) materials.add(key);
 function stacks(a) {
   return [...a.inv].filter(([key, n]) => materials.has(key) && Number.isSafeInteger(n) && n > 0 &&
     a.locks && !a.locks.has(key) && a.bound && !a.bound.has(key)).sort((a, b) => b[1] - a[1]);
@@ -12,9 +17,16 @@ function stacks(a) {
 const modes = ['existing', 'all', 'custom'];
 const policy = id => HUB.account?.(id)?.materialPolicy || { mode: 'existing', items: {} };
 const matching = (bank, key) => bank.vaults.findIndex(v => v.some(x => x.id === key && x.qty > 0));
-function plan(id, a, bankKnown = true) {
+// Vault 1 is free and never sold (wiki /systems/rules; the game has no price for it). Nothing in any vault and no rule ever saved:
+// the "only what the vault has" default could never put the first item in, and there is no choice of the player's to protect.
+const untouched = (id, bank) => !HUB.account?.(id)?.materialPolicy && !!bank?.vaults?.length && bank.vaults.every(v => !v.length);
+// openEmpty: a deposit the player asked for (button or the account's switch). It lasts the whole round, after the first item is in.
+function plan(id, a, bankKnown = true, openEmpty = false) {
   if (!a?.inv || (bankKnown && !a.bank?.vaults?.length)) return [];
-  const { mode, items } = policy(id);
+  const g = HUB.games?.get(id);
+  const open = g?.depositOwner?.open || g?.manualDeposit?.open || (openEmpty && bankKnown && untouched(id, a.bank));
+  const { items } = policy(id);
+  const mode = open ? 'all' : policy(id).mode;
   if (!modes.includes(mode) || !items) return [];
   const free = bankKnown ? a.bank.vaults.findIndex(v => v.length < 100) : -1;
   const rows = [];
@@ -29,13 +41,29 @@ function plan(id, a, bankKnown = true) {
   }
   return rows.sort((x, y) => y.qty - x.qty);
 }
+const names = keys => keys.slice(0, 4).map(k => HUB.pretty(k)).join(', ') + (keys.length > 4 ? ` และอีก ${keys.length - 4} ชนิด` : '');
+const RULES = 'ตั้งค่า → กฎฝากวัตถุดิบและประวัติรายบัญชี';
+// Why no row is left, with what the player can do. stuck: only a change of rules, vault or bag kinds can alter it (no timed retry).
+function whyNone(id, a, bankKnown) {
+  const held = a?.inv ? stacks(a) : [];
+  if (!held.length) return { text: 'ไม่มีวัตถุดิบที่ฝากได้ (ของล็อก ผูกตัว อุปกรณ์ ยา การ์ด และของที่ไม่ใช่วัตถุดิบ ไม่ฝาก)', stuck: false };
+  const { mode, items } = policy(id);
+  const chosen = held.filter(([k]) => !HUB.bossHeld?.(HUB.games?.get(id), k) && (mode !== 'custom' || items?.[k]?.selected === true));
+  if (!chosen.length) return { text: mode === 'custom' ? `กฎของบัญชีนี้ฝาก "เฉพาะชนิดที่เลือก" และไม่ได้เลือก ${names(held.map(([k]) => k))} · ติ๊กเลือกใน ${RULES}` : 'วัตถุดิบในกระเป๋าเป็นของบอสที่เก็บไว้', stuck: true };
+  const over = chosen.filter(([k, n]) => n > (items?.[k]?.keep ?? 0));
+  if (!over.length) return { text: 'วัตถุดิบในกระเป๋าไม่เกินจำนวนสำรองที่ตั้งไว้', stuck: false };
+  const absent = bankKnown && mode === 'existing' ? over.filter(([k]) => matching(a.bank, k) < 0) : [];
+  if (absent.length === over.length) return { text: `คลังยังไม่มี ${names(absent.map(([k]) => k))} และบัญชีนี้ฝาก "เฉพาะของที่มีในคลัง" · เลือก "วัตถุดิบทั้งหมดในรายการ" ใน ${RULES} หรือฝากชนิดนั้นเองหนึ่งครั้ง`, stuck: true };
+  return { text: 'คลังเต็ม ไม่มีช่องว่างสำหรับวัตถุดิบชนิดใหม่ (คลังละ 100 ช่อง) · จัดคลังในเกม โปรแกรมไม่ซื้อคลังเพิ่ม', stuck: true };
+}
 // The player's own deposit (the Dashboard button) may move no more than the list that was confirmed.
 const rowsFor = (id, a, confirmed, bankKnown = true) => (confirmed
   ? plan(id, a, bankKnown).filter(r => confirmed.has(r.key)).map(r => ({ ...r, qty: Math.min(r.qty, confirmed.get(r.key)) }))
   : plan(id, a, bankKnown));
 HUB.canDepositMaterial = (id, a, item, qty, vault) => rowsFor(id, a, HUB.games.get(id)?.manualDeposit?.confirmed).some(row =>
   row.key === item && row.qty === qty && row.vault === vault);
-HUB.materialRows = (id, a, bankKnown) => plan(id, a, bankKnown).map(r => ({ key: r.key, name: HUB.pretty(r.key), qty: r.qty }));
+HUB.materialWhy = (id, a, bankKnown) => whyNone(id, a, bankKnown).text;
+HUB.materialRows = (id, a, bankKnown, openEmpty) => plan(id, a, bankKnown, openEmpty).map(r => ({ key: r.key, name: HUB.pretty(r.key), qty: r.qty }));
 
 HUB.materialSettings = (id, patch) => {
   const account = HUB.account(id);
@@ -126,7 +154,8 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
   if (preview) g.bankPreviewAt = Date.now() + 10 * 60000;
   g.bankLive = !manual && !preview; // a round the deposit switch can cancel
   const receipts = [];
-  const noMatch = 'ไม่มีรายการตามกฎฝาก หรือคลังไม่มีที่ว่าง';
+  let noMatch = '', stuck = false, left = [];
+  const nothing = (known) => { const w = whyNone(id, a, known); stuck = w.stuck; return Error(noMatch = w.text); };
   let moved = 0, kinds = 0, reason = '', home = null, resume = false, channel = null;
   const remote = () => !home && a.remoteBankUntil > Date.now();
   const check = () => { if (!safe()) throw Error('หยุดเพราะสถานะเกมเปลี่ยนหรือผู้เล่นกลับมา'); };
@@ -154,13 +183,18 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
   });
   const nearby = npc => valid(npc) && npc.map === HUB.mapOf(g) && npc.me && Math.hypot(npc.me[0] - npc.x, npc.me[1] - npc.y) <= 2.5;
   async function query() {
-    const prev = a.bank;
+    const prev = a.bank, said = a.bankResult;
     check();
     if (!await HUB.sendInput(id, { type: 'bankQuery' })) throw unavailable;
-    await waitFor(() => a.bank && a.bank !== prev && a.bank.vaults.length, 20, 250, unavailable);
+    await waitFor(() => {
+      if (a.bankResult !== said && a.bankResult?.ok === false) { unavailable.message = 'เกมไม่ให้อ่านคลัง: ' + a.bankResult.reason; throw unavailable; }
+      return a.bank && a.bank !== prev && a.bank.vaults.length;
+    }, 20, 250, unavailable);
     check();
     if (account.bankVaults !== a.bank.vaults.length) { account.bankVaults = a.bank.vaults.length; HUB.store.save(); }
     if (!enabled()) throw Error('ปิดฝากวัตถุดิบแล้ว');
+    const round = manual || (owned && g.depositOwner);
+    if (round && untouched(id, a.bank)) round.open = true;
     if (policy(id).mode === 'existing') {
       const seen = g.bankNotified || (g.bankNotified = new Map());
       const unseen = stacks(a).filter(([key]) => matching(a.bank, key) < 0 && Date.now() - (seen.get(key) || 0) >= 86400000);
@@ -169,14 +203,15 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
         HUB.notify(id, 'bag', 'วัตถุดิบที่ยังไม่มีในคลัง เก็บไว้ในกระเป๋า · ' + unseen.map(([key]) => HUB.pretty(key)).join(', '));
       }
     }
-    if (!rows(true).length) throw Error(noMatch);
+    if (!rows(true).length) throw nothing(true);
   }
   async function walkToBank() {
     check();
-    if (home || !rows(false).length) throw Error(noMatch);
+    if (home || !rows(false).length) throw nothing(false);
     if (!active()) throw Error('ปิดการเดินไปคลังแล้ว');
-    // entitlement first: no vault ever read for this account -> no AUTO pause and no walk (a read from the game opens it once)
-    if (!(a.bank?.vaults?.length > 0 || account.bankVaults > 0)) throw Error('ยังไม่พบว่าบัญชีนี้มีคลัง ไม่เดินไปคลัง · เปิดคลังในเกมหนึ่งครั้งก่อน');
+    // A deposit the player asked for walks without having read a vault before: vault 1 is free for every character. The old
+    // global-settings round keeps its rule: no vault ever read for this account -> no AUTO pause and no walk.
+    if (!manual && !owned && !(a.bank?.vaults?.length > 0 || account.bankVaults > 0)) throw Error('ยังไม่พบว่าบัญชีนี้มีคลัง ไม่เดินไปคลัง · เปิดคลังในเกมหนึ่งครั้งก่อน');
     const town = HUB.bankTown(origin);
     if (!town) throw Error('ไม่พบเมืองในภูมิภาคนี้');
     const ui = await HUB.liveUi(id);
@@ -196,7 +231,7 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
     const npc = await HUB.findNpc(g, { act: 'bank' });
     if (!valid(npc) || npc.map !== town) throw Error('ไม่พบผู้ดูแลคลัง');
     await approach(town, npc, false);
-    await query();
+    try { await query(); } catch (e) { throw e === unavailable ? Error(`ถึงผู้ดูแลคลังแล้ว แต่${e.message}`) : e; }
   }
   async function depositHere() {
     const done = new Set(receipts.map(r => r.key));
@@ -209,7 +244,7 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
       const row = rows(true).find(x => x.key === key);
       if (!row) continue;
       const { qty, vault, keep } = row;
-      const before = a.bank;
+      const before = a.bank, said = a.bankResult;
       const notice = g.lastNotice;
       if (!await HUB.sendInput(id, { type: 'bankItem', action: 'deposit', vault, itemId: key, qty })) {
         if (viaRemote) throw denied;
@@ -220,10 +255,15 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
         if (viaRemote && g.lastNotice && g.lastNotice !== notice &&
             /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(g.lastNotice.text) &&
             a.bank === before && a.inv?.get(key) === keep + qty) throw denied;
+        // the game's own answer to a bank action: a refusal carries its reason
+        if (a.bankResult !== said && a.bankResult?.ok === false && a.bank === before && a.inv?.get(key) === keep + qty) {
+          if (viaRemote && /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(a.bankResult.reason)) throw denied;
+          throw Error(`เกมปฏิเสธการฝาก ${HUB.pretty(key)}: ${a.bankResult.reason || 'ไม่บอกเหตุผล'}`);
+        }
         // confirmed = the vault gained at least qty AND the bag went down (not exactly the reserve: AUTO may drop one more of the same ore meanwhile)
         return a.bank && a.bank !== before && count(a.bank, vault, key) >= count(before, vault, key) + qty &&
           a.inv && (a.inv.get(key) ?? 0) < keep + qty;
-      }, 24, 250, 'ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้');
+      }, 24, 250, `ส่งคำขอฝาก ${HUB.pretty(key)} แล้ว แต่ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้ ไม่ส่งซ้ำ`);
       moved += qty; kinds++;
       receipts.push({ at: Date.now(), key, qty, vault: vault + 1 });
     }
@@ -239,6 +279,9 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
       await walkToBank();
       await depositHere();
     }
+    // kinds the "only what the vault has" rule left in the bag, said with the result
+    if (moved && a.bank?.vaults && !g.depositOwner?.open && !manual?.open && policy(id).mode === 'existing')
+      left = stacks(a).filter(([key]) => matching(a.bank, key) < 0).map(([key]) => key);
   } catch (e) { reason = e.message; }
   finally {
     try {
@@ -289,7 +332,8 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = nul
       HUB.pushState();
     }
   }
-  return { ok: !!moved && !reason, moved, kinds, reason };
+  return { ok: !!moved && !reason, moved, kinds, reason, stuck: !moved && stuck && reason === noMatch,
+    left: left.length ? `ยังเหลือ ${names(left)} (คลังยังไม่มีชนิดนี้)` : '' };
 };
 
 // ---------- "ใกล้เต็มให้ฝากแล้วกลับ": the per-account switch, its button and its own round ----------
@@ -301,7 +345,7 @@ const depositNote = (g, text, busy = false) => { const d = g.deposit || (g.depos
 const signature = (id, g) => JSON.stringify([stacks(g.adapter).map(([k]) => k).sort(), policy(id), (g.adapter.bank?.vaults || []).map((v) => v.length), HUB.account(id)?.depositAuto]);
 HUB.depositState = (id) => {
   const a = HUB.account(id); const d = HUB.games.get(id)?.deposit;
-  return { on: a?.depositAuto === true, chosen: a?.depositAuto !== undefined, text: d?.text || '', busy: !!d?.busy };
+  return { on: a?.depositAuto === true, chosen: a?.depositAuto !== undefined, text: d?.text || '', busy: !!d?.busy, last: d?.last || null };
 };
 HUB.depositSet = function depositSet(id, on) {
   const a = HUB.account(id);
@@ -323,8 +367,11 @@ async function depositRound(id, g, now) {
   try { r = await HUB.materialBank(id, g, null, { now }); } catch (e) { r = { ok: false, moved: 0, reason: e.message }; }
   const moved = r?.moved || 0; const why = r?.reason || '';
   g.depositBusy = false;
-  if (g.adapter?.inv) g.depositRest = { sig: signature(id, g), until: Date.now() + (moved ? 2 : 30) * 60000 };
-  depositNote(g, moved ? `ฝากแล้ว ${moved} ชิ้น${why ? ' · ' + why : ' · กลับจุดเดิมแล้ว'}` : why || 'ไม่ได้ฝาก');
+  if (g.adapter?.inv) g.depositRest = { sig: signature(id, g), until: r?.stuck ? Infinity : Date.now() + (moved ? 2 : 30) * 60000 };
+  // the result stays until the next round; the note above it is only what is happening now
+  const d = g.deposit || (g.deposit = { text: '', busy: false });
+  d.last = { at: Date.now(), ok: !!moved && !why, text: moved ? [`ฝากแล้ว ${moved} ชิ้น`, why, r?.left].filter(Boolean).join(' · ') : why || 'ไม่ได้ฝาก' };
+  depositNote(g, '');
   return r;
 }
 // the button: the same round now, also under the weight threshold
@@ -333,10 +380,10 @@ HUB.depositNow = async function depositNow(id) {
   if (error) return { ok: false, error };
   if (g.depositBusy) return { ok: false, error: 'กำลังฝากอยู่' };
   if (!g.adapter?.inv) return { ok: false, error: 'ยังอ่านกระเป๋าไม่ได้' };
-  if (!stacks(g.adapter).length) return { ok: false, error: 'ไม่มีวัตถุดิบที่ฝากได้' };
+  if (!stacks(g.adapter).length) return { ok: false, error: whyNone(id, g.adapter, false).text };
   HUB.farmPlanStop?.(id, 'ผู้เล่นสั่งฝากของเอง');
   depositRound(id, g, true); // goes on by itself; its progress is in the state
-  return { ok: true, text: 'เริ่มฝากแล้ว' };
+  return { ok: true, text: '' }; // progress and result are in the state; no lasting "started" line over a failure
 };
 HUB.depositTick = async function depositTick() {
   const rounds = [];
@@ -344,7 +391,11 @@ HUB.depositTick = async function depositTick() {
     if (HUB.account(id)?.depositAuto !== true || g.depositBusy || !HUB.playing(g) || !g.adapter?.inv) continue;
     const at = HUB.store.data.settings.weightFullPct ?? 90; const w = Number(g.data.stats.weightPct);
     if (!(w >= at)) { g.depositRest = null; continue; }
-    if (g.data.stats.dead || g.humanCheck || g.travelling || g.bagBusy || HUB.driverOf(g)) { depositNote(g, 'รอเดินทางหรืองานอื่นของบัญชีนี้'); continue; }
+    const driver = HUB.driverOf(g);
+    if (g.data.stats.dead || g.humanCheck || g.travelling || g.bagBusy || driver) {
+      depositNote(g, g.data.stats.dead ? 'รอ: ตัวละครตาย' : g.humanCheck ? 'รอ: เกมขอยืนยันว่าเป็นคน' : driver ? `รอ: กำลัง${HUB.DRIVE_TH[driver]}` : g.travelling ? 'รอ: กำลังเดินทาง' : 'รอ: กำลังจัดกระเป๋า');
+      continue;
+    }
     if (HUB.handsSince(g, Date.now() - HAND_QUIET_MS)) { depositNote(g, 'รอคุณหยุดควบคุมเกม'); continue; }
     if (g.depositRest && Date.now() < g.depositRest.until && g.depositRest.sig === signature(id, g)) continue;
     rounds.push(depositRound(id, g, false));

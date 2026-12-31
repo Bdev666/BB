@@ -111,8 +111,8 @@ HUB.depositPreview = async function depositPreview(id) {
     if (await HUB.sendInput(id, { type: 'bankQuery' })) for (let i = 0; i < 12 && a.bank === prev; i++) await HUB.sleep(250);
   } finally { g.materialTrip = false; g.bagBusy = false; g.manualDeposit = null; }
   const known = a.bank !== prev && !!a.bank?.vaults?.length;
-  const rows = HUB.materialRows(id, a, known).slice(0, 20);
-  if (!rows.length) return { ok: false, error: known ? 'ไม่มีรายการตามกฎฝาก หรือคลังไม่มีที่ว่าง' : 'ไม่มีวัตถุดิบตามกฎฝากและจำนวนสำรองของบัญชีนี้' };
+  const rows = HUB.materialRows(id, a, known, true).slice(0, 20);
+  if (!rows.length) return { ok: false, error: HUB.materialWhy(id, a, known) };
   return { ok: true, rows, known, char: who(g) };
 };
 HUB.depositRun = async function depositRun(id, list, char) {

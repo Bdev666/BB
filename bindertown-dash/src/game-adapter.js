@@ -564,6 +564,8 @@ class BinderTownAdapter {
       case 'inv': this.inventory(e, at, out); break;
       // the bank (the town's bank keeper): every vault's rows [{id, qty}] and the Gold in it; 100 slots a vault, no weight (game code)
       case 'bank': this.bank = { vaults: Array.isArray(e.vaults) ? e.vaults.map((v) => (Array.isArray(v) ? v.map((x) => ({ id: String((x && x.id) || ''), qty: Number(x && x.qty) || 0 })) : [])) : [], gold: Number(e.gold) || 0, at }; out.push({ type: 'bank', t: at }); break;
+      // the answer to a bank action; ok false carries why the game refused it
+      case 'bankResult': this.bankResult = { ok: !!e.ok, reason: e.reason ? String(e.reason) : '', at }; break;
       case 'autoSold':
         // gone from the bag because it was sold, not used up
         out.push({ type: 'sold', id: String(e.itemId || ''), item: pretty(e.itemId), qty: e.qty || 1, auto: true, silver: Number(e.silver) || 0, t: at }); // the client shows e.silver as the Gold it paid
