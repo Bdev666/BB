@@ -10,8 +10,43 @@ const materials = new Set(Object.values(drops).flatMap(m => m.d)
 for (const key of ['wood', 'resin_wood', 'ironwood', 'elderwood', 'spiritwood', 'stone', 'copper_ore', 'iron_ore', 'mithril_ore', 'star_shard',
   'herb_leaf', 'moonleaf', 'frost_mint', 'ember_root', 'spirit_bloom', 'raw_fish', 'river_trout', 'silverfin', 'frost_koi', 'spirit_koi',
   'amber_resin', 'raw_gem', 'golden_pollen', 'old_pearl']) materials.add(key);
+// The rest of the game's "gather" category (client 20261231): spirit wisps, Node War materials, day / night / event materials.
+const gathered = ['sw_wisp1', 'sw_wisp2', 'sw_wisp3', 'sw_wisp4', 'sw_wisp5', 'sw_gold_wisp',
+  ...['wood', 'ore', 'herb', 'fish', 'wisp'].flatMap(k => [6, 7, 8].map(n => `nw_m_${k}${n}`)),
+  'owlwood_knot', 'dewbark', 'lampstone', 'dawn_quartz', 'moth_orchid', 'dewdrop_clover', 'lanternfish', 'mirror_carp', 'windfall_seed', 'omen_feather'];
+for (const key of gathered) materials.add(key);
+// a Fine / Pristine grade of a listed material is "id~1" / "id~2" (the game's own ids)
+const kindOf = key => String(key).replace(/~[12]$/, '');
+// The game's vault holds 100 STACKS, not 100 kinds (client 20261231): 999 a stack, 9,999 for gathered things and two coins,
+// essences and Spirit Cards take no stack.
+const VAULT_STACKS = 100;
+const BIG = new Set([...gathered, 'wood', 'resin_wood', 'ironwood', 'elderwood', 'spiritwood', 'stone', 'copper_ore', 'iron_ore', 'mithril_ore', 'star_shard',
+  'herb_leaf', 'moonleaf', 'frost_mint', 'ember_root', 'spirit_bloom', 'raw_fish', 'river_trout', 'silverfin', 'frost_koi', 'spirit_koi',
+  'amber_resin', 'raw_gem', 'golden_pollen', 'old_pearl', 'spirit_coin', 'nw_core']);
+const stackSize = key => BIG.has(String(key).replace(/^cash:/, '').replace(/[~|+#*@!%^&].*$/, '')) ? 9999 : 999;
+const stackless = key => /^(?:cash:)?(?:essence_|spirit_card)/.test(key);
+const stacksOf = (key, qty) => stackless(key) || !(qty > 0) ? 0 : Math.ceil(qty / stackSize(key));
+function vaultUsed(vault) {
+  const sum = new Map();
+  for (const x of vault || []) if (x.qty > 0) sum.set(x.id, (sum.get(x.id) || 0) + x.qty);
+  return [...sum].reduce((n, [key, qty]) => n + stacksOf(key, qty), 0);
+}
+// Where the next pieces of one item go: first the room left in stacks a vault already has, then a free stack in a vault that
+// has the item, then a free stack elsewhere (never for "only what the vault has"). null = no vault takes it.
+function place(bank, key, existingOnly) {
+  const rows = bank.vaults.map((v, vault) => {
+    const held = count(bank, vault, key), used = vaultUsed(v), size = stackSize(key);
+    const open = used > VAULT_STACKS ? 0 : stackless(key) ? Number.MAX_SAFE_INTEGER : (stacksOf(key, held) + VAULT_STACKS - used) * size - held;
+    return { vault, held, open, partial: held && open > 0 && !stackless(key) ? stacksOf(key, held) * size - held : 0 };
+  });
+  const has = rows.filter(r => r.held && r.open > 0);
+  const top = has.find(r => r.partial > 0);
+  if (top) return { vault: top.vault, max: top.partial };
+  const pick = has[0] || (!existingOnly && rows.find(r => !r.held && r.open > 0));
+  return pick ? { vault: pick.vault, max: pick.open } : null;
+}
 function stacks(a) {
-  return [...a.inv].filter(([key, n]) => materials.has(key) && Number.isSafeInteger(n) && n > 0 &&
+  return [...a.inv].filter(([key, n]) => materials.has(kindOf(key)) && Number.isSafeInteger(n) && n > 0 &&
     a.locks && !a.locks.has(key) && a.bound && !a.bound.has(key)).sort((a, b) => b[1] - a[1]);
 }
 const modes = ['existing', 'all', 'custom'];
@@ -29,18 +64,19 @@ function plan(id, a, bankKnown = true, asked = false) {
   if (!a?.inv || (bankKnown && !a.bank?.vaults?.length)) return [];
   const { mode, items } = policy(id, asked);
   if (!modes.includes(mode) || !items) return [];
-  const free = bankKnown ? a.bank.vaults.findIndex(v => v.length < 100) : -1;
   const rows = [];
   for (const [key, held] of stacks(a)) {
     if (HUB.bossHeld?.(HUB.games.get(id), key)) continue;
-    const same = bankKnown ? matching(a.bank, key) : -1;
-    if ((bankKnown && mode === 'existing' && same < 0) || (mode === 'custom' && items[key]?.selected !== true)) continue;
-    const keep = items[key]?.keep ?? 0;
+    const rule = items[key] || items[kindOf(key)];
+    if ((bankKnown && mode === 'existing' && matching(a.bank, key) < 0) || (mode === 'custom' && rule?.selected !== true)) continue;
+    const keep = rule?.keep ?? 0;
     if (!Number.isSafeInteger(keep) || keep < 0 || held <= keep) continue;
-    const vault = same >= 0 ? same : free;
-    if (!bankKnown || vault >= 0) rows.push({ key, qty: held - keep, keep, vault });
+    const want = held - keep;
+    if (!bankKnown) { rows.push({ key, qty: want, want, keep, vault: -1 }); continue; }
+    const to = place(a.bank, key, mode === 'existing');
+    if (to) rows.push({ key, qty: Math.min(want, to.max), want, keep, vault: to.vault });
   }
-  return rows.sort((x, y) => y.qty - x.qty);
+  return rows.sort((x, y) => y.want - x.want);
 }
 const names = keys => keys.slice(0, 4).map(k => HUB.pretty(k)).join(', ') + (keys.length > 4 ? ` และอีก ${keys.length - 4} ชนิด` : '');
 const RULES = 'แผนฟาร์ม → กฎวัตถุดิบ (ขั้นสูง)';
@@ -49,22 +85,22 @@ function whyNone(id, a, bankKnown) {
   const held = a?.inv ? stacks(a) : [];
   if (!held.length) return { text: 'ไม่มีวัตถุดิบที่ฝากได้ (ของล็อก ผูกตัว อุปกรณ์ ยา การ์ด และของที่ไม่ใช่วัตถุดิบ ไม่ฝาก)', stuck: false };
   const { mode, items } = policy(id);
-  const chosen = held.filter(([k]) => !HUB.bossHeld?.(HUB.games?.get(id), k) && (mode !== 'custom' || items?.[k]?.selected === true));
+  const chosen = held.filter(([k]) => !HUB.bossHeld?.(HUB.games?.get(id), k) && (mode !== 'custom' || (items?.[k] || items?.[kindOf(k)])?.selected === true));
   if (!chosen.length) return { text: mode === 'custom' ? `กฎของบัญชีนี้ฝาก "เฉพาะชนิดที่เลือก" และไม่ได้เลือก ${names(held.map(([k]) => k))} · ติ๊กเลือกใน ${RULES}` : 'วัตถุดิบในกระเป๋าเป็นของบอสที่เก็บไว้', stuck: true };
-  const over = chosen.filter(([k, n]) => n > (items?.[k]?.keep ?? 0));
+  const over = chosen.filter(([k, n]) => n > ((items?.[k] || items?.[kindOf(k)])?.keep ?? 0));
   if (!over.length) return { text: 'วัตถุดิบในกระเป๋าไม่เกินจำนวนสำรองที่ตั้งไว้', stuck: false };
   const absent = bankKnown && mode === 'existing' ? over.filter(([k]) => matching(a.bank, k) < 0) : [];
   if (absent.length === over.length) return { text: `คลังยังไม่มี ${names(absent.map(([k]) => k))} และบัญชีนี้ฝาก "เฉพาะของที่มีในคลัง" · เลือก "วัตถุดิบทั้งหมดในรายการ" ใน ${RULES} หรือฝากชนิดนั้นเองหนึ่งครั้ง`, stuck: true };
-  return { text: 'คลังเต็ม ไม่มีช่องว่างสำหรับวัตถุดิบชนิดใหม่ (คลังละ 100 ช่อง) · จัดคลังในเกม โปรแกรมไม่ซื้อคลังเพิ่ม', stuck: true };
+  return { text: 'คลังเต็ม ทุกคลังไม่มีกองว่างหรือที่ว่างในกองเดิม (คลังละ 100 กอง) · จัดคลังในเกม โปรแกรมไม่ซื้อคลังเพิ่ม', stuck: true };
 }
-// The player's own deposit (the Dashboard button) may move no more than the list that was confirmed.
-const rowsFor = (id, a, confirmed, bankKnown = true) => (confirmed
-  ? plan(id, a, bankKnown).filter(r => confirmed.has(r.key)).map(r => ({ ...r, qty: Math.min(r.qty, confirmed.get(r.key)) }))
+// The player's own deposit (the Dashboard button) may move no more than the list that was confirmed, over all its pieces.
+const rowsFor = (id, a, manual, bankKnown = true) => (manual?.confirmed
+  ? plan(id, a, bankKnown).map(r => ({ ...r, qty: Math.min(r.qty, (manual.confirmed.get(r.key) || 0) - (manual.sent?.get(r.key) || 0)) })).filter(r => r.qty > 0)
   : plan(id, a, bankKnown));
-HUB.canDepositMaterial = (id, a, item, qty, vault) => rowsFor(id, a, HUB.games.get(id)?.manualDeposit?.confirmed).some(row =>
+HUB.canDepositMaterial = (id, a, item, qty, vault) => rowsFor(id, a, HUB.games.get(id)?.manualDeposit).some(row =>
   row.key === item && row.qty === qty && row.vault === vault);
 HUB.materialWhy = (id, a, bankKnown) => whyNone(id, a, bankKnown).text;
-HUB.materialRows = (id, a, bankKnown, asked) => plan(id, a, bankKnown, asked).map(r => ({ key: r.key, name: HUB.pretty(r.key), qty: r.qty }));
+HUB.materialRows = (id, a, bankKnown, asked) => plan(id, a, bankKnown, asked).map(r => ({ key: r.key, name: HUB.pretty(r.key), qty: r.want }));
 
 HUB.materialSettings = (id, patch) => {
   const account = HUB.account(id);
@@ -86,7 +122,7 @@ HUB.materialSettings = (id, patch) => {
   const a = HUB.games.get(id)?.adapter;
   const legacy = account.depositAuto === undefined && HUB.store?.data?.settings?.materialBank === true;
   return { ...(account.materialPolicy || { mode: legacy ? 'existing' : 'all', items: {} }), history: account.materialHistory || [], catalog: [...materials].sort().map(key => ({
-    key, name: HUB.pretty(key), held: a?.inv?.get(key) || 0,
+    key, name: HUB.pretty(key), held: [...(a?.inv || [])].reduce((n, [k, q]) => n + (kindOf(k) === key ? q : 0), 0),
     vault: a?.bank?.vaults ? matching(a.bank, key) + 1 : null
   })) };
 };
@@ -123,7 +159,7 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = fal
   const heavy = () => !!manual || (owned ? HUB.bagCapacity(g).full : g.data.stats.weightPct >= (settings().weightFullPct ?? 90));
   const step = text => { if (owned) depositNote(g, text, true); };
   const preview = !owned && !heavy();
-  const rows = (bankKnown) => rowsFor(id, a, manual?.confirmed, bankKnown);
+  const rows = (bankKnown) => rowsFor(id, a, manual, bankKnown);
   const a = g.adapter;
   const account = HUB.account(id);
   // the round belongs to the character and the game window it started with: no command goes for anyone else
@@ -245,48 +281,55 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = fal
     try { await query(); } catch (e) { throw e === unavailable ? Error(`ถึงผู้ดูแลคลังแล้ว แต่${e.message}`) : e; }
   }
   async function depositHere() {
-    const done = new Set(receipts.map(r => r.key));
-    // the switch's own round takes every eligible kind (a finite list, each sent once); the other rounds keep 20 kinds a trip.
+    const touched = new Set(receipts.map(r => r.key));
+    // the switch's own round takes every eligible kind (a finite list); the other rounds keep 20 kinds a trip. One kind may
+    // take several requests (the room left in a stack, then another vault), each confirmed before the next.
     // Still above it: the program reviewer's limit of 120 deposit requests per account per hour (auditor.js).
-    const list = rows(true).filter(r => !done.has(r.key));
-    for (const { key } of owned ? list : list.slice(0, 20 - kinds)) {
-      if (!enabled() || (!manual && !owned && g.data.stats.weightPct < (settings().bagAt ?? 60))) break;
-      const viaRemote = remote();
-      if (!viaRemote && !nearby(await HUB.findNpc(g, { act: 'bank' }))) throw denied;
-      check();
-      if (!enabled() || (home && !active())) break;
-      const row = rows(true).find(x => x.key === key);
-      if (!row) continue;
-      const { qty, vault, keep } = row;
-      const before = a.bank, said = a.bankResult;
-      const notice = g.lastNotice;
-      step(`กำลังฝาก ${HUB.pretty(key)} × ${qty}`);
-      check();
-      const message = { type: 'bankItem', action: 'deposit', vault, itemId: key, qty };
-      if (!await HUB.sendInput(id, message)) {
-        const why = HUB.auditCheck?.(id, message)?.why; // the reviewer's own reason, e.g. its hourly limit
-        if (viaRemote && !why) throw denied;
-        throw Error(why ? `ส่งคำขอฝากไม่ได้: ${why}` : 'ส่งคำขอฝากไม่ได้');
-      }
-      uncertain = { key, held: keep + qty }; // sent: until the vault and the bag both show it, no later round may send it again
-      await waitFor(() => {
-        // A timeout alone is not proof of rejection. Do not replay an uncertain transfer.
-        if (viaRemote && g.lastNotice && g.lastNotice !== notice &&
-            /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(g.lastNotice.text) &&
-            a.bank === before && a.inv?.get(key) === keep + qty) { uncertain = null; throw denied; }
-        // the game's own answer to a bank action: a refusal carries its reason
-        if (a.bankResult !== said && a.bankResult?.ok === false && a.bank === before && a.inv?.get(key) === keep + qty) {
-          if (viaRemote && /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(a.bankResult.reason)) { uncertain = null; throw denied; }
-          uncertain = null; refused = true;
-          throw Error(`เกมปฏิเสธการฝาก ${HUB.pretty(key)}: ${a.bankResult.reason || 'ไม่บอกเหตุผล'}`);
+    const list = rows(true);
+    for (const { key } of owned ? list : list.slice(0, Math.max(0, 20 - kinds))) {
+      for (let piece = 0; piece < 12; piece++) {
+        if (!enabled() || (!manual && !owned && g.data.stats.weightPct < (settings().bagAt ?? 60))) break;
+        const viaRemote = remote();
+        if (!viaRemote && !nearby(await HUB.findNpc(g, { act: 'bank' }))) throw denied;
+        check();
+        if (!enabled() || (home && !active())) break;
+        const row = rows(true).find(x => x.key === key);
+        if (!row) break;
+        const { qty, vault } = row; // want = all that was due of this kind, qty = what fits this time
+        const had = a.inv.get(key);
+        const before = a.bank, said = a.bankResult;
+        const notice = g.lastNotice;
+        step(`กำลังฝาก ${HUB.pretty(key)} × ${qty} เข้าคลัง ${vault + 1}`);
+        check();
+        const message = { type: 'bankItem', action: 'deposit', vault, itemId: key, qty };
+        if (!await HUB.sendInput(id, message)) {
+          const why = HUB.auditCheck?.(id, message)?.why; // the reviewer's own reason, e.g. its hourly limit
+          if (viaRemote && !why) throw denied;
+          throw Error(why ? `ส่งคำขอฝากไม่ได้: ${why}` : 'ส่งคำขอฝากไม่ได้');
         }
-        // confirmed = the vault gained at least qty AND the bag went down (not exactly the reserve: AUTO may drop one more of the same ore meanwhile)
-        return a.bank && a.bank !== before && count(a.bank, vault, key) >= count(before, vault, key) + qty &&
-          a.inv && (a.inv.get(key) ?? 0) < keep + qty;
-      }, 24, 250, `ส่งคำขอฝาก ${HUB.pretty(key)} แล้ว แต่ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้ ไม่ส่งซ้ำ`);
-      uncertain = null;
-      moved += qty; kinds++;
-      receipts.push({ at: Date.now(), key, qty, vault: vault + 1 });
+        uncertain = { key, held: had }; // sent: until the vault and the bag both show it, no later round may send it again
+        await waitFor(() => {
+          // A timeout alone is not proof of rejection. Do not replay an uncertain transfer.
+          if (viaRemote && g.lastNotice && g.lastNotice !== notice &&
+              /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(g.lastNotice.text) &&
+              a.bank === before && a.inv?.get(key) === had) { uncertain = null; throw denied; }
+          // the game's own answer to a bank action: a refusal carries its reason
+          if (a.bankResult !== said && a.bankResult?.ok === false && a.bank === before && a.inv?.get(key) === had) {
+            if (viaRemote && /ผู้ดูแลคลัง|คลังระยะไกล|remote bank/i.test(a.bankResult.reason)) { uncertain = null; throw denied; }
+            uncertain = null; refused = true;
+            throw Error(`เกมปฏิเสธการฝาก ${HUB.pretty(key)}: ${a.bankResult.reason || 'ไม่บอกเหตุผล'}`);
+          }
+          // confirmed = the vault gained at least qty AND the bag went down (not exactly: AUTO may drop one more of the same ore meanwhile)
+          return a.bank && a.bank !== before && count(a.bank, vault, key) >= count(before, vault, key) + qty &&
+            a.inv && (a.inv.get(key) ?? 0) < had;
+        }, 24, 250, `ส่งคำขอฝาก ${HUB.pretty(key)} แล้ว แต่ยังยืนยันยอดฝากไม่ได้ หยุดรอบนี้ ไม่ส่งซ้ำ`);
+        uncertain = null;
+        moved += qty;
+        if (!touched.has(key)) { touched.add(key); kinds++; }
+        if (manual) (manual.sent || (manual.sent = new Map())).set(key, (manual.sent.get(key) || 0) + qty);
+        receipts.push({ at: Date.now(), key, qty, vault: vault + 1 });
+        if (qty >= row.want) break; // a next piece only when this one was cut short by the room left
+      }
     }
   }
   try {
@@ -306,7 +349,7 @@ HUB.materialBank = async function materialBank(id, g, manual = null, owned = fal
     // the switch's round: whatever is still above its reserve had no room in any vault
     if (owned && moved && a.bank?.vaults) {
       const { items } = policy(id);
-      left = stacks(a).filter(([key, n]) => n > (items?.[key]?.keep ?? 0) && !HUB.bossHeld?.(g, key) && !plan(id, a).some(r => r.key === key)).map(([key]) => key);
+      left = stacks(a).filter(([key, n]) => n > ((items?.[key] || items?.[kindOf(key)])?.keep ?? 0) && !HUB.bossHeld?.(g, key) && !plan(id, a).some(r => r.key === key)).map(([key]) => key);
     }
   } catch (e) { reason = e.message; }
   finally {
@@ -416,7 +459,7 @@ function waitingFor(g) {
 const depositNote = (g, text, busy = false) => { const d = g.deposit || (g.deposit = { text: '', busy: false }); if (d.text !== text || d.busy !== busy) { d.text = text; d.busy = busy; HUB.pushState?.(); } };
 // What a new trip could find different. sig: what the last vault read would take now (a new kind the vault has no room for
 // changes nothing); after MAX_FAILS only the vaults or the rules count.
-const vaultSig = (id, g) => JSON.stringify([policy(id), (g.adapter.bank?.vaults || []).map((v) => v.length), HUB.account(id)?.depositAuto]);
+const vaultSig = (id, g) => JSON.stringify([policy(id), (g.adapter.bank?.vaults || []).map(vaultUsed), HUB.account(id)?.depositAuto]);
 const signature = (id, g) => vaultSig(id, g) + JSON.stringify(plan(id, g.adapter, !!g.adapter.bank?.vaults?.length, true).map((r) => r.key).sort());
 function resting(id, g) {
   const r = g.depositRest;
