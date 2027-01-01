@@ -509,6 +509,9 @@ function handleEvents(id, events) {
     // "สรุปเมื่อคืน": Gold that really came in (a kill's own Gold, the NPC shop's answer, the game's auto-sell), never the balance
     if ((ev.type === 'kill' || ev.type === 'sold') && HUB.earn) HUB.earn(g, ev.type === 'kill' ? 'kill' : 'npc', ev.silver);
     switch (ev.type) {
+      case 'hurt': // what a warp waits out (worldboss-trip.js); 'ผู้เล่น' = no mob of that id, so PvP
+        g.lastHurtAt = Date.now(); if (ev.from === 'ผู้เล่น') g.lastPvpHurtAt = g.lastHurtAt;
+        break;
       case 'hit':
       case 'kill':
         g.lastHitAt = Date.now(); if (ev.type === 'kill') { g.lastKillAt = Date.now(); (g.killTimes || (g.killTimes = [])).push(g.lastKillAt); if (g.killTimes.length > 3000) g.killTimes.splice(0, 1000); } // killTimes: the keeper
@@ -627,7 +630,8 @@ function handleEvents(id, events) {
         }, 10000);
         break;
       }
-      case 'worldBoss': HUB.onWorldBoss(ev); break;
+      case 'worldBoss': HUB.onWorldBoss(ev); HUB.worldBossSignal?.(id, ev); break;
+      case 'worldBossLast': HUB.worldBossSignal?.(id, ev); break;
       case 'roamMinis': {
         for (const m of ev.list) (HUB.roam || (HUB.roam = new Map())).set(m.mob, { map: m.map, at: Date.now() }); // the queue checks the board against it // a Nacreon mini-boss that changes map every respawn: say where it stands now (once per monster + map)
         const seen = HUB.roamSeen || (HUB.roamSeen = new Set());
@@ -1366,7 +1370,7 @@ function registerIpc() {
   });
   handle('world-boss', async (id, action, arg) => {
     if (action === 'set') return HUB.worldBossSet(id, arg || {});
-    if (action === 'return') return HUB.worldBossReturn(id);
+    if (action === 'return') { const { done, ...r } = HUB.worldBossReturn(id); return r; } // the walk home runs on; its progress is pushed
     return { ok: false, error: 'ไม่รู้จักคำสั่ง' };
   });
   handle('gather', async (id, action, arg) => {

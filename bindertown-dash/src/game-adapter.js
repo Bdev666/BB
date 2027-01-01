@@ -691,8 +691,11 @@ class BinderTownAdapter {
         break;
       }
       case 'worldBossTop':
-      case 'worldBossLast':
         if (e.kind && e.boss) this.worldBossNames[e.kind] = e.boss;
+        break;
+      case 'worldBossLast': // the last kill's board; `at` is the kill time (also sent for an old round). No kind = vale, as the client reads it
+        if (e.kind && e.boss) this.worldBossNames[e.kind] = e.boss;
+        if (e.at > 0) out.push({ type: 'worldBossLast', t: at, kind: e.kind || 'vale', killedAt: e.at });
         break;
       case 'roamMinis': // the Nacreon mini-bosses that change map on every respawn: { now, list }; one sample of the list goes to the log to learn its shape
         if (!this.roamSeen && Array.isArray(e.list)) { this.roamSeen = true; out.push({ type: 'roamSample', t: at, sample: JSON.stringify(e.list.slice(0, 2)).slice(0, 400), n: e.list.length }); }
@@ -715,7 +718,7 @@ class BinderTownAdapter {
         const v = e.view || {};
         if (!v.kind) break;
         out.push({
-          type: 'worldBoss', t: at, kind: v.kind, name: this.worldBossNames[v.kind] || pretty(v.kind),
+          type: 'worldBoss', t: at, kind: v.kind, id: v.id || '', name: this.worldBossNames[v.kind] || pretty(v.kind),
           state: v.state, startAt: v.startAt || 0, endsAt: v.endsAt || 0, nextAt: v.nextAt || 0,
           fighters: v.fighters || 0, hpFrac: typeof v.frac === 'number' ? v.frac : null,
         });

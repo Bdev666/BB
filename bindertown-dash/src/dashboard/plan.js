@@ -86,10 +86,10 @@ async function worldBossDo(action, arg) {
 // World Boss: one opt-in switch; its daily rounds show once it is on
 function planWorldBoss(a) {
   const w = a.worldBoss || { on: false, rounds: [], all: [], note: '', live: [], fight: '', active: false };
-  const note = w.note || (w.on ? ['เปิดแล้ว · ไปเองทุกรอบเมื่อเกมเปิดสนาม (ก่อนบอสเกิดได้ถึง 10 นาที)', w.live.length ? `เกมแจ้ง: ${w.live.join(' · ')}` : ''].filter(Boolean).join(' · ') : 'ปิดอยู่ · เปิดแล้วไปครบทุกรอบ แอปพาไปและกลับ คุณตีบอสเอง');
+  const note = w.note || (w.on ? ['เปิดแล้ว · ฟาร์ม/เก็บต่อ แล้วออกเดินทางเมื่อเหลือราว 3 นาทีก่อนบอสเกิด', w.live.length ? `เกมแจ้ง: ${w.live.join(' · ')}` : ''].filter(Boolean).join(' · ') : 'ปิดอยู่ · เปิดแล้วไปครบทุกรอบ แอปพาไปใกล้เวลาบอสและพากลับ คุณตีบอสเอง');
   return [
     el('div', { class: 'pairline pvp-row' }, planSwitch('plan-wb', 'ไป World Boss แล้วกลับ', note, w.on, false, (on) => worldBossDo('set', { on })),
-      w.active ? el('button', { id: 'plan-wb-return', class: 'btn soft', onclick: () => worldBossDo('return') }, 'กลับตอนนี้') : null),
+      w.active || w.saved ? el('button', { id: 'plan-wb-return', class: 'btn soft', onclick: () => worldBossDo('return') }, w.active ? 'กลับตอนนี้' : 'กลับจุดเดิม') : null),
     w.on || w.active ? el('fieldset', { class: 'wb-rounds' }, el('legend', {}, 'รอบที่ไป (เวลาไทย · เลือกครบให้แล้ว)'),
       ...w.all.map((r) => el('label', {}, el('input', { id: `wb-round-${r.id}`, type: 'checkbox', checked: w.rounds.includes(r.id) ? '' : null,
         onchange: (e) => worldBossDo('set', { rounds: e.target.checked ? [...w.rounds, r.id] : w.rounds.filter((x) => x !== r.id) }) }),
