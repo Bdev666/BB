@@ -217,7 +217,9 @@ async function worldPage(MAP, NAME, PICK) {
     const label = warpB.querySelector('b'); const money = label && label.querySelector('.money');
     const free = !!label && !money && /^(วาร์ป|Warp)\s*(ฟรี|Free) · Premium$/.test(label.textContent.trim());
     const price = money && /^[\d,]+$/.test(money.textContent.trim()) ? Number(money.textContent.trim().replace(/,/g, '')) : null;
-    warp = { cost: free ? 0 : price, disabled: !!warpB.disabled };
+    // "lands there" is plain text; "land at a town, then walk N maps" is two spans: only the first is a warp all the way
+    const small = warpB.querySelector('small');
+    warp = { cost: free ? 0 : price, disabled: !!warpB.disabled, direct: !!small && !small.querySelector('span') };
   }
   const walk = walkB ? { disabled: !!walkB.disabled, text: (walkB.querySelector('small') || walkB).textContent.trim() } : null;
   const info = { ok: true, warp, walk, note: warpB || walkB ? '' : foot().textContent.trim() };
@@ -225,6 +227,7 @@ async function worldPage(MAP, NAME, PICK) {
   const freeNow = !!warp && warp.cost === 0 && !warp.disabled;
   const mode = PICK.mode === 'auto' ? (freeNow ? 'freeWarp' : 'walk') : PICK.mode;
   const fail = (why) => { close(); return { ...info, ok: false, why }; };
+  if (PICK.direct && !(mode === 'freeWarp' && warp && warp.direct)) return fail('ไม่มีวาร์ปตรงถึงปลายทาง');
   if (mode === 'freeWarp' && !freeNow) return fail('วาร์ปฟรีไม่ได้ตอนนี้');
   if (mode === 'paidWarp' && !(warp && !warp.disabled && warp.cost !== null && warp.cost <= PICK.maxGold)) return fail('ราคาวาร์ปเปลี่ยนหรืออ่านไม่ได้ · ดูทางไปใหม่');
   if (mode === 'walk' && !walk) return fail(info.note || 'เกมไม่มีทางเดินไปแมพนี้');
@@ -253,7 +256,7 @@ async function travelTo(id, g, map, stop = null, opt = {}) {
   await HUB.setAuto(id, false); // the game's travel walks; AUTO would fight on the way
   await HUB.warpGap(g); // right after another warp (the arena exit) the game would refuse or walk instead
   const stopped = stop?.();
-  const r = stopped ? null : await runWorld(g, map, { mode: opt.mode || (g.materialTrip ? 'walk' : 'auto'), maxGold: opt.maxGold || 0 });
+  const r = stopped ? null : await runWorld(g, map, { mode: opt.mode || (g.materialTrip ? 'walk' : 'auto'), maxGold: opt.maxGold || 0, direct: !!opt.direct });
   if (!r || !r.ok) {
     if (!stopped && wasAuto) await HUB.setAuto(id, true, { unlessSleeping: true }); // nothing moved: farm on
     return { ok: false, error: stopped ? 'หยุดการเดินทาง' : `เดินทางไม่ได้ (${(r && r.why) || '?'})` };

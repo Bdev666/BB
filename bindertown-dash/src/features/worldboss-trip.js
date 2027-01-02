@@ -13,17 +13,22 @@ const NAMES = require('../game-names');
 // WHEN: the game's own HUD decides (client 20261231): #wbalert shows only while a round is open to this character and it is
 // not inside yet (the arena opens 10 minutes before the boss), #evchip carries "wb" while a round is open and "wbsoon" in the
 // hour before. #wbalert's own span counts "มาใน m:ss" (boss not here yet) or "เหลือ m:ss" (fighting). Joining presses #wbalert
-// and then the window's own "เข้าร่วม (ฟรี)", from any map: no town stop. The event messages are the fallback.
+// and then the window's own "เข้าร่วม (ฟรี)". The event messages are the fallback.
+// TOWN FIRST (the player's rule): every trip stages in the region's town; the join is pressed only from a town. The saved origin
+// is always the place and activity from before the town leg.
+// WARP ONLY (the player's rule, every account has Premium): between maps the one thing pressed is the world map's free warp that
+// lands on the destination itself. No walking, no "warp then walk on", nothing paid. Client 20270102 (uilook-BNHKvk-w): warp
+// points are in towns only, so a field origin has no way back: after the fight the character waits in town, AUTO off, the spot
+// kept. Once it is on that map again, "กลับจุดเดิม" puts it on the exact point and restores the activity.
 // LOCKS: the client names only PvP combat, 10 s (portals, party goto, channel). The player reports that mob damage stops a warp
-// too, so AUTO is paused and 9 s without a hit, cast or warp is required: no timeout ever replaces it. Hits that keep coming:
-// the game's own free walk to the region's town (world map "เดินไป · ฟรี · N แมพ"), else farm on and try again while the round lasts.
+// too, so a warp needs 9 s since the latest hit, cast or warp: no timeout ever replaces it. Never clear: nothing is sent.
 HUB.worldBossTiming = { poll: 1000, lead: 3 * 60000, answer: 30, grace: 3 * 60000, quiet: 10000, gone: 30000, soon: 10 * 60000, hands: 20000,
-  prep: 9000, pvpLock: 10000, patience: 30000, again: 30000, walkPerMap: 3 * 60000,
+  prep: 9000, pvpLock: 10000, patience: 30000, again: 30000, warpLeg: 30000,
   sameRound: 30 * 60000, exitWait: 5 * 60000, selfUp: 5000, upWait: 30000 };
-// lead: leave this long before the boss · prep: quiet before a warp · patience: how long to wait for that quiet before walking
-// away · walkPerMap: the most a walk may take per map (the game names no walking time)
+// lead: be in the arena about this long before the boss · prep: quiet before a warp · patience: how long the way out waits for
+// that quiet · warpLeg: how much earlier than lead a trip from a field starts, for the town warp · exitWait: the way back's wait
 const T = HUB.worldBossTiming;
-HUB.WORLD_FIGHT_NOTE = 'ในสนามเปิด AUTO ล่ามอนให้ (ยา/บัฟ) แต่ AUTO ของเกมไม่เลือกตี World Boss · คุณตีบอสเอง';
+HUB.WORLD_FIGHT_NOTE = 'ในสนามเปิด AUTO ล่ามอนให้ (ยา/บัฟ) แต่ AUTO ของเกมไม่เลือกตี World Boss · คุณตีบอสเอง · เดินทางด้วยวาร์ปเท่านั้น: ฟาร์มนอกเมือง ตีจบแล้วรอในเมือง (AUTO ปิด)';
 
 const BOSS = {
   vale: { name: 'Wraithroot Colossus', arena: 'rootfall_barrow', level: 1 },
@@ -171,6 +176,7 @@ async function stillWanted(g, run) {
   const ended = await over(g, run);
   run.check(); // read after that wait: nothing awaits between these checks and the caller
   if (userStopped(g, run)) throw Object.assign(Error('คุณสั่งหยุดระหว่างรอ · ไม่วาร์ป'), { stopped: true });
+  if (run.back && !run.sentAt) throw Object.assign(Error('กลับตามที่คุณสั่ง · ไม่เข้าสนาม'), { final: true });
   if (ended || Date.now() >= run.end) throw Object.assign(Error('รอบบอสหมดเวลาก่อนมีช่วงปลอดการต่อสู้ · ข้ามรอบนี้'), { later: true });
 }
 // AUTO is paused: true once 9 s have passed since the pause, the latest cast, hit taken and warp, and no PvP lock is left. The
@@ -190,32 +196,76 @@ async function clearToWarp(g, run, since, outbound, patience = 0) {
     await HUB.sleep(Math.min(500, need));
   }
 }
-const stopWalk = (g) => HUB.pageRun(g, `(() => { const n = document.getElementById('navguide'); const b = n && !n.hidden && n.querySelector('[data-navstop]'); if (!b) return false; b.click(); return true; })()`, 'stop walking');
-// walk (never warp: that is under the same lock) to the region's town, out of reach of the mobs. '' = there; else why not
-async function walkToSafety(id, g, run) {
-  const map = HUB.mapOf(g);
-  if (!HUB.isFieldMap(map)) return 'ไม่ได้อยู่แมพฟาร์ม · ไม่มีทางเลี่ยงที่ยืนยันได้';
-  const town = HUB.bankTown?.(map);
-  if (!town) return 'ไม่รู้จักเมืองของภูมิภาคนี้';
-  const way = await HUB.travelOptions(g, town);
-  const maps = way?.ok && way.walk && !way.walk.disabled ? Number(/^(?:ฟรี|Free)\s*·\s*(\d+)/i.exec(way.walk.text || '')?.[1]) : 0;
-  if (!maps) return `แผนที่โลกไม่ยืนยันทางเดินฟรีไป ${HUB.mapName(town)}`;
-  const budget = maps * T.walkPerMap;
-  if (Date.now() + budget + T.prep > run.end) return `เวลารอบเหลือไม่พอเดินไป ${HUB.mapName(town)} (${maps} แมพ)`;
-  await stillWanted(g, run);
-  say(g, 'walking', `มีการต่อสู้ต่อเนื่อง · เดินฟรีไป ${HUB.mapName(town)} (${maps} แมพ) ก่อนวาร์ป`);
-  run.detoured = true; // from here a round that does not get in goes back to the saved spot
-  const went = await HUB.travelTo(id, g, town, () => run.cancelled || userStopped(g, run), { mode: 'walk' });
-  if (!went.ok) return went.error;
-  const stopAt = Date.now() + budget;
-  try {
-    while (HUB.mapOf(g) !== town) {
-      await stillWanted(g, run);
-      if (Date.now() >= stopAt) { await stopWalk(g); return `เดินไป ${HUB.mapName(town)} ไม่ถึงในเวลาที่กำหนด`; }
+// the latest real combat, cast or warp still holds the warp
+const locked = (g) => Date.now() < Math.max(Math.max(g.lastCastAt || 0, g.lastHurtAt || 0, g.lastWarpAt || 0) + T.prep, (g.lastPvpHurtAt || 0) + T.pvpLock);
+// one leg between maps: the game's free warp that lands on that map, pressed only while the button is enabled and nothing holds
+// it. Returns when the character is there; else throws the exact reason (noWarp: the game has no such warp at all)
+async function warpLeg(id, g, run, map, outbound) {
+  const name = HUB.mapName(map);
+  const fail = (why, more) => { throw Object.assign(Error(why), more); };
+  const gate = async () => { if (outbound) await stillWanted(g, run); else run.check(); };
+  const stop = () => run.cancelled || (outbound && (run.back || userStopped(g, run))) || locked(g);
+  const limit = outbound ? T.patience : T.exitWait;
+  const started = Date.now();
+  for (let refused = 0; ;) {
+    await gate();
+    if (HUB.mapOf(g) === map) return;
+    const way = await HUB.travelOptions(g, map);
+    await gate();
+    if (!way?.ok) fail(`อ่านแผนที่โลกไม่ได้ (${way?.error || '?'}) · ไม่ส่งคำขอ`, { later: true });
+    const w = way.warp;
+    if (!w || w.cost !== 0 || !w.direct) fail(`เกมไม่มีวาร์ปฟรีตรงไป ${name}`, { noWarp: true });
+    const clear = !w.disabled && await clearToWarp(g, run, 0, outbound, T.patience);
+    if (!clear || locked(g)) {
+      const why = w.disabled ? `ปุ่มวาร์ปไป ${name} ของเกมยังปิดอยู่` : `ยังติดคอมแบทหรือคูลดาวน์ · ไม่วาร์ปไป ${name}`;
+      if (Date.now() - started >= limit) fail(why, { later: true });
+      say(g, outbound ? 'staging' : 'returning', `${why} · รอ`);
       await HUB.sleep(T.poll);
+      continue;
     }
-  } catch (e) { await stopWalk(g); throw e; } finally { g.travelling = null; }
-  return '';
+    say(g, outbound ? 'staging' : 'returning', `วาร์ปฟรีไป ${name}`);
+    const sentAt = Date.now();
+    const went = await HUB.travelTo(id, g, map, stop, { mode: 'freeWarp', direct: true });
+    await gate();
+    if (!went.ok) { // nothing was pressed
+      if (Date.now() - started >= limit) fail(went.error, { later: true });
+      await HUB.sleep(T.poll);
+      continue;
+    }
+    try { await until(run, () => HUB.mapOf(g) === map || !!refusal(g, sentAt), T.answer); } finally { g.travelling = null; }
+    if (HUB.mapOf(g) === map) return;
+    const no = refusal(g, sentAt); // only a named refusal may be sent again, after its wait
+    if (!no) fail(`เกมไม่ยืนยันการวาร์ปไป ${name} · ไม่ส่งซ้ำ`, { unconfirmed: true, final: true });
+    if (++refused >= 3) fail(`เกมยังไม่ให้วาร์ป: ${no.text}`, { later: true, waitMs: no.waitMs });
+    say(g, outbound ? 'staging' : 'returning', `เกมยังไม่ให้วาร์ป: ${no.text} · รอ`);
+    const ready = Date.now() + no.waitMs;
+    while (Date.now() < ready) { await gate(); await HUB.sleep(T.poll); }
+  }
+}
+// stage in the region's town (already in a town counts). Throws why not
+async function stageInTown(id, g, run) {
+  const from = HUB.mapOf(g);
+  if (HUB.isTown(from)) return;
+  const town = HUB.isFieldMap(from) ? HUB.bankTown?.(from) : '';
+  if (!town) throw Object.assign(Error('ไม่รู้จักเมืองของภูมิภาคนี้ · ไม่ส่งคำขอ'), { final: true });
+  try { await warpLeg(id, g, run, town, true); } catch (e) {
+    if (e.unconfirmed) run.detoured = true; // it may still land: keep the spot and go through the return
+    throw Object.assign(e, e.noWarp ? { final: true } : {});
+  } finally { if (HUB.mapOf(g) !== from) run.detoured = true; } // from here a round that does not get in goes back
+}
+// early: wait in town until T.lead before the boss; then give the HUD a few looks to show its join button again
+async function waitInTown(g, run) {
+  for (let hidden = 0; ;) {
+    await stillWanted(g, run);
+    const now = Date.now();
+    const hud = run.hud ? await HUB.worldBossHud(g) : null;
+    const w = HUB.bosses.world.get(run.kind);
+    const { left } = untilBoss(hud, w && openByEvent(w, now) ? w : null, run.timed, now);
+    run.check();
+    if (left <= T.lead && (!run.hud || hud?.join || ++hidden > 10)) return; // still hidden: the join itself says "closed"
+    if (left > T.lead) say(g, 'staged', `รอในเมือง ${HUB.mapName(HUB.mapOf(g))} · ${BOSS[run.kind].name} อีก ${mmss(left)}`);
+    await HUB.sleep(T.poll);
+  }
 }
 // the server said no, and for how long: the one case where the same request may go out again
 function refusal(g, since) {
@@ -293,15 +343,14 @@ async function resumeAuto(id, g, run) {
   return true;
 }
 
-// the free join, once: through the game's own HUD button and window; the window's message only when there is no HUD to read
+// the free join, from a town only: through the game's own HUD button and window; the window's message only when there is no HUD
 async function sendJoin(id, g, run) {
   try {
-    if (!await clearToWarp(g, run, run.pausedAt, true, T.patience)) {
-      const later = (why) => Object.assign(Error(`มีการต่อสู้ต่อเนื่อง · ไม่วาร์ป · ${why}`), { later: true });
-      const why = await walkToSafety(id, g, run);
-      if (why) throw later(why);
-      if (!await clearToWarp(g, run, Date.now(), true, T.patience)) throw later('ถึงเมืองแล้วยังไม่มีช่วงปลอดการต่อสู้');
-    }
+    await stageInTown(id, g, run);
+    await waitInTown(g, run);
+    // the cooldown left over from the latest real hit, cast or warp: nothing extra when it has passed
+    if (!await clearToWarp(g, run, 0, true, T.patience)) throw Object.assign(Error('อยู่ในเมืองแล้วยังไม่มีช่วงปลอดการต่อสู้ · ไม่วาร์ป'), { later: true });
+    if (!HUB.isTown(HUB.mapOf(g))) throw Error('ไม่ได้อยู่ในเมืองแล้ว · ไม่ส่งคำขอเข้าร่วม');
   } catch (e) { throw Object.assign(e, { notSent: !e.stopped, unsent: true }); }
   run.sentAt = Date.now();
   const message = { type: 'worldBossWarp', enter: true, kind: run.kind };
@@ -316,12 +365,21 @@ async function sendJoin(id, g, run) {
 // true = it got into the arena
 async function join(id, g, run) {
   say(g, 'joining', `กำลังเข้า ${BOSS[run.kind].name}`);
-  const sent = await sendJoin(id, g, run);
-  if (!sent.ok) throw Object.assign(Error(sent.why), { notSent: true });
-  await until(run, () => inArena(g, run) || !!refusal(g, run.sentAt), T.answer);
-  if (inArena(g, run)) return true;
-  const no = refusal(g, run.sentAt);
-  if (no) throw Object.assign(Error(`เกมยังไม่ให้วาร์ป: ${no.text}`), { notSent: true, waitMs: no.waitMs });
+  for (let tries = 0; ; tries++) {
+    const sent = await sendJoin(id, g, run);
+    if (!sent.ok) throw Object.assign(Error(sent.why), { notSent: true });
+    await until(run, () => inArena(g, run) || !!refusal(g, run.sentAt), T.answer);
+    if (inArena(g, run)) return true;
+    const no = refusal(g, run.sentAt);
+    if (!no) break;
+    const refused = Object.assign(Error(`เกมยังไม่ให้วาร์ป: ${no.text}`), { notSent: true, waitMs: no.waitMs });
+    if (!run.detoured || tries >= 2) throw refused;
+    // already in town: wait out the cooldown the game named here, not another trip home and back
+    say(g, 'staged', `รอคูลดาวน์ในเมือง · ${no.text}`);
+    run.sentAt = 0;
+    const ready = Date.now() + no.waitMs;
+    try { while (Date.now() < ready) { await stillWanted(g, run); await HUB.sleep(T.poll); } } catch (e) { throw Object.assign(e, { notSent: !e.stopped, unsent: true }); }
+  }
   // not confirmed: farm on at the same spot, and keep watching in case the game moves the character late
   if (HUB.mapOf(g) === run.origin.map) await resumeAuto(id, g, run);
   const heard = g.lastNotice?.at >= run.sentAt ? ` · เกมแจ้ง: ${g.lastNotice.text}` : '';
@@ -329,6 +387,7 @@ async function join(id, g, run) {
   while (!run.back && !await over(g, run)) {
     run.check();
     if (inArena(g, run)) return true;
+    if (run.detoured && Date.now() - run.sentAt >= 2 * T.answer * T.poll) break; // no late move: do not idle in town all round
     await HUB.sleep(T.poll);
   }
   run.check();
@@ -406,15 +465,26 @@ async function leave(id, g, run) {
     await until(run, () => !inArena(g, run), Math.ceil(no.waitMs / T.poll)); // ask again only after the named wait
   }
 }
+// no warp to the origin: warp to its region town (if not in a town already), say so and stop there. Always throws
+async function waitInTownInstead(id, g, run, why) {
+  const o = run.origin; const name = HUB.mapName(o.map);
+  let where = '';
+  if (!HUB.isTown(HUB.mapOf(g))) {
+    const town = HUB.isTown(o.map) ? o.map : HUB.bankTown?.(o.map);
+    try { if (!town) throw Error('ไม่รู้จักเมืองของภูมิภาคนี้'); await warpLeg(id, g, run, town, false); } catch (e) { run.check(); where = ` · ไปรอในเมืองไม่ได้: ${e.message}`; }
+  }
+  where = where || ` · รอในเมือง ${HUB.mapName(HUB.mapOf(g))}`;
+  throw Error(`${why}${where} · AUTO ปิด จุดเดิมยังเก็บไว้ · พาตัวละครไป ${name} เอง แล้วกด "กลับจุดเดิม"`);
+}
 // back to the saved map, channel and spot; AUTO only with all of it confirmed
 async function goBack(id, g, run) {
   const o = run.origin; const name = HUB.mapName(o.map);
   say(g, 'returning', `กำลังกลับ ${name}`);
   if (HUB.mapOf(g) !== o.map || (o.ch && await HUB.readChannel(g) !== o.ch)) {
-    if (!await HUB.setAuto(id, false)) throw Error('พัก AUTO ไม่สำเร็จ'); // it would fight on the way
-    const walk = HUB.mapOf(g) !== o.map && !await clearToWarp(g, run, Date.now(), false, T.patience);
-    g.materialTrip = walk; // travelTo walks for a material trip: free warp only when the wait above found a clear moment
-    try { await HUB.goToMap(id, g, o.map, run.check); } finally { g.materialTrip = false; }
+    if (!await HUB.setAuto(id, false)) throw Error('พัก AUTO ไม่สำเร็จ'); // not fighting while it travels
+    if (HUB.mapOf(g) !== o.map) {
+      try { await warpLeg(id, g, run, o.map, false); } catch (e) { if (!e.noWarp) throw e; await waitInTownInstead(id, g, run, e.message); }
+    }
     if (o.ch) await HUB.switchChannel(id, g, o.ch, run.check);
   }
   g.materialTrip = true; g.bagBusy = true; // the same walk (and the reviewer's permission) as the way back after a deposit
@@ -449,9 +519,15 @@ async function round(id, g, found) {
     const hunting = !mode || mode === 'hunt';
     run.origin = { map, x: p.x, y: p.y, ch: ch || 0, auto: !!ui.auto, mode, sleeping: !!ui.sleeping,
       target: hunting && plan?.mob && plan.map === map ? (NAMES.mobs[plan.mob] || HUB.pretty(plan.mob)) : '' };
+    // still in a town with an unfinished trip's spot: that spot and activity stay the origin, the town never replaces them
+    const held = savedSpot(id, g);
+    if (held && HUB.isTown(map) && held.map !== map) {
+      run.origin = { map: held.map, x: held.x, y: held.y, ch: held.ch || 0, auto: !!held.auto, mode: held.mode || '', sleeping: !!ui.sleeping, target: held.target || '' };
+      run.detoured = true;
+    }
     if (run.origin.auto && !await HUB.setAuto(id, false)) throw Error('พัก AUTO ไม่สำเร็จ');
     run.pausedAt = Date.now();
-    if (run.back || await over(g, run)) { await resumeAuto(id, g, run); say(g, 'wait', 'รอบบอสจบหรือถูกยกเลิกก่อนออกเดินทาง'); return; }
+    if (run.back || await over(g, run)) { if (!run.detoured) await resumeAuto(id, g, run); say(g, 'wait', 'รอบบอสจบหรือถูกยกเลิกก่อนออกเดินทาง'); return; }
     run.check();
     const before = { worldBoss: run.account.worldBoss, farmSpot: run.account.farmSpot };
     // one departure per event, kept across a restart
@@ -500,7 +576,8 @@ async function round(id, g, found) {
     } else if (e.notSent) { // nothing got in: this round may be tried again (a few times; waiting out a fight is not counted)
       const misses = e.later ? 0 : g.wbMiss?.key === run.key ? g.wbMiss.n + 1 : 1;
       if (!e.later) g.wbMiss = { key: run.key, n: misses };
-      const again = misses < 5;
+      const final = !!(e.final || run.detoured); // left for town (or no way there): back to the old activity, no second trip
+      const again = !final && misses < 5;
       if (again) {
         const wb = run.account.worldBoss;
         run.account.worldBoss = { ...wb, done: (wb?.done || []).filter((x) => x !== run.key) };
@@ -514,12 +591,12 @@ async function round(id, g, found) {
         if (run.origin.auto && !userStopped(g, run)) await HUB.setAuto(id, true, { unlessSleeping: !run.origin.sleeping });
       }
       HUB.store.save();
-      const text = `${e.message}${again ? '' : ` · ลองครบ ${misses} ครั้งแล้ว ข้ามรอบนี้`}${stranded}`;
+      const text = `${e.message}${again ? '' : misses >= 5 ? ` · ลองครบ ${misses} ครั้งแล้ว ข้ามรอบนี้` : ' · ข้ามรอบนี้'}${stranded}`;
       say(g, e.later || !again || stranded ? 'blocked' : 'wait', text);
       if (!again || stranded) HUB.notify(id, 'worldBoss', `🌋 World Boss: ${text}`);
     } else if (!left) { // nothing went to the game: it farms on and looks again shortly
       g.wbRetryAt = Date.now() + 30000;
-      if (run.origin?.auto && !userStopped(g, run)) await HUB.setAuto(id, true, { unlessSleeping: !run.origin.sleeping });
+      if (run.origin?.auto && !run.detoured && !userStopped(g, run)) await HUB.setAuto(id, true, { unlessSleeping: !run.origin.sleeping });
       say(g, 'wait', e.message);
     } else {
       // the spot kept above finishes the way home; a stop order given meanwhile stays
@@ -592,11 +669,12 @@ async function step(id, g) {
   if (done.includes(key) || (event && done.includes(eventKey(event)))) return;
   if (now < (g.wbRetryAt || 0)) return;
   const boss = untilBoss(hud, event, timed, now);
-  if (boss.left > T.lead + T.prep) { say(g, 'wait', `${BOSS[kind].name} อีก ${mmss(boss.left)} (${boss.from}) · ทำต่อไปก่อน ออกเมื่อเหลือ ${mmss(T.lead)}`); return; }
+  const leg = HUB.isFieldMap(HUB.mapOf(g)) ? T.warpLeg : 0;
+  if (boss.left > T.lead + T.prep + leg) { say(g, 'wait', `${BOSS[kind].name} อีก ${mmss(boss.left)} (${boss.from}) · ทำต่อไปก่อน ออกเมื่อเหลือ ${mmss(T.lead + leg)}`); return; }
   const why = busy(id, g, kind);
   if (why) { say(g, 'wait', `${BOSS[kind].name} เปิดแล้ว · ${why}`); return; }
   const end = timed ? timed.start + timed.open * 60000 : event.endsAt || now + 35 * 60000;
-  await round(id, g, { kind, key, end, until: end + T.grace, hud: !!hud, bossAt: timed?.start || event?.startAt || now,
+  await round(id, g, { kind, key, end, timed, until: end + T.grace, hud: !!hud, bossAt: timed?.start || event?.startAt || now,
     round: event ? { id: event.id || '', startAt: event.startAt || 0 } : null });
 }
 HUB.worldBossTripTick = function worldBossTripTick() {
